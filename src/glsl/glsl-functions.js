@@ -1,3 +1,4 @@
+import singlePassTransforms from './single-pass-transforms.js';
 import pnoiseFrag from "../shaders/pnoise.frag";
 import snoiseFrag from "../shaders/snoise.frag";
 import fbmFrag from "../shaders/fbm.frag";
@@ -78,7 +79,9 @@ const types = {
 
 */
 
-export default () => [
+export default () => {
+const transforms = singlePassTransforms();
+return [
   {
   name: 'noise',
   type: 'src',
@@ -230,33 +233,7 @@ export default () => [
    color *= 1.0 - blending*m_dist;
    return vec4(color, 1.0);`
 },
-{
-  name: 'osc',
-  type: 'src',
-  inputs: [
-    {
-      type: 'float',
-      name: 'frequency',
-      default: 60,
-    },
-{
-      type: 'float',
-      name: 'sync',
-      default: 0.1,
-    },
-{
-      type: 'float',
-      name: 'offset',
-      default: 0,
-    }
-  ],
-  glsl:
-`   vec2 st = _st;
-   float r = sin((st.x-offset/frequency+time*sync)*frequency)*0.5  + 0.5;
-   float g = sin((st.x+time*sync)*frequency)*0.5 + 0.5;
-   float b = sin((st.x+offset/frequency+time*sync)*frequency)*0.5  + 0.5;
-   return vec4(r, g, b, 1.0);`
-},
+transforms.osc,
 {
   name: 'shape',
   type: 'src',
@@ -356,77 +333,9 @@ export default () => [
         int b = (rgb) % 256;
         return vec4(float(r) / 255.0f, float(g) / 255.0f, float(b) / 255.0f, a);`
 },
-{
-  name: 'rotate',
-  type: 'coord',
-  inputs: [
-    {
-      type: 'float',
-      name: 'angle',
-      default: 10,
-    },
-{
-      type: 'float',
-      name: 'speed',
-      default: 0,
-    }
-  ],
-  glsl:
-`  vec2 xy = _st - vec2(0.5);
-   // Convert degrees to radians
-   float ang = angle * (3.141592653589793 / 180.0);
-   ang = ang + speed *time;
-   xy = mat2(cos(ang),-sin(ang), sin(ang),cos(ang))*xy;
-   xy += 0.5;
-   return xy;`
-},
-{
-  name: 'rotateDeg',
-  type: 'coord',
-  inputs: [
-    {
-      type: 'float',
-      name: 'angle',
-      default: 10,
-    },
-{
-      type: 'float',
-      name: 'speed',
-      default: 0,
-    }
-  ],
-  glsl:
-`  vec2 xy = _st - vec2(0.5);
-   // Convert degrees to radians
-   float ang = angle * (3.141592653589793 / 180.0);
-   ang = ang + speed *time;
-   xy = mat2(cos(ang),-sin(ang), sin(ang),cos(ang))*xy;
-   xy += 0.5;
-   return xy;`
-},
-{
-  name: 'rotateRad',
-  type: 'coord',
-  inputs: [
-    {
-      type: 'float',
-      name: 'angle',
-      default: 0.174533, // 10 degrees
-    },
-{
-      type: 'float',
-      name: 'speed',
-      default: 0,
-    }
-  ],
-  glsl:
-`  vec2 xy = _st - vec2(0.5);
-   float ang = angle;
-   ang = ang + speed *time;
-   xy = mat2(cos(ang),-sin(ang), sin(ang),cos(ang))*xy;
-   xy += 0.5;
-   return xy;`
-},
+transforms.rotate,
+transforms.rotateDeg,
+transforms.rotateRad,
 {
   name: 'scale',
   type: 'coord',
@@ -866,19 +775,7 @@ export default () => [
   glsl:
 `   return vec4(mix(_c0.rgb, _c1.rgb, _c1.a), clamp(_c0.a + _c1.a, 0.0, 1.0));`
 },
-{
-  name: 'blend',
-  type: 'combine',
-  inputs: [
-    {
-      type: 'float',
-      name: 'amount',
-      default: 0.5,
-    }
-  ],
-  glsl:
-`   return _c0*(1.0-amount)+_c1*amount;`
-},
+transforms.blend,
 {
   name: 'mult',
   type: 'combine',
@@ -901,20 +798,7 @@ export default () => [
   glsl:
 `   return vec4(abs(_c0.rgb-_c1.rgb), max(_c0.a, _c1.a));`
 },
-{
-  name: 'modulate',
-  type: 'combineCoord',
-  inputs: [
-    {
-      type: 'float',
-      name: 'amount',
-      default: 0.1,
-    }
-  ],
-  glsl:
-`   //  return fract(st+(_c0.xy-0.5)*amount);
-   return _st + _c0.xy*amount;`
-},
+transforms.modulate,
 {
   name: 'modulateScale',
   type: 'combineCoord',
@@ -1367,3 +1251,4 @@ export default () => [
     glsl: ``,
 },
 ]
+}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Derived in part from hydra-synth/src/glsl-source.js (https://github.com/hydra-synth/hydra-synth).
 import generateGlsl from './generate-glsl.js'
+import {formatArguments} from './format-arguments.js'
+import {TriodeScene} from './three/scene.js'
 import utilityGlsl from './glsl/utility-functions.js'
 import {replaceGenType} from "./types.js"
 import {TriodeFragmentShader, TriodeVertexShader} from "./lib/TriodeShader.js";
@@ -24,8 +26,18 @@ GlslSource.prototype.addTransform = function (obj)  {
   this.transforms.push(obj)
 }
 
+const shaderContext = {
+  formatArguments,
+  generatePosition: true,
+  isShaderSource: source => typeof source.compile === 'function',
+  isVertexSource(source) {
+    return source instanceof GlslSource && (source.transforms[0].transform.vert || source.transforms[0].transform.type === 'vert')
+      || source instanceof TriodeScene;
+  },
+};
+
 GlslSource.prototype.createShaderInfo = function() {
-  return generateGlsl(this);
+  return generateGlsl(this, shaderContext);
 }
 
 GlslSource.prototype.createPass = function(shaderInfo, options = {}) {

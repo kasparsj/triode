@@ -57,6 +57,14 @@ const castType = (func, fromType, toType, alpha = 0.0) => {
     return func;
 }
 
+function wrapGlslBody(signature, body) {
+    return `
+  ${signature} {
+      ${body}
+  }
+`;
+}
+
 function processGlsl(obj, returnType, args = []) {
     let baseArgs = args.map((arg) => arg).join(", ")
     let customArgs = (obj.inputs || (obj.inputs = [])).map((input) => `${input.type} ${input.name}`).join(', ')
@@ -76,11 +84,7 @@ function processGlsl(obj, returnType, args = []) {
                     }
                 }
                 if (returnType) {
-                    return `
-  ${func}) {
-      ${glsl}
-  }
-`
+                    return wrapGlslBody(`${func})`, glsl);
                 }
             }
         }
@@ -118,4 +122,4 @@ function replaceGenType(transform, toType) {
     return processGlsl(result, t.returnType, t.args);
 }
 
-export { typeLookup, getLookup, getTypeLookup, castType, processGlsl, replaceGenType };
+export { typeLookup, getLookup, getTypeLookup, castType, processGlsl, replaceGenType, wrapGlslBody };

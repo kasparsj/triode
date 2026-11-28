@@ -240,7 +240,7 @@ const extractModuleSignatures = (source, exportNames) => {
 const extractTransforms = (source) => {
   const lines = source.split(/\r?\n/);
   const startIndex = lines.findIndex((line) =>
-    line.includes("export default () => ["),
+    line.includes("export default () => {"),
   );
   if (startIndex === -1) {
     throw new Error("Could not find transform export list start");
@@ -554,7 +554,10 @@ const writeTargets = async (targets) => {
 
 const main = async () => {
   const typesSource = await readText("src/index.d.ts");
-  const transformSource = await readText("src/glsl/glsl-functions.js");
+  const transformSource = (await Promise.all([
+    readText("src/glsl/glsl-functions.js"),
+    readText("src/glsl/single-pass-transforms.js"),
+  ])).join("\n");
 
   const moduleFiles = {
     gm: "src/three/gm.js",

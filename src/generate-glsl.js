@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Derived in part from hydra-synth/src/generate-glsl.js (https://github.com/hydra-synth/hydra-synth).
-import {formatArguments} from './format-arguments.js'
 import {typeLookup, getLookup, getTypeLookup, castType, replaceGenType} from "./types.js";
-import GlslSource from "./glsl-source.js";
-import {TriodeScene} from "./three/scene.js";
 
 // converts a tree of javascript functions to a shader
-export default function(source) {
-  return generateParams(createParams(), source, source.transforms)
+export default function(source, context) {
+  return generateParams(createParams(), source, source.transforms, context)
 }
 
 function createParams(options = {}) {
@@ -20,14 +17,14 @@ function createParams(options = {}) {
   }, options)
 }
 
-function generateParams(shaderParams, source, transforms) {
+function generateParams(shaderParams, source, transforms, context) {
   if (!shaderParams.fragColor) {
-    shaderParams.fragColor = generateGlsl(source, transforms, shaderParams)('st', 'vec4', 1.0)
+    shaderParams.fragColor = generateGlsl(source, transforms, shaderParams, context)('st', 'vec4', 1.0)
   }
-  if (!shaderParams.position && !shaderParams.combine) {
+  if (context.generatePosition && !shaderParams.position && !shaderParams.combine) {
     shaderParams.position = generateGlsl(source, transforms.filter((tr) => {
       return tr.transform.type !== 'combine';
-    }), shaderParams)('st', 'vec4', 1.0) // todo: should be vec3
+    }), shaderParams, context)('st', 'vec4', 1.0) // todo: should be vec3
   }
   // remove uniforms with duplicate names
   if (shaderParams.uniforms) {
@@ -40,7 +37,7 @@ function generateParams(shaderParams, source, transforms) {
 
 // recursive function for generating shader string from object containing functions and user arguments. Order of functions in string depends on type of function
 // to do: improve variable names
-function generateGlsl (source, transforms, shaderParams) {
+function generateGlsl (source, transforms, shaderParams, context) {
   const srcFn = source && source.transforms && source.transforms[0] && source.transforms[0].synth && source.transforms[0].synth.generators
     ? source.transforms[0].synth.generators.src
     : null
@@ -57,7 +54,7 @@ function generateGlsl (source, transforms, shaderParams) {
     }
     var inputs = transform._cachedInputs;
     if (!inputs) {
-      inputs = formatArguments(transform, shaderParams.uniforms.length);
+      inputs = context.formatArguments(transform, shaderParams.uniforms.length);
     }
     transform._cachedInputs = inputs;
     inputs.forEach((input) => {
@@ -70,17 +67,17 @@ function generateGlsl (source, transforms, shaderParams) {
     // current function for generating frag color shader code
     var f0 = fragColor
     if (transform.transform.type === 'src' || transform.transform.type === 'vert') {
-      fragColor = (uv, returnType, alpha) => `${shaderString(uv, transform, inputs, shaderParams, returnType, alpha)}`
+      fragColor = (uv, returnType, alpha) => `${shaderString(uv, transform, inputs, shaderParams, returnType, context, alpha)}`
     } else if (transform.transform.type === 'coord') {
       fragColor = f0 === empty
-        ? (uv, returnType, alpha) => `${shaderString(uv, transform, inputs, shaderParams, returnType, alpha)}`
-        : (uv, returnType, alpha) => `${f0(`${shaderString(uv, transform, inputs, shaderParams, 'vec2')}`, returnType, alpha)}`
+        ? (uv, returnType, alpha) => `${shaderString(uv, transform, inputs, shaderParams, returnType, context, alpha)}`
+        : (uv, returnType, alpha) => `${f0(`${shaderString(uv, transform, inputs, shaderParams, 'vec2', context)}`, returnType, alpha)}`
     } else if (transform.transform.type === 'color') {
-      fragColor = (uv, returnType, alpha) =>  `${shaderString(`${f0(uv, 'vec4')}`, transform, inputs, shaderParams, returnType, alpha)}`
+      fragColor = (uv, returnType, alpha) =>  `${shaderString(`${f0(uv, 'vec4')}`, transform, inputs, shaderParams, returnType, context, alpha)}`
     } else if (transform.transform.type === 'combine') {
       // combining two generated shader strings (i.e. for blend, mult, add funtions)
-      const sourceVert = source instanceof GlslSource && (source.transforms[0].transform.vert || source.transforms[0].transform.type === 'vert') || source instanceof TriodeScene;
-      const input0Vert = inputs[0].value instanceof GlslSource && (inputs[0].value.transforms[0].transform.vert || inputs[0].value.transforms[0].transform.type === 'vert') || inputs[0].value instanceof TriodeScene;
+      const sourceVert = context.isVertexSource(source);
+      const input0Vert = context.isVertexSource(inputs[0].value);
       if (sourceVert || input0Vert) {
         const params = Object.assign({}, shaderParams, {
           fragColor: fragColor('st', 'vec4', 1.0) || 'vec4(0)',
@@ -90,15 +87,15 @@ function generateGlsl (source, transforms, shaderParams) {
           combine: true,
         }));
         const trans = source.transforms.slice(0, source.transforms.indexOf(transform));
-        source.passes.unshift(source.createPass(generateParams(params, source, trans), {renderTarget: source.output.temp0}));
+        source.passes.unshift(source.createPass(generateParams(params, source, trans, context), {renderTarget: source.output.temp0}));
         if (typeof srcFn !== 'function') {
           throw new Error('combine transform requires a src() generator')
         }
         const temp0 = srcFn(source.output.temp0.texture);
-        f0 = (uv, returnType, alpha) => `${generateGlsl(temp0, temp0.transforms, shaderParams)(uv, returnType, alpha)}`
+        f0 = (uv, returnType, alpha) => `${generateGlsl(temp0, temp0.transforms, shaderParams, context)(uv, returnType, alpha)}`
       }
       let f1
-      if (typeof inputs[0].value.compile === 'function') {
+      if (context.isShaderSource(inputs[0].value)) {
         if (input0Vert || sourceVert) {
           if (typeof srcFn !== 'function') {
             throw new Error('combine transform requires a src() generator')
@@ -106,22 +103,22 @@ function generateGlsl (source, transforms, shaderParams) {
           inputs[0].value.output = source.output;
           source.passes.unshift(...inputs[0].value.compile({renderTarget: source.output.temp1}));
           const temp1 = srcFn(source.output.temp1.texture);
-          f1 = (uv, returnType, alpha) => `${generateGlsl(temp1, temp1.transforms, shaderParams)(uv, returnType, alpha)}`
+          f1 = (uv, returnType, alpha) => `${generateGlsl(temp1, temp1.transforms, shaderParams, context)(uv, returnType, alpha)}`
         }
         else {
-          f1 = (uv, returnType, alpha) => `${generateGlsl(inputs[0].value, inputs[0].value.transforms, shaderParams)(uv, returnType, alpha)}`
+          f1 = (uv, returnType, alpha) => `${generateGlsl(inputs[0].value, inputs[0].value.transforms, shaderParams, context)(uv, returnType, alpha)}`
         }
       }
       else {
         f1 = (inputs[0].isUniform ? () => inputs[0].name : () => inputs[0].value)
       }
-      fragColor = (uv, returnType, alpha) => `${shaderString(`${f0(uv, 'vec4')}, ${f1(uv, 'vec4')}`, transform, inputs.slice(1), shaderParams, returnType, alpha)}`
+      fragColor = (uv, returnType, alpha) => `${shaderString(`${f0(uv, 'vec4')}, ${f1(uv, 'vec4')}`, transform, inputs.slice(1), shaderParams, returnType, context, alpha)}`
     } else if (transform.transform.type === 'combineCoord') {
       // combining two generated shader strings (i.e. for modulate functions)
       const f1 = inputs[0].value && inputs[0].value.transforms
-          ? (uv, returnType, alpha) => `${generateGlsl(inputs[0].value, inputs[0].value.transforms, shaderParams)(uv, returnType, alpha)}`
+          ? (uv, returnType, alpha) => `${generateGlsl(inputs[0].value, inputs[0].value.transforms, shaderParams, context)(uv, returnType, alpha)}`
           : (inputs[0].isUniform ? () => inputs[0].name : () => inputs[0].value)
-      fragColor = (uv, returnType, alpha) => `${f0(`${shaderString(`${uv}, ${f1(uv, 'vec4')}`, transform, inputs.slice(1), shaderParams, 'vec2')}`, returnType, alpha)}`
+      fragColor = (uv, returnType, alpha) => `${f0(`${shaderString(`${uv}, ${f1(uv, 'vec4')}`, transform, inputs.slice(1), shaderParams, 'vec2', context)}`, returnType, alpha)}`
     }
     else {
       console.warn('no support for type: ' + transform.transform.type)
@@ -135,7 +132,7 @@ function generateGlsl (source, transforms, shaderParams) {
 }
 
 // assembles a shader string containing the arguments and the function name, i.e. 'osc(uv, frequency)'
-function shaderString (uv, transform, inputs, shaderParams, returnType, alpha = 0.0) {
+function shaderString (uv, transform, inputs, shaderParams, returnType, context, alpha = 0.0) {
   const str = inputs.map((input) => {
     if (input.isUniform) {
       return input.name
@@ -145,13 +142,15 @@ function shaderString (uv, transform, inputs, shaderParams, returnType, alpha = 
         // todo: add getter only if input.type is larger
         input.value.getter = getLookup[input.type];
       }
-      return `${generateGlsl(input.value, input.value.transforms, shaderParams)('st', input.type)}`
+      return `${generateGlsl(input.value, input.value.transforms, shaderParams, context)('st', input.type)}`
     }
     return input.value
   }).reduce((p, c) => `${p}, ${c}`, '')
 
   var func = `${transform.transform.glslName}(${uv}${str})`
-  return castType(func, typeLookup[transform.transform.type].returnType, returnType, alpha);
+  const expression = castType(func, typeLookup[transform.transform.type].returnType, returnType, alpha);
+  context.checkExpression?.(expression);
+  return expression;
 }
 
 // check whether array
