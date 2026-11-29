@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -254,6 +255,33 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
   return failures;
 };
 
+const checkGalleryIndex = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  try {
+    const response = await page.goto(`${baseUrl}/examples/index.html`);
+    assert.equal(response.status(), 200);
+    const links = await page.locator(".examples-grid a").evaluateAll((anchors) =>
+      anchors.map((anchor) => [anchor.textContent.trim(), anchor.href]),
+    );
+    assert.deepEqual(
+      links,
+      [mixedSketch, ...editorExamples].map(({ id, label }) => [
+        label,
+        `${baseUrl}/playground/index.html?example=${id}`,
+      ]),
+    );
+    await page.getByRole("link", { name: "Scene Texture Bridge", exact: true }).click();
+    await page.waitForFunction(
+      () => document.querySelector("#status")?.textContent.startsWith("Scene committed"),
+      null,
+      { timeout: PAGE_TIMEOUT_MS },
+    );
+    assert.equal(await page.locator("#example-select").inputValue(), "scene-texture-bridge-jsx");
+  } finally {
+    await page.close();
+  }
+};
+
 const main = async () => {
   await fs.access(siteDistDir);
 
@@ -273,6 +301,7 @@ const main = async () => {
   const browser = await chromium.launch({ headless: true });
 
   try {
+    await checkGalleryIndex(browser, baseUrl);
     const generatedFailures = await runGeneratedExampleChecks(
       browser,
       baseUrl,
