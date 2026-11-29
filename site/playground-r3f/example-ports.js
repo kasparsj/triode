@@ -100,7 +100,7 @@ renderScene(
     size={noise(0.6).map(-1, 1, params.sizeMin, params.sizeMax)}
     colorSignal={cnoise(1000).saturate(params.colorSat)} />,
   o1,
-  { orthographic: "pixels" },
+  { orthographic: "viewport" },
 );
 src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
 render(o0);
@@ -117,7 +117,7 @@ renderScene(
     </mesh>
   </>,
   o2,
-  { orthographic: "pixels", cameraPosition: [0, 4, 3], controls: true },
+  { cameraPosition: [0, 4.8, 3.6], controls: true },
 );
 render(o2);
 `),
@@ -183,7 +183,7 @@ renderScene(
     <Columns />
   </>,
   o0,
-  { orthographic: "pixels", cameraPosition: [3, 3, 3], controls: true },
+  { cameraPosition: [5, 5, 5], controls: true },
 );
 render(o0);
 `),
@@ -196,7 +196,7 @@ renderScene(
   <TriodeGrid style="lines" width={0} height={Math.floor(params.count)}
     positionSignal={position} colorSignal={cnoise(params.colorScale).saturate(params.saturation)} />,
   o1,
-  { orthographic: "pixels" },
+  { orthographic: "viewport" },
 );
 src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
 render(o0);
@@ -211,7 +211,7 @@ renderScene(
     </mesh>
   </>,
   o0,
-  { orthographic: "pixels", controls: true },
+  { cameraPosition: [0, 0, 4.1], controls: true },
 );
 render(o0);
 `),
@@ -246,7 +246,7 @@ renderScene(
     <Spin />
   </>,
   o0,
-  { orthographic: "pixels", cameraPosition: [3, 3, 3], controls: true },
+  { cameraPosition: [3, 3, 3], controls: true },
 );
 render(o0);
 `),
@@ -283,7 +283,7 @@ function RepeatPlane() {
       .blend(osc(params.freq, 0.08, 0.2), params.mixAmt)} />
   </mesh>;
 }
-renderScene(<RepeatPlane />, o0, { orthographic: "pixels", controls: true });
+renderScene(<RepeatPlane />, o0, { cameraPosition: [0, 0, 4.1], controls: true });
 render(o0);
 `),
   playgroundExamples.find((example) => example.id === 'feedback-kaleid'),

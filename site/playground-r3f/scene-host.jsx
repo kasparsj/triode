@@ -42,14 +42,15 @@ function Ready({ ready }) {
   return null;
 }
 
-// The compatible path covers direct, leaf intrinsic meshes with a managed
-// material. The portal owns the staged resources and animation subscriptions.
+// The compatible path covers a direct leaf mesh alongside leaf lights.
+// The portal owns the staged lights, material, and animation subscriptions.
 function compatibleMesh(tree, scene) {
   const children = tree?.type === React.Fragment ? tree.props.children : tree;
   const roots = Array.isArray(children) ? children : [children];
   const element = roots.find((child) => child?.type === 'mesh');
-  const source = scene.children[0];
-  if (!element || scene.children.length !== 1 || !source.isMesh || source.children.length) return null;
+  const objects = scene.children.filter((child) => !(child.isLight && child.children.length === 0));
+  const [source] = objects;
+  if (!element || objects.length !== 1 || !source.isMesh || source.children.length) return null;
   const geometry = React.Children.toArray(element.props.children)
     .find((child) => typeof child.type === 'string' && child.type.endsWith('Geometry'));
   const ref = element.props.ref;

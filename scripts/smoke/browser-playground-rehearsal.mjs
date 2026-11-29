@@ -96,7 +96,7 @@ try {
     "Scene committed", (_, after) => assert.equal(after.display, "o1"));
   await cue(10, "Audience palette input 7", "osc(7, 0.12).color(0.2, 0.5, 0.95).out(o1);",
     "Scene committed", (_, after) => assert.equal(after.display, "o1"));
-  await cue(20, "Material edit", starter.replace("signal={src(o1)}", "signal={src(o1).color(0.8, 1, 0.4)}"),
+  await cue(20, "Material edit", starter.replace("osc().rotateDeg(noise(1).mult(45))", "src(o1).color(0.8, 1, 0.4)"),
     "Scene committed", (before, after) => assert.equal(after.scene.mesh, before.scene.mesh));
   await cue(30, "Foreground composite with trails",
     "src(o1).layer(src(o2)).blend(src(o0), 0.15).out(o0); render(o0);",
