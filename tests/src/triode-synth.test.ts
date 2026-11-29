@@ -2,7 +2,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import * as scene from '../../src/three/scene.js'
 import TriodeRenderer from '../../src/triode-synth.js'
 
 afterEach(() => {
@@ -10,14 +9,7 @@ afterEach(() => {
 })
 
 describe('triode-synth live coding behavior', () => {
-  it('wraps eval in begin/end scene eval during continuous live mode', () => {
-    const beginSpy = vi
-      .spyOn(scene, 'beginSceneEval')
-      .mockImplementation(() => undefined)
-    const endSpy = vi
-      .spyOn(scene, 'endSceneEval')
-      .mockImplementation(() => undefined)
-
+  it('propagates evaluator errors during continuous live mode', () => {
     const runtime = {
       liveMode: 'continuous',
       sandbox: {
@@ -27,21 +19,12 @@ describe('triode-synth live coding behavior', () => {
       },
     }
 
-    expect(() => TriodeRenderer.prototype.eval.call(runtime, 'stage().render()')).toThrow(
+    expect(() => TriodeRenderer.prototype.eval.call(runtime, 'osc().out()')).toThrow(
       'user-code-failure'
     )
-    expect(beginSpy).toHaveBeenCalledWith(runtime, 'stage().render()')
-    expect(endSpy).toHaveBeenCalledWith(runtime)
   })
 
   it('resets by default in restart mode and supports explicit eval overrides', () => {
-    const beginSpy = vi
-      .spyOn(scene, 'beginSceneEval')
-      .mockImplementation(() => undefined)
-    const endSpy = vi
-      .spyOn(scene, 'endSceneEval')
-      .mockImplementation(() => undefined)
-
     const runtime = {
       liveMode: 'restart',
       hush: vi.fn(),
@@ -51,8 +34,8 @@ describe('triode-synth live coding behavior', () => {
       },
     }
 
-    TriodeRenderer.prototype.eval.call(runtime, 'stage().render()')
-    TriodeRenderer.prototype.eval.call(runtime, 'stage().render()', {
+    TriodeRenderer.prototype.eval.call(runtime, 'osc().out()')
+    TriodeRenderer.prototype.eval.call(runtime, 'osc().out()', {
       mode: 'continuous',
       reset: false,
       hush: true,
@@ -60,8 +43,6 @@ describe('triode-synth live coding behavior', () => {
 
     expect(runtime.resetRuntime).toHaveBeenCalledTimes(1)
     expect(runtime.hush).toHaveBeenCalledTimes(1)
-    expect(beginSpy).toHaveBeenCalledWith(runtime, 'stage().render()')
-    expect(endSpy).toHaveBeenCalledWith(runtime)
   })
 
   it('onFrame wires callback to update() and keeps chain-safe sandbox state', () => {
@@ -83,86 +64,6 @@ describe('triode-synth live coding behavior', () => {
     expect(runtime.sandbox.set).toHaveBeenCalledWith('update', runtime.synth.update)
   })
 
-  it('stage() normalizes camera/world/lights/render options and returns the stage scene', () => {
-    const stageScene = {
-      lights: vi.fn(),
-      world: vi.fn(),
-      clear: vi.fn(),
-      render: vi.fn(),
-    }
-
-    const runtime = {
-      scene: vi.fn(() => stageScene),
-      output: {
-        perspective: vi.fn(),
-        ortho: vi.fn(),
-      },
-    }
-    runtime._applyStageCamera = TriodeRenderer.prototype._applyStageCamera
-    runtime._applyStageLights = TriodeRenderer.prototype._applyStageLights
-    runtime._applyStageWorld = TriodeRenderer.prototype._applyStageWorld
-    runtime._applyStageClear = TriodeRenderer.prototype._applyStageClear
-
-    const result = TriodeRenderer.prototype.stage.call(runtime, {
-      camera: 'perspective',
-      lights: 'studio',
-      world: 'atmosphere',
-      clear: { amount: Number.NaN, color: 0x101010 },
-      render: {
-        to: 'main-output',
-        target: 'post-target',
-        css: '3d',
-        fx: { film: true },
-        layers: ['layer-a'],
-      },
-      name: 'stage-scene',
-    })
-
-    expect(runtime.scene).toHaveBeenCalledWith({ name: 'stage-scene' })
-    expect(runtime.output.perspective).toHaveBeenCalledTimes(1)
-    expect(stageScene.lights).toHaveBeenCalledWith({ all: true })
-    expect(stageScene.world).toHaveBeenCalledWith({ ground: true, fog: true })
-    expect(stageScene.clear).toHaveBeenCalledWith(1, 0x101010, {
-      amount: Number.NaN,
-      color: 0x101010,
-    })
-    expect(stageScene.render).toHaveBeenCalledWith(
-      'main-output',
-      expect.objectContaining({
-        renderTarget: 'post-target',
-        cssRenderer: '3d',
-        fx: { film: true },
-        layers: ['layer-a'],
-      })
-    )
-    expect(result).toBe(stageScene)
-  })
-
-  it('stage camera controls default to modifier none when enabled explicitly', () => {
-    const runtime = {
-      output: {
-        _camera: {},
-        perspective: vi.fn(),
-        ortho: vi.fn(),
-      },
-      _normalizeStageCameraOptions: TriodeRenderer.prototype._normalizeStageCameraOptions,
-    }
-
-    TriodeRenderer.prototype._applyStageCamera.call(runtime, {
-      type: 'perspective',
-      controls: true,
-    })
-
-    expect(runtime.output.perspective).toHaveBeenCalledWith(
-      undefined,
-      undefined,
-      expect.objectContaining({
-        controls: {
-          modifier: 'none',
-        },
-      })
-    )
-  })
 })
 
 describe('triode-synth deterministic tick and non-fatal errors', () => {
@@ -192,6 +93,7 @@ describe('triode-synth deterministic tick and non-fatal errors', () => {
       timeSinceLastUpdate: 0,
       s: [{ tick: vi.fn() }],
       o: [{ tick: vi.fn() }],
+      _drawOutputs: TriodeRenderer.prototype._drawOutputs,
       isRenderingAll: false,
       renderAll: { enabled: true },
       renderFbo: { enabled: false },
@@ -330,9 +232,6 @@ describe('triode-synth deterministic tick and non-fatal errors', () => {
 
 describe('triode-synth reset/dispose/hot-reload controls', () => {
   it('resetRuntime() clears frame state and resets deterministic clock', () => {
-    const clearSceneSpy = vi
-      .spyOn(scene, 'clearSceneRuntime')
-      .mockImplementation(() => undefined)
     const runtime = {
       _disposed: false,
       hush: vi.fn(),
@@ -353,7 +252,6 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
     TriodeRenderer.prototype.resetRuntime.call(runtime)
 
     expect(runtime.hush).toHaveBeenCalledTimes(1)
-    expect(clearSceneSpy).toHaveBeenCalledWith(runtime)
     expect(runtime.clock.reset).toHaveBeenCalledWith(0)
     expect(runtime.synth.time).toBe(0)
     expect(runtime.timeSinceLastUpdate).toBe(0)
@@ -363,9 +261,6 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
   })
 
   it('resetRuntime() supports granular options', () => {
-    const clearSceneSpy = vi
-      .spyOn(scene, 'clearSceneRuntime')
-      .mockImplementation(() => undefined)
     const runtime = {
       _disposed: false,
       hush: vi.fn(),
@@ -384,7 +279,6 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
     }
 
     TriodeRenderer.prototype.resetRuntime.call(runtime, {
-      scene: false,
       time: false,
       hooks: false,
       outputs: false,
@@ -392,7 +286,6 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
     })
 
     expect(runtime.hush).not.toHaveBeenCalled()
-    expect(clearSceneSpy).not.toHaveBeenCalled()
     expect(runtime.clock.reset).not.toHaveBeenCalled()
     expect(runtime.sandbox.set).not.toHaveBeenCalled()
   })
@@ -433,10 +326,6 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
   })
 
   it('dispose() is idempotent and clears stream/renderer/runtime references', () => {
-    const css2 = document.createElement('div')
-    const css3 = document.createElement('div')
-    document.body.appendChild(css2)
-    document.body.appendChild(css3)
 
     const trackStop = vi.fn()
     const recorderStop = vi.fn()
@@ -460,8 +349,6 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
       o: [{ dispose: vi.fn() }],
       composer: { dispose: vi.fn() },
       renderer: { dispose: vi.fn() },
-      css2DRenderer: { domElement: css2 },
-      css3DRenderer: { domElement: css3 },
       sandbox: { destroy: vi.fn() },
       _restoreGlobalHelpers: vi.fn(),
       _restoreMathHelpers: vi.fn(),
@@ -487,7 +374,5 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
     expect(runtime.sandbox.destroy).toHaveBeenCalledTimes(1)
     expect(runtime.canvas._triodeInputRuntime).toBeNull()
     expect(runtime.canvas._hydraInputRuntime).toBeNull()
-    expect(document.body.contains(css2)).toBe(false)
-    expect(document.body.contains(css3)).toBe(false)
   })
 })

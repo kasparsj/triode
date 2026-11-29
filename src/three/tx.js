@@ -423,5 +423,5 @@ export {
     data, dataArray, load, save,
     wrap, repeat, mirror, mirror1, pointsym,
     atlas,
-    createSceneTexture, createQuadScene, fbo,
+    fbo,
 }

@@ -21,12 +21,28 @@ describe('lib/mixins source chaining', () => {
     expect(defaultOutput._set).toHaveBeenCalledWith(['pass'], {})
   })
 
-  it('normalizes render option object signatures in out/render', () => {
-    const targetOutput = {
-      _set: vi.fn(),
-    }
+  it.each(['out', 'render'] as const)('%s() accepts a positional output with layers', (method) => {
+    const defaultOutput = { _set: vi.fn() }
+    const targetOutput = { _set: vi.fn(), layers: [], cssRenderer: null }
     const source = {
-      defaultOutput: targetOutput,
+      defaultOutput,
+      output: null,
+      compile: vi.fn(() => ['pass']),
+      out: sourceMixin.out,
+    }
+    const options = { cssRenderer: '2d' }
+
+    expect(sourceMixin[method].call(source, targetOutput, options)).toBe(source)
+    expect(source.output).toBe(targetOutput)
+    expect(targetOutput._set).toHaveBeenCalledExactlyOnceWith(['pass'], options)
+    expect(defaultOutput._set).not.toHaveBeenCalled()
+  })
+
+  it.each(['to', 'output'])('routes an options object using %s', (destination) => {
+    const defaultOutput = { _set: vi.fn() }
+    const targetOutput = { _set: vi.fn(), layers: [] }
+    const source = {
+      defaultOutput,
       output: null,
       compile: vi.fn(() => ['pass']),
       out: sourceMixin.out,
@@ -35,23 +51,36 @@ describe('lib/mixins source chaining', () => {
     sourceMixin.render.call(
       source,
       {
-        to: targetOutput,
+        [destination]: targetOutput,
         target: 'rt',
-        css: '2d',
         autoClear: 0.5,
       },
       { fx: { bloom: true } }
     )
 
-    expect(targetOutput._set).toHaveBeenCalledWith(
-      ['pass'],
-      expect.objectContaining({
-        renderTarget: 'rt',
-        cssRenderer: '2d',
-        autoClear: 0.5,
-        fx: { bloom: true },
-      })
-    )
+    expect(source.output).toBe(targetOutput)
+    expect(defaultOutput._set).not.toHaveBeenCalled()
+    expect(targetOutput._set).toHaveBeenCalledExactlyOnceWith(['pass'], {
+      renderTarget: 'rt',
+      autoClear: 0.5,
+      fx: { bloom: true },
+    })
+  })
+
+  it('routes options without a destination to the default output', () => {
+    const defaultOutput = { _set: vi.fn() }
+    const source = {
+      defaultOutput,
+      output: null,
+      compile: vi.fn(() => ['pass']),
+    }
+
+    sourceMixin.out.call(source, { autoClear: 0.5 })
+
+    expect(source.output).toBe(defaultOutput)
+    expect(defaultOutput._set).toHaveBeenCalledExactlyOnceWith(['pass'], {
+      autoClear: 0.5,
+    })
   })
 
   it('tex() lazily renders once and returns render texture output', () => {

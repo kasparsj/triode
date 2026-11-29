@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Triode Scene Preview</title>
+  </head>
+  <body>
+    <main>
+      <div id="stage-frame" style="width:min(480px, 100%); height:320px">
+        <canvas width="480" height="320" aria-label="Triode stage"></canvas>
+      </div>
+      <div>
+        <label for="cue">Scene cue</label>
+        <textarea id="cue" rows="16" cols="66" spellcheck="false"></textarea>
+        <button id="run" type="button">Run</button>
+        <button id="clear" type="button">Clear Scene</button>
+        <button id="shutdown" type="button">Shutdown</button>
+        <output role="status"></output>
+        <p>Run selection or block (Alt+Enter) · Run line (Ctrl+Enter) · Run buffer (Ctrl+Shift+Enter)</p>
+      </div>
+    </main>
+    <script type="module" src="./preview.jsx"></script>
+  </body>
+</html>

@@ -14,7 +14,7 @@ This page documents behavior that is easy to misread when jumping between Hydra-
 
 Rule of thumb: use `rotateDeg(...)` for degree-based sketches, `rotateRad(...)` when matching Three.js radians, and reserve `rotate(...)` for legacy compatibility.
 
-## `.tex()` vs `.texMat()`
+## Texture and material signals
 
 - `.tex(output?, options?)`
   - Ensures the current chain is compiled to an output.
@@ -22,20 +22,14 @@ Rule of thumb: use `rotateDeg(...)` for degree-based sketches, `rotateRad(...)` 
   - Use when you need a texture value to pass into materials, samplers, or additional texture utilities.
   - `.texture(...)` is an alias of `.tex(...)`.
 
-- `.texMat(output?, options?)`
-  - Calls `.tex(...)` internally and returns a material with that texture set as `map`.
-  - Material type follows current material mode:
-    - `.phong()` -> `MeshPhongMaterial`
-    - `.lambert()` -> `MeshLambertMaterial`
-    - otherwise -> `MeshBasicMaterial`
-  - Use when you want a direct texture-to-material bridge.
+Use `<TriodeMaterial signal={src(o1)} />` to sample an output live on a JSX mesh.
 
 ## `autoClear` levels and precedence
 
 `autoClear` can be configured at multiple levels:
 
 - output level: `o0.autoClear(...)`
-- pass/source level: `stage().clear(...)`, `osc(...).clear(...)`
+- pass/source level: `osc(...).clear(...)`
 
 Behavior:
 
@@ -50,39 +44,23 @@ Behavior:
 `render(...)`/`out(...)` support both signatures:
 
 - positional: `.render(output, options)`
-- object: `.render({ to, target, css, fx, ... })`
+- object: `.render({ to, target, fx, ... })`
 
 Mappings:
 
 - `to` -> output
 - `target` -> `renderTarget`
-- `css` -> `cssRenderer`
 
 When `renderTarget` (or `target` in object form) is passed, the runtime assigns it to the terminal pass for the compiled chain:
 
-- no FX chain: render target is applied to the scene/material pass.
+- no FX chain: render target is applied to the material pass.
 - with FX chain: render target is moved to the final FX pass.
 
 This preserves intermediate pass wiring while guaranteeing the final output target receives the result.
 
-## Public vs internal scene helpers
-
-- Public instancing path: `stage().mesh(geometry, material, { instanced: count })`
-- Underscore-prefixed helpers (for example `_mesh`) are internal and not part of the stable public API.
-- Calling underscore scene helpers directly emits a one-time compatibility warning with the public replacement.
-
-Use public scene composition methods in docs, recipes, and production sketches.
-
-## Named reuse semantics
-
-- `name` is descriptive by default; it does not imply reuse.
-- Use `reuse: true` when you intentionally want `scene/group/mesh/...` calls with the same `name` to resolve an existing object.
-- Unkeyed calls in continuous mode receive source-based auto IDs to reduce reorder drift.
-- For strongest live-coding identity guarantees across larger refactors, prefer explicit `key`.
-
 ## Global vs non-global runtime semantics
 
-- `makeGlobal: true` installs helpers like `osc`, `stage`, module namespaces, and math helpers into global scope for live-coding ergonomics.
+- `makeGlobal: true` installs helpers like `osc`, module namespaces, and math helpers into global scope for live-coding ergonomics.
 - `makeGlobal: false` keeps APIs under `triode.synth` for host-safe embedding and multi-instance control.
 - Current constructor default is `makeGlobal: false`; opt into globals explicitly with constructor config or `triode.synth.liveGlobals(true)`.
 - `legacy: true` restores compatibility constructor defaults (`makeGlobal: true`, `liveMode: "restart"`) and suppresses compatibility warnings.

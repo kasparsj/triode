@@ -7,27 +7,27 @@ const {
   MockClearPass,
   MockTriodeFadePass,
   MockTriodeMaterialPass,
-  MockTriodeRenderPass,
   fxAdd,
-  layersRender,
 } = vi.hoisted(() => {
   const fxAdd = vi.fn((options) => {
     if (options && options.composer) {
       options.composer.addPass({
         dispose: vi.fn(),
         marker: 'fx-pass',
+        setSize: vi.fn(),
       })
     }
   })
 
-  const layersRender = vi.fn()
 
   class MockClearPass {
+    setSize = vi.fn()
     render = vi.fn()
     dispose = vi.fn()
   }
 
   class MockTriodeFadePass {
+    setSize = vi.fn()
     dispose = vi.fn()
     constructor(autoClear, uniforms) {
       this.autoClear = autoClear
@@ -36,18 +36,13 @@ const {
   }
 
   class MockTriodeMaterialPass {
+    static allocations: MockTriodeMaterialPass[] = []
+    clear = false
+    setSize = vi.fn()
     dispose = vi.fn()
     constructor(options) {
       Object.assign(this, options)
-    }
-  }
-
-  class MockTriodeRenderPass {
-    dispose = vi.fn()
-    constructor(scene, camera, options) {
-      this.scene = scene
-      this.camera = camera
-      Object.assign(this, options)
+      MockTriodeMaterialPass.allocations.push(this)
     }
   }
 
@@ -86,9 +81,7 @@ const {
     MockClearPass,
     MockTriodeFadePass,
     MockTriodeMaterialPass,
-    MockTriodeRenderPass,
     fxAdd,
-    layersRender,
   }
 })
 
@@ -103,39 +96,43 @@ vi.mock('three/examples/jsm/postprocessing/ClearPass.js', () => ({
 vi.mock('../../src/three/TriodePass.js', () => ({
   TriodeFadePass: MockTriodeFadePass,
   TriodeMaterialPass: MockTriodeMaterialPass,
-  TriodeRenderPass: MockTriodeRenderPass,
 }))
 
 vi.mock('../../src/three/fx.js', () => ({
   add: fxAdd,
 }))
 
-vi.mock('../../src/three/layers.js', () => ({
-  render: layersRender,
-}))
-
 import Output from '../../src/output.js'
 
 describe('output adapter interactions', () => {
-  it('builds render passes via _set() and preserves explicit renderTarget at terminal pass', () => {
-    const controls = {
-      update: vi.fn(),
-      dispose: vi.fn(),
-    }
-    const layer = {
-      compile: vi.fn(),
-      getMixPass: vi.fn(() => ({ marker: 'layer-mix' })),
-      dispose: vi.fn(),
-    }
+  it.each([1, 0.25])('installs and disposes one material pass for clear(%s)', (amount) => {
+    const output = Object.assign(Object.create(Output.prototype), {
+      composer: new MockEffectComposer({}),
+      uniforms: {},
+    })
+    const start = MockTriodeMaterialPass.allocations.length
 
+    output._set([{ autoClear: { amount } }])
+
+    const passes = output.composer.passes
+    const materialPass = passes.at(-1)
+    expect(materialPass).toBeInstanceOf(MockTriodeMaterialPass)
+    expect(materialPass.clear).toBe(amount === 1)
+    expect(MockTriodeMaterialPass.allocations.slice(start)).toEqual([materialPass])
+    expect(passes).toHaveLength(amount === 1 ? 1 : 2)
+    if (amount < 1) expect(passes[0]).toBeInstanceOf(MockTriodeFadePass)
+    output.stop()
+    for (const pass of passes) expect(pass.dispose).toHaveBeenCalledTimes(1)
+    expect(output.composer.passes).toEqual([])
+  })
+
+  it('builds render passes via _set() and preserves explicit renderTarget at terminal pass', () => {
     const output = {
       stop: vi.fn(),
+      _preparePasses: Output.prototype._preparePasses,
+      _installPasses: Output.prototype._installPasses,
       composer: new MockEffectComposer({}),
       uniforms: { time: { value: 0 } },
-      layers: [],
-      controls: [],
-      synth: { renderer: {}, css2DRenderer: { render: vi.fn() } },
-      _camera: { userData: { controls } },
       _autoClear: { amount: 0.5, color: 0 },
     }
 
@@ -143,64 +140,34 @@ describe('output adapter interactions', () => {
       output,
       [
         {
-          scene: { empty: () => false },
-          camera: { userData: { controls } },
-          layers: [layer],
           fx: { bloom: true },
           autoClear: { amount: 0.5 },
           renderTarget: { id: 'manual-target' },
         },
-      ],
-      { cssRenderer: '2d' }
+      ]
     )
 
     expect(output.stop).toHaveBeenCalledTimes(1)
-    expect(output.controls).toContain(controls)
-    expect(output.layers).toContain(layer)
-    expect(layer.compile).toHaveBeenCalledTimes(1)
     expect(fxAdd).toHaveBeenCalledTimes(1)
 
     const passes = output.composer.passes
     expect(passes.some((pass) => pass instanceof MockTriodeFadePass)).toBe(true)
-    const renderPass = passes.find((pass) => pass instanceof MockTriodeRenderPass)
     const terminalPass = passes[passes.length - 1]
 
-    expect(renderPass.renderTarget).toBeNull()
+    const materialPass = passes.find((pass) => pass instanceof MockTriodeMaterialPass)
+    expect(materialPass.renderTarget).toBeNull()
     expect(terminalPass.renderTarget).toEqual({ id: 'manual-target' })
-    expect(output.cssRenderer).toBe('css2DRenderer')
   })
 
-  it('runs tick/render/clearNow and routes CSS/layer rendering', () => {
-    const cssRenderer = {
-      render: vi.fn(),
-    }
-
+  it('ticks the composer and clears both targets', () => {
     const output = {
-      controls: [{ update: vi.fn() }],
-      layers: [{ id: 1 }],
       composer: new MockEffectComposer({}),
-      cssRenderer: 'css2DRenderer',
-      synth: { css2DRenderer: cssRenderer },
       render: Output.prototype.render,
     }
 
-    output.composer.passes.push({
-      scene: { id: 'scene' },
-      camera: { id: 'camera' },
-    })
-
     Output.prototype.tick.call(output)
-
-    expect(output.controls[0].update).toHaveBeenCalledTimes(1)
     expect(output.composer.render).toHaveBeenCalledTimes(1)
-    expect(layersRender).toHaveBeenCalledWith(output.layers)
-    expect(cssRenderer.render).toHaveBeenCalledWith(
-      output.composer.passes[0].scene,
-      output.composer.passes[0].camera
-    )
-
-    const clearResult = Output.prototype.clearNow.call(output)
-    expect(clearResult).toBe(output)
+    expect(Output.prototype.clearNow.call(output)).toBe(output)
   })
 
   it('creates offscreen textures in renderTexture() without real renderer resources', () => {

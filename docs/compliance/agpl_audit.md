@@ -99,7 +99,7 @@ Implemented visible `Source code` offer in typical hosted UIs:
   - `scripts/site/build-site.mjs`
   - `site/static/site.css`
 - Playground UI now includes visible source footer link:
-  - `site/playground/index.html`
+  - `site/playground-r3f/index.html`
 - Site build now supports commit-accurate source offer links using env vars (`TRIODE_GIT_SHA`, `GIT_SHA`, `GITHUB_SHA`) with local git fallback:
   - `scripts/site/build-site.mjs`
 
@@ -118,7 +118,7 @@ Planned commit sequence (implemented as working-tree changes in this pass):
 
 2. `compliance: add AGPL network source offer in hosted UI`
 - Update `scripts/site/build-site.mjs` for footer source offer + commit metadata injection
-- Update `site/playground/index.html` source-offer footer
+- Update `site/playground-r3f/index.html` source-offer footer
 - Update `site/static/site.css` footer link styling
 
 3. `compliance: align metadata and provenance markers`

@@ -47,18 +47,6 @@ const createAdapters = () => {
     dispose: vi.fn(),
   }
 
-  const css2DRenderer = {
-    domElement: document.createElement('div'),
-    setSize: vi.fn(),
-    render: vi.fn(),
-  }
-
-  const css3DRenderer = {
-    domElement: document.createElement('div'),
-    setSize: vi.fn(),
-    render: vi.fn(),
-  }
-
   const sandbox = {
     eval: vi.fn(),
     set: vi.fn(),
@@ -129,8 +117,6 @@ const createAdapters = () => {
     createSandbox: vi.fn(() => sandbox),
     createRenderer: vi.fn(() => renderer),
     createComposer: vi.fn(() => composer),
-    createCss2DRenderer: vi.fn(() => css2DRenderer),
-    createCss3DRenderer: vi.fn(() => css3DRenderer),
     createShaderMaterial: vi.fn((options) => options),
     createShaderPass: vi.fn(() => ({ enabled: false })),
   }
@@ -141,8 +127,6 @@ const createAdapters = () => {
     sources,
     renderer,
     composer,
-    css2DRenderer,
-    css3DRenderer,
     sandbox,
     loop,
     streamTracks,
@@ -171,7 +155,6 @@ describe('triode-synth constructor adapters', () => {
       adapters: setup.adapters,
       clock,
       precision: 'highp',
-      cssRenderers: 'eager',
       autoLoop: true,
       detectAudio: true,
       enableStreamCapture: true,
@@ -182,8 +165,6 @@ describe('triode-synth constructor adapters', () => {
 
     expect(setup.adapters.createRenderer).toHaveBeenCalledTimes(1)
     expect(setup.adapters.createComposer).toHaveBeenCalledTimes(1)
-    expect(setup.adapters.createCss2DRenderer).toHaveBeenCalledTimes(1)
-    expect(setup.adapters.createCss3DRenderer).toHaveBeenCalledTimes(1)
     expect(setup.adapters.createOutput).toHaveBeenCalledTimes(2)
     expect(setup.adapters.createSource).toHaveBeenCalledTimes(2)
     expect(setup.adapters.createGeneratorFactory).toHaveBeenCalledTimes(1)
@@ -211,7 +192,6 @@ describe('triode-synth constructor adapters', () => {
       canvas,
       adapters: setup.adapters,
       precision: 'highp',
-      cssRenderers: 'eager',
       autoLoop: false,
       detectAudio: true,
       enableStreamCapture: false,
@@ -235,8 +215,6 @@ describe('triode-synth constructor adapters', () => {
     triode.setResolution(800, 600)
     expect(setup.outputs[0].resize).toHaveBeenCalledWith(800, 600)
     expect(setup.sources[0].resize).toHaveBeenCalledWith(800, 600)
-    expect(setup.css2DRenderer.setSize).toHaveBeenCalledWith(800, 600)
-    expect(setup.css3DRenderer.setSize).toHaveBeenCalledWith(800, 600)
 
     triode.hush()
     expect(setup.sources[0].clear).toHaveBeenCalledTimes(1)
@@ -254,12 +232,6 @@ describe('triode-synth constructor adapters', () => {
 
     triode._render()
     expect(triode.isRenderingAll).toBe(true)
-
-    triode.shadowMap({ enabled: true, type: 'pcf-soft' } as any)
-    expect(setup.renderer.shadowMap).toMatchObject({
-      enabled: true,
-      type: 'pcf-soft',
-    })
 
     triode.resetRuntime()
     expect(triode.synth.time).toBe(0)
@@ -309,7 +281,7 @@ describe('triode-synth constructor adapters', () => {
     globalRuntime.dispose()
   })
 
-  it('creates css renderers lazily and supports deterministic freeze/step/resume', () => {
+  it('supports deterministic freeze/step/resume', () => {
     const setup = createAdapters()
     const canvas = document.createElement('canvas')
     canvas.width = 320
@@ -323,20 +295,13 @@ describe('triode-synth constructor adapters', () => {
       detectAudio: false,
       enableStreamCapture: false,
       makeGlobal: false,
-      cssRenderers: 'lazy',
       numSources: 1,
       numOutputs: 1,
       clock: createClock({ initialTime: 3 }),
     })
 
-    expect(setup.adapters.createCss2DRenderer).not.toHaveBeenCalled()
-    expect(setup.adapters.createCss3DRenderer).not.toHaveBeenCalled()
 
-    triode.ensureCssRenderer('2d')
-    triode.ensureCssRenderer('css3drenderer')
 
-    expect(setup.adapters.createCss2DRenderer).toHaveBeenCalledTimes(1)
-    expect(setup.adapters.createCss3DRenderer).toHaveBeenCalledTimes(1)
 
     triode.freeze()
     triode.tick(16.67)
@@ -380,7 +345,5 @@ describe('triode-synth constructor adapters', () => {
     expect(setup.renderer.dispose).toHaveBeenCalledTimes(1)
     expect(setup.sandbox.destroy).toHaveBeenCalledTimes(1)
     expect(setup.streamTracks[0].stop).toHaveBeenCalledTimes(1)
-    expect(document.body.contains(setup.css2DRenderer.domElement)).toBe(false)
-    expect(document.body.contains(setup.css3DRenderer.domElement)).toBe(false)
   })
 })

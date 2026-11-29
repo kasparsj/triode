@@ -4,13 +4,8 @@ import MouseTools from './lib/mouse.js'
 import ArrayUtils from './lib/array-utils.js'
 import { loadScript as loadExternalScript } from './lib/load-script.js'
 // import strudel from './lib/strudel.js'
-import * as THREE from "three";
 import {TriodeUniform} from "./three/TriodeUniform.js"
 import * as tx from "./three/tx.js";
-import * as gm from "./three/gm.js";
-import * as mt from "./three/mt.js";
-import * as scene from "./three/scene.js";
-import * as cmp from "./three/cmp.js";
 import * as rnd from "./three/rnd.js";
 import * as nse from "./three/noise.js";
 import * as math from "./three/math.js";
@@ -27,11 +22,12 @@ import {
   bindRuntimeModule,
   clearRuntime,
   setRuntime,
-  withRuntime,
 } from "./three/runtime.js";
-import { initCanvas } from "./canvas.js";
+import { detachCanvasInput, initCanvas } from "./canvas.js";
 
 const Mouse = MouseTools()
+Mouse.enabled = false
+const mouseOwners = new Set()
 const MISSING_HELPER_GLOBAL = Symbol('triode-missing-helper-global')
 const helperGlobalBindings = new Map()
 const MISSING_MATH_HELPER = Symbol('triode-missing-math-helper')
@@ -78,13 +74,6 @@ const normalizeArgPolicy = (policy) => {
 
 const normalizeArrayHelpersMode = (value) =>
   value === 'module' ? 'module' : 'prototype'
-
-const normalizeCssRenderersMode = (value) => {
-  if (value === false) {
-    return false
-  }
-  return value === 'eager' ? 'eager' : 'lazy'
-}
 
 const installHelperGlobal = (key, owner, value) => {
   if (typeof window === 'undefined') {
@@ -170,9 +159,6 @@ class TriodeRenderer {
     enableStreamCapture = true,
     webgl = 2,
     canvas,
-    css2DElement,
-    css3DElement,
-    cssRenderers = 'lazy',
     errorPolicy,
     argPolicy,
     arrayHelpers = 'prototype',
@@ -207,7 +193,6 @@ class TriodeRenderer {
           ? 'restart'
           : 'continuous'
     this.liveMode = resolvedLiveMode === 'continuous' ? 'continuous' : 'restart'
-    this.cssRenderersMode = normalizeCssRenderersMode(cssRenderers)
     this.errorPolicy = normalizeErrorPolicy(errorPolicy)
     this.argPolicy = normalizeArgPolicy(argPolicy)
     this._disposed = false
@@ -231,8 +216,6 @@ class TriodeRenderer {
 
     //global.window.test = 'hi'
     // object that contains all properties that will be made available on the global context and during local evaluation
-    const sceneApi = this.scene.bind(this)
-    const stageApi = this.stage.bind(this)
     this.synth = {
       time: 0,
       bpm: 30,
@@ -266,17 +249,9 @@ class TriodeRenderer {
       resume: this.resume.bind(this),
       step: this.step.bind(this),
       tick: this.tick.bind(this),
-      shadowMap: this.shadowMap.bind(this),
-      scene: sceneApi,
-      stage: stageApi,
       liveGlobals: this.liveGlobals.bind(this),
       errorPolicy: this.errorPolicy,
       argPolicy: this.argPolicy,
-      ortho: (...args) => this.output.ortho.apply(this.output, args),
-      perspective: (...args) => this.output.perspective.apply(this.output, args),
-      screenCoords: (w, h) => this.output.screenCoords(w, h),
-      normalizedCoords: () => this.output.normalizedCoords(),
-      cartesianCoords: (w, h) => this.output.cartesianCoords(w, h),
     }
     this.synth.time = this.clock.now()
 
@@ -285,9 +260,6 @@ class TriodeRenderer {
 
     this.modules = {
       tx: bindRuntimeModule(tx, this),
-      gm: bindRuntimeModule(gm, this),
-      mt: bindRuntimeModule(mt, this),
-      cmp: bindRuntimeModule(cmp, this),
       rnd: bindRuntimeModule(rnd, this),
       nse: bindRuntimeModule(nse, this),
       gui: bindRuntimeModule(gui, this),
@@ -295,9 +267,6 @@ class TriodeRenderer {
       el: bindRuntimeModule(el, this),
     }
     this.synth.tx = this.modules.tx
-    this.synth.gm = this.modules.gm
-    this.synth.mt = this.modules.mt
-    this.synth.cmp = this.modules.cmp
     this.synth.rnd = this.modules.rnd
     this.synth.nse = this.modules.nse
     this.synth.gui = this.modules.gui
@@ -306,9 +275,6 @@ class TriodeRenderer {
 
     // Friendly long-form aliases for discoverability.
     this.synth.tex = this.modules.tx
-    this.synth.geom = this.modules.gm
-    this.synth.mat = this.modules.mt
-    this.synth.compose = this.modules.cmp
     this.synth.random = this.modules.rnd
     // `noise` remains the shader generator function; expose module utilities under noiseUtil.
     this.synth.noiseUtil = this.modules.nse
@@ -350,7 +316,7 @@ class TriodeRenderer {
 
     this.generator = undefined
 
-    this._initThree(webgl, css2DElement, css3DElement);
+    this._initThree(webgl);
     this._initOutputs(numOutputs)
     this._initSources(numSources)
     this._generateGlslTransforms()
@@ -380,6 +346,8 @@ class TriodeRenderer {
 
     // final argument is properties that the user can set, all others are treated as read-only
     this.sandbox = this.adapters.createSandbox(this.synth, this.makeGlobal, ['speed', 'update', 'afterUpdate', 'click', 'mousedown', 'mouseup', 'mousemove', 'keydown', 'keyup', 'bpm', 'fps'])
+    if (mouseOwners.size === 0) Mouse.enabled = true
+    mouseOwners.add(this)
   }
 
   eval(code, options = {}) {
@@ -398,17 +366,7 @@ class TriodeRenderer {
     if (shouldReset) {
       this.resetRuntime()
     }
-    const continuousEval = mode === 'continuous'
-    if (continuousEval) {
-      scene.beginSceneEval(this, code)
-    }
-    try {
-      this.sandbox.eval(code)
-    } finally {
-      if (continuousEval) {
-        scene.endSceneEval(this)
-      }
-    }
+    this.sandbox.eval(code)
   }
 
   getScreenImage(callback) {
@@ -451,7 +409,6 @@ class TriodeRenderer {
     }
     const resetOptions = Object.assign(
       {
-        scene: true,
         time: true,
         hooks: true,
         outputs: true,
@@ -459,22 +416,13 @@ class TriodeRenderer {
       },
       isPlainObject(options) ? options : {},
     )
-    withRuntime(this, () => {
-      if (
-        resetOptions.outputs ||
-        resetOptions.hooks ||
-        resetOptions.sources
-      ) {
-        this.hush({
-          outputs: resetOptions.outputs,
-          hooks: resetOptions.hooks,
-          sources: resetOptions.sources,
-        })
-      }
-      if (resetOptions.scene) {
-        scene.clearSceneRuntime(this)
-      }
-    })
+    if (resetOptions.outputs || resetOptions.hooks || resetOptions.sources) {
+      this.hush({
+        outputs: resetOptions.outputs,
+        hooks: resetOptions.hooks,
+        sources: resetOptions.sources,
+      })
+    }
     if (resetOptions.time) {
       const nextTime = this.clock.reset(0)
       this.synth.time = nextTime
@@ -544,7 +492,6 @@ class TriodeRenderer {
     }
     installHelperGlobal('loadScript', this, loadScriptHelper)
     installHelperGlobal('getCode', this, getCodeHelper)
-    installHelperGlobal('GridGeometry', this, gm.GridGeometry)
     this._globalHelpersInstalled = true
   }
 
@@ -554,7 +501,6 @@ class TriodeRenderer {
     }
     restoreHelperGlobal('loadScript', this)
     restoreHelperGlobal('getCode', this)
-    restoreHelperGlobal('GridGeometry', this)
     this._globalHelpersInstalled = false
   }
 
@@ -698,12 +644,7 @@ class TriodeRenderer {
     this.s.forEach((source) => {
       source.resize(width, height)
     })
-    if (this.css2DRenderer && typeof this.css2DRenderer.setSize === 'function') {
-      this.css2DRenderer.setSize(width, height)
-    }
-    if (this.css3DRenderer && typeof this.css3DRenderer.setSize === 'function') {
-      this.css3DRenderer.setSize(width, height)
-    }
+
   }
 
   canvasToImage (callback) {
@@ -759,85 +700,8 @@ class TriodeRenderer {
     }
   }
 
-  _normalizeCssRendererKey(cssRenderer) {
-    if (cssRenderer === 'css2DRenderer' || cssRenderer === 'css3DRenderer') {
-      return cssRenderer
-    }
-    if (typeof cssRenderer !== 'string') {
-      return null
-    }
-    switch (cssRenderer.toLowerCase()) {
-      case '2d':
-      case 'css2d':
-      case 'css2drenderer':
-        return 'css2DRenderer'
-      case '3d':
-      case 'css3d':
-      case 'css3drenderer':
-        return 'css3DRenderer'
-      default:
-        return null
-    }
-  }
-
-  _configureCssRendererDom(renderer) {
-    if (!renderer || !renderer.domElement) {
-      return
-    }
-    renderer.setSize(this.width, this.height)
-    renderer.domElement.style.position = 'absolute'
-    renderer.domElement.style.top = '0px'
-    renderer.domElement.style.pointerEvents = 'none'
-    if (
-      typeof document !== 'undefined' &&
-      document.body &&
-      !renderer.domElement.parentNode
-    ) {
-      document.body.appendChild(renderer.domElement)
-    }
-  }
-
-  _createCssRenderer(rendererKey) {
+  _initThree (webgl) {
     const adapters = this.adapters || defaultRuntimeAdapters
-    if (rendererKey === 'css2DRenderer') {
-      this.css2DRenderer = adapters.createCss2DRenderer({
-        element: this._css2DElement,
-      })
-      this._configureCssRendererDom(this.css2DRenderer)
-      this.synth.css2DRenderer = this.css2DRenderer
-      return this.css2DRenderer
-    }
-    if (rendererKey === 'css3DRenderer') {
-      this.css3DRenderer = adapters.createCss3DRenderer({
-        element: this._css3DElement,
-      })
-      this._configureCssRendererDom(this.css3DRenderer)
-      this.synth.css3DRenderer = this.css3DRenderer
-      return this.css3DRenderer
-    }
-    return null
-  }
-
-  ensureCssRenderer(cssRenderer) {
-    if (this.cssRenderersMode === false) {
-      return null
-    }
-    const rendererKey = this._normalizeCssRendererKey(cssRenderer)
-    if (!rendererKey) {
-      return null
-    }
-    if (rendererKey === 'css2DRenderer' && this.css2DRenderer) {
-      return this.css2DRenderer
-    }
-    if (rendererKey === 'css3DRenderer' && this.css3DRenderer) {
-      return this.css3DRenderer
-    }
-    return this._createCssRenderer(rendererKey)
-  }
-
-  _initThree (webgl, css2DElement, css3DElement) {
-    const adapters = this.adapters || defaultRuntimeAdapters
-    this.synth.THREE = THREE;
     Object.assign(this.synth, threeGlobals);
 
     const options = {
@@ -849,19 +713,7 @@ class TriodeRenderer {
     this.renderer = adapters.createRenderer({ webgl, options });
     this.renderer.clear();
     this.renderer.autoClear = false;
-    this.synth.renderer = this.renderer;
     this.composer = adapters.createComposer(this.renderer);
-
-    this._css2DElement = css2DElement
-    this._css3DElement = css3DElement
-    this.css2DRenderer = null
-    this.css3DRenderer = null
-    this.synth.css2DRenderer = null
-    this.synth.css3DRenderer = null
-    if (this.cssRenderersMode === 'eager') {
-      this.ensureCssRenderer('css2DRenderer')
-      this.ensureCssRenderer('css3DRenderer')
-    }
 
     new TriodeUniform('tex', null, () => this.output.getTexture(), 'triode');
     new TriodeUniform('tex0', null, () => this.o[0].getTexture(), 'triode');
@@ -1007,6 +859,10 @@ class TriodeRenderer {
     }
   }
 
+  _drawOutputs() {
+    for (const output of this.o) output.tick()
+  }
+
   // dt in ms
   tick (dt, uniforms) {
     if (this._disposed) {
@@ -1034,9 +890,7 @@ class TriodeRenderer {
       for (let i = 0; i < this.s.length; i++) {
         this.s[i].tick(this.synth.time)
       }
-      for (let i = 0; i < this.o.length; i++) {
-        this.o[i].tick()
-      }
+      const shouldPresent = this._drawOutputs(this.timeSinceLastUpdate)
       if (this.isRenderingAll) {
         this.renderAll.enabled = true;
         this.renderFbo.enabled = false;
@@ -1044,7 +898,7 @@ class TriodeRenderer {
         this.renderFbo.enabled = true;
         this.renderAll.enabled = false;
       }
-      this.composer.render();
+      if (shouldPresent !== false) this.composer.render();
       if(this.synth.afterUpdate) {
         try { this.synth.afterUpdate(this.timeSinceLastUpdate) } catch (e) { this._handleRuntimeError(e, 'afterUpdate') }
       }
@@ -1106,6 +960,8 @@ class TriodeRenderer {
       })
     }
 
+    this.renderAll?.dispose?.()
+    this.renderFbo?.dispose?.()
     if (this.composer && typeof this.composer.dispose === 'function') {
       this.composer.dispose()
     }
@@ -1114,171 +970,15 @@ class TriodeRenderer {
       this.renderer.dispose()
     }
 
-    if (
-      this.css2DRenderer &&
-      this.css2DRenderer.domElement &&
-      this.css2DRenderer.domElement.parentNode
-    ) {
-      this.css2DRenderer.domElement.parentNode.removeChild(
-        this.css2DRenderer.domElement
-      )
-    }
-
-    if (
-      this.css3DRenderer &&
-      this.css3DRenderer.domElement &&
-      this.css3DRenderer.domElement.parentNode
-    ) {
-      this.css3DRenderer.domElement.parentNode.removeChild(
-        this.css3DRenderer.domElement
-      )
-    }
-
     if (this.sandbox && typeof this.sandbox.destroy === 'function') {
       this.sandbox.destroy()
     }
 
     this._restoreGlobalHelpers()
     this._restoreMathHelpers()
-    scene.clearSceneRuntime(this)
-    if (
-      this.canvas &&
-      (this.canvas._triodeInputRuntime === this ||
-        this.canvas._hydraInputRuntime === this)
-    ) {
-      this.canvas._triodeInputRuntime = null
-      this.canvas._hydraInputRuntime = null
-    }
+    detachCanvasInput(this.canvas, this)
+    if (mouseOwners.delete(this) && mouseOwners.size === 0) Mouse.enabled = false
     clearRuntime(this)
-  }
-
-  shadowMap(options) {
-    options = options || {
-      enabled: true,
-      type: THREE.PCFSoftShadowMap,
-    };
-    Object.keys(options).forEach((prop) => {
-      this.renderer.shadowMap[prop] = options[prop];
-    })
-  }
-
-  // todo: scene2d and scene3d
-  scene(attributes) {
-    return withRuntime(this, () =>
-      scene.getOrCreateScene(
-        {
-          runtime: this,
-          defaultOutput: this.generator.defaultOutput,
-          defaultUniforms: this.generator.defaultUniforms,
-          utils: this.generator.utils,
-        },
-        attributes
-      )
-    )
-  }
-
-  stage(config = {}) {
-    const stageConfig = isPlainObject(config) ? config : {}
-    const {
-      camera,
-      lights,
-      world,
-      clear,
-      autoClear,
-      output,
-      render,
-      out,
-      cssRenderer,
-      renderTarget,
-      fx,
-      layers,
-      ...sceneAttributes
-    } = stageConfig
-
-    const stageScene = this.scene(sceneAttributes)
-
-    if (camera !== undefined && camera !== false) {
-      this._applyStageCamera(camera)
-    }
-
-    if (lights !== undefined && lights !== false) {
-      this._applyStageLights(stageScene, lights)
-    }
-
-    if (world !== undefined && world !== false) {
-      this._applyStageWorld(stageScene, world)
-    }
-
-    const clearValue = clear !== undefined ? clear : autoClear
-    if (clearValue !== undefined) {
-      this._applyStageClear(stageScene, clearValue)
-    }
-
-    const renderConfig =
-      (isPlainObject(render) && render) ||
-      (isPlainObject(out) && out) ||
-      null
-
-    const shouldRender =
-      render === true ||
-      out === true ||
-      !!renderConfig ||
-      output !== undefined ||
-      cssRenderer !== undefined ||
-      renderTarget !== undefined ||
-      fx !== undefined ||
-      layers !== undefined
-
-    if (shouldRender) {
-      const renderOptions = {}
-      let renderOutput = output
-
-      if (renderConfig) {
-        const {
-          to,
-          output: configuredOutput,
-          target,
-          renderTarget: configuredRenderTarget,
-          css,
-          cssRenderer: configuredCssRenderer,
-          ...configuredOptions
-        } = renderConfig
-        renderOutput =
-          to !== undefined
-            ? to
-            : configuredOutput !== undefined
-              ? configuredOutput
-              : output
-        Object.assign(renderOptions, configuredOptions)
-        if (configuredCssRenderer !== undefined) {
-          renderOptions.cssRenderer = configuredCssRenderer
-        } else if (css !== undefined) {
-          renderOptions.cssRenderer = css
-        }
-        if (configuredRenderTarget !== undefined) {
-          renderOptions.renderTarget = configuredRenderTarget
-        } else if (target !== undefined) {
-          renderOptions.renderTarget = target
-        }
-      }
-
-      if (cssRenderer !== undefined && renderOptions.cssRenderer === undefined) {
-        renderOptions.cssRenderer = cssRenderer
-      }
-      if (renderTarget !== undefined && renderOptions.renderTarget === undefined) {
-        renderOptions.renderTarget = renderTarget
-      }
-      if (fx !== undefined && renderOptions.fx === undefined) {
-        renderOptions.fx = fx
-      }
-      if (layers !== undefined && renderOptions.layers === undefined) {
-        renderOptions.layers = layers
-      }
-
-      stageScene.render(renderOutput, renderOptions)
-    }
-
-    return stageScene
   }
 
   onFrame(callback) {
@@ -1321,115 +1021,6 @@ class TriodeRenderer {
     return this.makeGlobal
   }
 
-  _applyStageCamera(cameraConfig) {
-    if (cameraConfig === true) {
-      this.output.perspective()
-      return
-    }
-    if (typeof cameraConfig === 'string') {
-      switch (cameraConfig.toLowerCase()) {
-        case 'perspective':
-          this.output.perspective()
-          break
-        case 'orthographic':
-        case 'ortho':
-        default:
-          this.output.ortho()
-          break
-      }
-      return
-    }
-    if (!isPlainObject(cameraConfig)) {
-      return
-    }
-    const cameraType =
-      typeof cameraConfig.type === 'string'
-        ? cameraConfig.type.toLowerCase()
-        : (this.output._camera instanceof THREE.PerspectiveCamera ? 'perspective' : 'ortho')
-    const { eye, target, type, ...cameraOptions } = cameraConfig
-    const normalizedCameraOptions = this._normalizeStageCameraOptions(cameraOptions)
-    if (cameraType === 'perspective') {
-      this.output.perspective(eye, target, normalizedCameraOptions)
-    } else {
-      this.output.ortho(eye, target, normalizedCameraOptions)
-    }
-  }
-
-  _normalizeStageCameraOptions(cameraOptions = {}) {
-    if (!isPlainObject(cameraOptions)) {
-      return cameraOptions
-    }
-    const normalized = Object.assign({}, cameraOptions)
-    if (!normalized.controls) {
-      return normalized
-    }
-    if (normalized.controls === true) {
-      normalized.controls = {
-        modifier: normalized.modifier !== undefined ? normalized.modifier : 'none',
-      }
-      return normalized
-    }
-    if (
-      isPlainObject(normalized.controls) &&
-      normalized.controls.modifier === undefined &&
-      normalized.modifier === undefined
-    ) {
-      normalized.controls = Object.assign({}, normalized.controls, {
-        modifier: 'none',
-      })
-    }
-    return normalized
-  }
-
-  _applyStageLights(stageScene, lightsConfig) {
-    if (lightsConfig === true || lightsConfig === 'basic') {
-      stageScene.lights()
-      return
-    }
-    if (lightsConfig === 'studio') {
-      stageScene.lights({ all: true })
-      return
-    }
-    if (isPlainObject(lightsConfig)) {
-      stageScene.lights(lightsConfig)
-      return
-    }
-    stageScene.lights()
-  }
-
-  _applyStageWorld(stageScene, worldConfig) {
-    if (worldConfig === true || worldConfig === 'ground') {
-      stageScene.world({ ground: true })
-      return
-    }
-    if (worldConfig === 'atmosphere') {
-      stageScene.world({ ground: true, fog: true })
-      return
-    }
-    if (isPlainObject(worldConfig)) {
-      stageScene.world(worldConfig)
-      return
-    }
-    stageScene.world()
-  }
-
-  _applyStageClear(stageScene, clearConfig) {
-    if (typeof clearConfig === 'number') {
-      stageScene.clear(Number.isFinite(clearConfig) ? clearConfig : 1)
-      return
-    }
-    if (isPlainObject(clearConfig)) {
-      const amount =
-        typeof clearConfig.amount === 'number' && Number.isFinite(clearConfig.amount)
-          ? clearConfig.amount
-          : 1
-      const color =
-        clearConfig.color !== undefined ? clearConfig.color : 0
-      stageScene.clear(amount, color, clearConfig)
-      return
-    }
-    stageScene.clear()
-  }
 
 }
 

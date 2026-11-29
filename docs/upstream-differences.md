@@ -1,5 +1,7 @@
 # triode and hydra-synth: compatibility + architecture differences
 
+> Historical comparison at triode revision 256bc90. For the current API and JSX authoring workflow, see the [API reference](./api.md) and [Playground guide](./playground.md).
+
 ## Comparison scope
 
 - hydra-synth scanned: `/Users/kasparsj/Work2/hydra/hydra-synth` (`up-main`, `c3ba80b`)

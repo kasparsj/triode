@@ -4,10 +4,9 @@ import * as THREE from "three";
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { ClearPass } from "three/examples/jsm/postprocessing/ClearPass.js";
 import {TriodeUniform} from "./three/TriodeUniform.js";
-import { TriodeMaterialPass, TriodeRenderPass, TriodeFadePass } from "./three/TriodePass.js";
-import {cameraMixin, autoClearMixin} from "./lib/mixins.js";
+import { TriodeMaterialPass, TriodeFadePass } from "./three/TriodePass.js";
+import {autoClearMixin} from "./lib/mixins.js";
 import * as fx from "./three/fx.js";
-import * as layers from "./three/layers.js";
 import * as tx from "./three/tx.js";
 
 var Output = function (index, synth) {
@@ -33,7 +32,7 @@ Output.prototype = {
   }
 };
 
-Object.assign(Output.prototype, cameraMixin, autoClearMixin);
+Object.assign(Output.prototype, autoClearMixin);
 
 Output.prototype.init = function () {
   this.composer = new EffectComposer(this.synth.renderer);
@@ -45,7 +44,6 @@ Output.prototype.init = function () {
   }
 
   this.initTempFbos(this.composer.renderTarget2);
-  this.camera();
   this.stop();
 
   return this
@@ -103,13 +101,6 @@ Output.prototype.stop = function() {
     this.composer.passes[i].dispose();
   }
   this.composer.passes = [];
-  if (this.layers) {
-    for (let i=0; i<this.layers.length; i++) {
-      this.layers[i].dispose();
-    }
-  }
-  this.layers = [];
-  this.controls = [];
 }
 
 Output.prototype.dispose = function() {
@@ -123,92 +114,77 @@ Output.prototype.dispose = function() {
   if (this.temp1 && typeof this.temp1.dispose === 'function') {
     this.temp1.dispose();
   }
-  if (this._boundCamBoundsListener) {
-    window.removeEventListener('resize', this._boundCamBoundsListener);
-  }
-  if (this._camera && this._camera.userData && this._camera.userData.controls) {
-    this._camera.userData.controls.dispose();
-    delete this._camera.userData.controls;
-  }
 }
 
-Output.prototype._set = function (passes, {cssRenderer = false}) {
-  this.stop();
-  if (passes.length > 0) {
-    if (this._autoClear && this._autoClear.amount > 0) {
-      if (this._autoClear.amount >= 1) {
-        this.composer.addPass(new ClearPass());
-      }
-      else {
-        this.composer.addPass(new TriodeFadePass(this._autoClear, this.uniforms));
-      }
-    }
-    for (let i=0; i<passes.length; i++) {
-      const options = Object.assign({}, passes[i]);
-      const explicitRenderTarget = options.renderTarget || null;
-      if (explicitRenderTarget) {
-        delete options.renderTarget;
-      }
-      let pass, fxScene, fxCamera;
-      if (options.scene && !options.scene.empty()) {
-        options.camera || (options.camera = this._camera);
-        if (options.camera.userData.controls) {
-          this.controls.push(options.camera.userData.controls);
-        }
-        fxScene = options.scene;
-        fxCamera = options.camera;
-        pass = new TriodeRenderPass(fxScene, fxCamera, options);
-        if (options.layers && options.layers.length) {
-          options.layers.forEach((layer, layerIndex) => {
-            layer.compile(this.synth.renderer, fxCamera);
-            options.fx = (options.fx || {});
-            options.fx[('layer' + layerIndex)] = layer.getMixPass();
-          });
-          this.layers.push(...options.layers);
-        }
-      }
-      else {
-        pass = new TriodeMaterialPass(options);
-      }
-      if (options.autoClear && options.autoClear.amount > 0) {
-        if (options.autoClear.amount >= 1) {
-          pass.clear = true;
+Output.prototype._preparePasses = function (passes) {
+  const prepared = { passes: [] };
+  const composer = {
+    passes: prepared.passes,
+    addPass: (pass) => {
+      prepared.passes.push(pass);
+      const { _width, _height, _pixelRatio } = this.composer;
+      pass.setSize(_width * _pixelRatio, _height * _pixelRatio);
+    },
+  };
+  try {
+    if (passes.length > 0) {
+      if (this._autoClear && this._autoClear.amount > 0) {
+        if (this._autoClear.amount >= 1) {
+          composer.addPass(new ClearPass());
         }
         else {
-          this.composer.addPass(new TriodeFadePass(options.autoClear, this.uniforms));
+          composer.addPass(new TriodeFadePass(this._autoClear, this.uniforms));
         }
       }
-      this.composer.addPass(pass);
-      let terminalPass = pass;
-      if (options.fx) {
-        const preFxPassCount = this.composer.passes.length;
-        fx.add(Object.assign({}, options.fx, {
-          composer: this.composer,
-          scene: fxScene,
-          camera: fxCamera,
-        }));
-        if (this.composer.passes.length > preFxPassCount) {
-          terminalPass = this.composer.passes[this.composer.passes.length - 1];
+      for (let i=0; i<passes.length; i++) {
+        const options = Object.assign({}, passes[i]);
+        const explicitRenderTarget = options.renderTarget || null;
+        if (explicitRenderTarget) {
+          delete options.renderTarget;
         }
-      }
-      if (explicitRenderTarget) {
-        if (terminalPass !== pass) {
-          pass.renderTarget = null;
+        const pass = new TriodeMaterialPass(options);
+        if (options.autoClear && options.autoClear.amount > 0) {
+          if (options.autoClear.amount >= 1) {
+            pass.clear = true;
+          }
+          else {
+            composer.addPass(new TriodeFadePass(options.autoClear, this.uniforms));
+          }
         }
-        terminalPass.renderTarget = explicitRenderTarget;
+        composer.addPass(pass);
+        let terminalPass = pass;
+        if (options.fx) {
+          const preFxPassCount = composer.passes.length;
+          fx.add(Object.assign({}, options.fx, {
+            composer,
+          }));
+          if (composer.passes.length > preFxPassCount) {
+            terminalPass = composer.passes[composer.passes.length - 1];
+          }
+        }
+        if (explicitRenderTarget) {
+          if (terminalPass !== pass) {
+            pass.renderTarget = null;
+          }
+          terminalPass.renderTarget = explicitRenderTarget;
+        }
       }
     }
+  } catch (error) {
+    for (const pass of prepared.passes) pass.dispose();
+    throw error;
   }
-  this.cssRenderer = typeof cssRenderer === 'string'
-      ? {'2d': 'css2DRenderer', 'css2drenderer': 'css2DRenderer', '3d': 'css3DRenderer', 'css3drenderer': 'css3DRenderer'}[cssRenderer.toLowerCase()]
-      : null;
-  if (
-    this.cssRenderer &&
-    this.synth &&
-    typeof this.synth.ensureCssRenderer === 'function'
-  ) {
-    this.synth.ensureCssRenderer(this.cssRenderer);
-  }
+  return prepared;
+}
+
+Output.prototype._installPasses = function (prepared) {
+  this.stop();
+  this.composer.passes = prepared.passes;
+
+}
+
+Output.prototype._set = function (passes, options) {
+  this._installPasses(this._preparePasses(passes, options));
 }
 
 Output.prototype.clearNow = function() {
@@ -219,24 +195,11 @@ Output.prototype.clearNow = function() {
 }
 
 Output.prototype.tick = function () {
-  for (let i=0; i<this.controls.length; i++) {
-    this.controls[i].update();
-  }
   this.render();
 }
 
 Output.prototype.render = function() {
-  if (this.layers && this.layers.length > 0) {
-    layers.render(this.layers);
-  }
   this.composer.render();
-  if (this.cssRenderer && this.synth[this.cssRenderer]) {
-    for (let i=0; i<this.composer.passes.length; i++) {
-      if (this.composer.passes[i].scene && this.composer.passes[i].camera) {
-        this.synth[this.cssRenderer].render(this.composer.passes[i].scene, this.composer.passes[i].camera);
-      }
-    }
-  }
 }
 
 Output.prototype.renderTexture = function(options = {}) {

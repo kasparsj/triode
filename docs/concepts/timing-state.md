@@ -31,6 +31,6 @@ For embedded apps and multi-instance reliability, prefer non-global mode.
 Accumulation behavior is controlled by clear settings:
 
 - Output level: `o0.clear(...)` / `o0.autoClear(...)`
-- Scene/chain level: `stage().clear(...)`, `osc(...).clear(...)`
+- Chain level: `osc(...).clear(...)`
 
 `amount < 1` keeps trails/fade accumulation; `amount >= 1` behaves as full clear.

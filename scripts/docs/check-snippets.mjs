@@ -52,14 +52,16 @@ const shouldSkipSnippet = (code) => {
   return /@illustrative|illustrative snippet/i.test(code);
 };
 
-const checkSnippet = (code, file, line) => {
+const checkSnippet = (code, file, line, language) => {
   const result = ts.transpileModule(code, {
+    fileName: `snippet.${language === "javascript" ? "js" : language === "typescript" ? "ts" : language}`,
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.ESNext,
       allowJs: true,
       checkJs: false,
       noEmit: true,
+      jsx: ts.JsxEmit.Preserve,
     },
     reportDiagnostics: true,
   });
@@ -109,7 +111,7 @@ const main = async () => {
       checked += 1;
       const offset = match.index || 0;
       const line = toLineNumber(content, offset);
-      failures.push(...checkSnippet(code, file, line));
+      failures.push(...checkSnippet(code, file, line, language));
     }
   }
 

@@ -5,7 +5,7 @@ triode supports both quick in-browser sketching and host-application embedding.
 ## Recommended loop
 
 1. Start in a fast sketch context (global mode or playground).
-2. Move to named scenes/objects and explicit keys for stable iteration.
+2. Keep edits to one cue and retain JSX mesh keys across compatible changes.
 3. Transition to non-global mode for host integration and multi-instance reliability.
 
 ## Runtime modes
@@ -28,7 +28,8 @@ Host-safe embedding:
 ```js
 const triode = new Triode({ makeGlobal: false, detectAudio: false });
 const H = triode.synth;
-H.stage().mesh(H.geom.box(), H.osc(8).phong()).render();
+H.osc(8).out(H.o0);
+H.render(H.o0);
 ```
 
 ## Playground usage
@@ -44,4 +45,4 @@ Use the interactive playground for fast recipe edits and sharable links:
 - In host apps, keep one clear owner of runtime lifecycle.
 - Route `onError` to application logging/telemetry.
 - Use `triode.freeze()`, `triode.step()`, and `triode.resume()` for deterministic live patching.
-- Use `triode.reset({ scene, time, hooks, outputs, sources })` for granular panic/reset flows.
+- Use `triode.reset({ time, hooks, outputs, sources })` for granular panic/reset flows.

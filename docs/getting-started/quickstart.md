@@ -11,29 +11,14 @@ const triode = new Triode({
 });
 ```
 
-## 2. Set camera and scene
+## 2. Draw a Hydra signal
 
 ```js
-perspective([2, 2, 3], [0, 0, 0], {
-  controls: { enabled: true, modifier: "none" },
-});
-
-const sc = stage()
-  .lights({ all: true })
-  .mesh(geom.box(), osc(8, 0.1, 0.8).phong())
-  .render();
+osc(8, 0.1, 0.8).rotateDeg(45).out(o0);
+render(o0);
 ```
 
-## 3. Animate
-
-```js
-update = () => {
-  const box = sc.at(0);
-  if (!box) return;
-  box.rotation.x += 0.01;
-  box.rotation.y += 0.01;
-};
-```
+To animate 3D objects and sample a Hydra signal on their surface, open the [Playground guide](../playground.md) and try Textured Box.
 
 ## Next
 

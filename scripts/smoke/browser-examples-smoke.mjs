@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { playgroundExamples } from "../../site/playground/examples.js";
+import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,6 +60,10 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, {
       "content-type": contentTypes[ext] || "application/octet-stream",
       "cache-control": "no-store",
+      // This legacy fixture loads dat.gui, which saves settings on unload.
+      ...(urlPath === "/site-dist/legacy-playground/examples/cmp-stack.html"
+        ? { "permissions-policy": "unload=(self)" }
+        : {}),
     });
     res.end(data);
   } catch (_error) {
@@ -106,14 +112,6 @@ const collectExamplePages = async () => {
   }
 
   return files.sort((left, right) => left.localeCompare(right));
-};
-
-const getPlaygroundPresetIds = async () => {
-  const moduleUrl = pathToFileURL(
-    path.join(rootDir, "site", "playground", "examples.js"),
-  ).href;
-  const { playgroundExamples } = await import(moduleUrl);
-  return playgroundExamples.map((example) => example.id);
 };
 
 const attachErrorCollectors = (page) => {
@@ -189,7 +187,7 @@ const runGeneratedExampleChecks = async (browser, baseUrl, pages) => {
   return failures;
 };
 
-const runPlaygroundPresetChecks = async (browser, baseUrl, presetIds) => {
+const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, readyStatus) => {
   const failures = [];
 
   for (let index = 0; index < presetIds.length; index += 1) {
@@ -198,20 +196,17 @@ const runPlaygroundPresetChecks = async (browser, baseUrl, presetIds) => {
     const runtimeErrors = attachErrorCollectors(page);
 
     try {
-      const url = `${baseUrl}/playground/index.html?example=${encodeURIComponent(presetId)}`;
-      await page.goto(url, {
+      const url = new URL(playgroundUrl);
+      if (presetId) url.searchParams.set("example", presetId);
+      await page.goto(url.href, {
         waitUntil: "load",
         timeout: PAGE_TIMEOUT_MS,
       });
 
       await page.waitForFunction(
-        () => {
-          const status = document.getElementById("status");
-          const statusText = status ? status.textContent : "";
-          return (
-            status && (statusText.startsWith("Live") || statusText === "Error")
-          );
-        },
+        (ready) => document.querySelector("#status")?.textContent.startsWith(ready)
+          || Boolean(document.querySelector("#error:not([hidden])")?.textContent.trim()),
+        readyStatus,
         { timeout: PAGE_TIMEOUT_MS, polling: 100 },
       );
 
@@ -231,8 +226,8 @@ const runPlaygroundPresetChecks = async (browser, baseUrl, presetIds) => {
       });
 
       assert.ok(
-        diagnostics.status.startsWith("Live"),
-        `playground status is not Live (${diagnostics.status})`,
+        diagnostics.status.startsWith(readyStatus),
+        `expected ${readyStatus}, got ${diagnostics.status}`,
       );
       assert.ok(
         diagnostics.errorHidden || diagnostics.errorText === "",
@@ -249,7 +244,7 @@ const runPlaygroundPresetChecks = async (browser, baseUrl, presetIds) => {
       );
     } catch (error) {
       failures.push(
-        `- playground preset ${presetId}: ${error instanceof Error ? error.message : String(error)}`,
+        `- ${playgroundUrl}, ${presetId ?? "default sketch"}: ${error instanceof Error ? error.message : String(error)}`,
       );
     } finally {
       await page.close();
@@ -268,8 +263,10 @@ const main = async () => {
     "No generated example pages found in site-dist/examples",
   );
 
-  const presetIds = await getPlaygroundPresetIds();
-  assert.ok(presetIds.length >= 12, "Expected at least 12 playground presets");
+  const archivedIds = playgroundExamples.map(({ id }) => id);
+  const maintainedIds = editorExamples.map(({ id }) => id);
+  assert.ok(archivedIds.length >= 12, "Expected at least 12 archived presets");
+  assert.equal(maintainedIds.length, archivedIds.length);
 
   const port = await listen();
   const baseUrl = `http://127.0.0.1:${port}/site-dist`;
@@ -281,13 +278,20 @@ const main = async () => {
       baseUrl,
       generatedPages,
     );
-    const playgroundFailures = await runPlaygroundPresetChecks(
+    const maintainedFailures = await runPlaygroundPresetChecks(
       browser,
-      baseUrl,
-      presetIds,
+      `${baseUrl}/playground/index.html`,
+      [null, ...maintainedIds],
+      "Scene committed",
+    );
+    const archivedFailures = await runPlaygroundPresetChecks(
+      browser,
+      `${baseUrl}/legacy-playground/playground/index.html`,
+      archivedIds,
+      "Live",
     );
 
-    const failures = [...generatedFailures, ...playgroundFailures];
+    const failures = [...generatedFailures, ...maintainedFailures, ...archivedFailures];
     if (failures.length > 0) {
       throw new Error(`Browser examples smoke failed:\n${failures.join("\n")}`);
     }
@@ -297,7 +301,7 @@ const main = async () => {
   }
 
   console.log(
-    `browser examples smoke passed (${generatedPages.length} generated examples, ${presetIds.length} playground presets)`,
+    `browser examples smoke passed (${generatedPages.length} gallery routes, default JSX sketch, ${maintainedIds.length} maintained presets, ${archivedIds.length} archived presets)`,
   );
 };
 

@@ -1,39 +1,21 @@
-# First Patch: Hydra Signal + 3D Scene
+# First Patch: Hydra Signal and JSX
 
-Use this patch to understand triode's two-layer model: signal chains and scene graph.
+Open the [Playground](../playground.md) and run this full cue with Ctrl+Shift+Enter.
 
-```js
-perspective([2, 2, 3], [0, 0, 0], {
-  controls: { enabled: true, modifier: "none" },
-});
-
-const material = osc(6, 0.08, 0.7)
-  .modulate(noise(2), 0.08)
-  .rotateDeg(noise(1).mult(20))
-  .phong({ shininess: 20 });
-
-const sc = stage({ name: "main", reuse: true })
-  .lights({ all: true })
-  .world({ ground: true, fog: true })
-  .mesh(geom.box(), material, { key: "hero-box" })
-  .render();
-
-update = () => {
-  const box = sc.obj(0);
-  if (!box) return;
-  box.rotation.x += 0.008;
-  box.rotation.y += 0.012;
-};
+```jsx
+osc(8, 0.1, 0.8).out(o1);
+renderScene(
+  <mesh>
+    <boxGeometry />
+    <TriodeMaterial signal={src(o1)} />
+  </mesh>,
+  o2,
+  { controls: true },
+);
+src(o1).layer(src(o2)).out(o0);
+render(o0);
 ```
 
-## Why this patch matters
+Change the oscillator frequency and run its line with Ctrl+Enter. Both the background and the material update. Drag the canvas to orbit the box.
 
-- `osc(...).phong()` bridges Hydra signals into a Three material.
-- `stage()` gives a chainable scene handle.
-- `key` helps object identity in `liveMode: "continuous"` during iterative edits.
-
-## Next
-
-- [Hydra to 3D Mental Model](../concepts/hydra-to-3d-mental-model.md)
-- [Evaluation Model](../concepts/evaluation-model.md)
-- [Hydra Equivalents](../interop/hydra-equivalents.md)
+Continue with the [scene graph guide](../concepts/scene-graph.md) or the [creative recipes](../recipes/common-recipes.md).

@@ -1,5 +1,18 @@
 // Adapted from https://hydra-extensions.glitch.me/hydra-canvas.js
 
+const inputBindings = new WeakMap()
+
+const detachCanvasInput = (canvas, synth) => {
+  if (!canvas || canvas._triodeInputRuntime !== synth) return
+  canvas._triodeInputRuntime = null
+  canvas._hydraInputRuntime = null
+  for (const [target, name, handler] of inputBindings.get(canvas) || []) {
+    target.removeEventListener(name, handler)
+  }
+  inputBindings.delete(canvas)
+  canvas.setAutoResize?.(false)
+}
+
 const initCanvas = (canvas, synth) => {
   const setResolution = (width, height) => synth.setResolution(width, height)
 
@@ -41,7 +54,7 @@ const initCanvas = (canvas, synth) => {
 
   canvas._triodeInputRuntime = synth
   canvas._hydraInputRuntime = synth
-  if (!canvas._triodeInputListenersBound && !canvas._hydraInputListenersBound) {
+  if (!inputBindings.has(canvas)) {
     const forwardInput = (name) => (event) => {
       const runtime = canvas._triodeInputRuntime || canvas._hydraInputRuntime
       if (!runtime || runtime._disposed || !runtime.synth) {
@@ -52,14 +65,12 @@ const initCanvas = (canvas, synth) => {
         handler(event)
       }
     }
-    canvas.addEventListener('click', forwardInput('click'))
-    canvas.addEventListener('mousedown', forwardInput('mousedown'))
-    canvas.addEventListener('mouseup', forwardInput('mouseup'))
-    canvas.addEventListener('mousemove', forwardInput('mousemove'))
-    document.addEventListener('keydown', forwardInput('keydown'))
-    document.addEventListener('keyup', forwardInput('keyup'))
-    canvas._triodeInputListenersBound = true
-    canvas._hydraInputListenersBound = true
+    const names = ['click', 'mousedown', 'mouseup', 'mousemove', 'keydown', 'keyup']
+    const bindings = names.map((name) => [
+      name.startsWith('key') ? document : canvas, name, forwardInput(name),
+    ])
+    for (const [target, name, handler] of bindings) target.addEventListener(name, handler)
+    inputBindings.set(canvas, bindings)
   }
 
   canvas.setAutoResize = function (enable = true) {
@@ -100,4 +111,4 @@ const initCanvas = (canvas, synth) => {
   return canvas
 }
 
-export {initCanvas}
+export {detachCanvasInput, initCanvas}

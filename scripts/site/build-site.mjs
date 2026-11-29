@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import fssync from "node:fs";
 import path from "node:path";
-import { execSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { build as buildBundle } from "vite";
+import { execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1127,7 +1129,7 @@ const renderExamplesIndex = async (exampleSources, outputBySource) => {
     <main class="page doc-main">
       <section class="hero">
         <h1>Examples Gallery</h1>
-        <p>All runnable examples are discovered automatically from <code>/examples</code>.</p>
+        <p>These original examples run from the pinned d8a4d2c archive. Open the JSX Playground for maintained scene presets.</p>
       </section>
       <div class="prose">
         ${sections}
@@ -1148,131 +1150,22 @@ const renderExamplesIndex = async (exampleSources, outputBySource) => {
 const renderExamplePages = async (exampleSources, outputBySource) => {
   for (const source of exampleSources) {
     const outputPath = outputBySource.get(source);
-    const code = await readText(source);
-    const relativeName = source.replace(/^examples\//, "");
-    const title = toTitleCase(path.basename(relativeName, ".js"));
-    const sourceHref = `${githubRepoUrl}/blob/main/${source}`;
-    const distHref = relativeHref(outputPath, "dist/triode.js");
-    const exampleCode = JSON.stringify(code);
-    const codeBlock = escapeHtml(code);
-    const backToExamples = relativeHref(outputPath, "examples/index.html");
-    const backToDocs = relativeHref(
-      outputPath,
-      "docs/reference/examples-index.html",
-    );
-
-    const content = `
-      <main class="page example-page">
-        <section class="example-head">
-          <div class="actions">
-            <a class="btn ghost" href="${escapeAttr(backToExamples)}">Back To Examples</a>
-            <a class="btn ghost" href="${escapeAttr(backToDocs)}">Examples Index</a>
-            <a class="btn ghost" href="${escapeAttr(sourceHref)}">View Source</a>
-          </div>
-          <h1>${escapeHtml(title)}</h1>
-          <p class="example-sub"><code>${escapeHtml(relativeName)}</code></p>
-        </section>
-        <section class="viewer">
-          <canvas id="hydra-canvas"></canvas>
-          <div id="error-banner" class="error-banner"></div>
-        </section>
-        <section class="example-code">
-          <details>
-            <summary>Show Example Source</summary>
-            <pre><code>${codeBlock}</code></pre>
-          </details>
-        </section>
-      </main>
-      <script src="${escapeAttr(distHref)}"></script>
-      <script>
-        (function () {
-          const errorBanner = document.getElementById('error-banner');
-          const showError = (message) => {
-            errorBanner.style.display = 'block';
-            errorBanner.textContent = message;
-          };
-          const canvas = document.getElementById('hydra-canvas');
-          const viewer = canvas.parentElement;
-          const getDisplaySize = () => {
-            const rect = canvas.getBoundingClientRect();
-            return {
-              width: Math.max(1, Math.round(rect.width)),
-              height: Math.max(1, Math.round(rect.height))
-            };
-          };
-          const getRenderSize = () => {
-            const dpr = window.devicePixelRatio || 1;
-            const display = getDisplaySize();
-            return {
-              width: Math.max(1, Math.round(display.width * dpr)),
-              height: Math.max(1, Math.round(display.height * dpr))
-            };
-          };
-          const applyCanvasSize = (runtime) => {
-            const next = getRenderSize();
-            if (runtime && typeof runtime.setResolution === 'function') {
-              if (runtime.canvas.width !== next.width || runtime.canvas.height !== next.height) {
-                runtime.setResolution(next.width, next.height);
-              }
-              return;
-            }
-            canvas.width = next.width;
-            canvas.height = next.height;
-          };
-          let resizeFrame = 0;
-          const scheduleResize = () => {
-            if (resizeFrame) {
-              return;
-            }
-            resizeFrame = window.requestAnimationFrame(() => {
-              resizeFrame = 0;
-              applyCanvasSize(window.triodeSynth);
-            });
-          };
-          applyCanvasSize(null);
-          const code = ${exampleCode};
-
-          try {
-            window.triodeSynth = new Triode({
-              canvas: canvas,
-              detectAudio: false,
-              makeGlobal: true
-            });
-            window.hydraSynth = window.triodeSynth;
-            applyCanvasSize(window.triodeSynth);
-            (0, eval)(code);
-          } catch (error) {
-            showError(error && error.stack ? error.stack : String(error));
-          }
-
-          window.addEventListener('resize', scheduleResize, { passive: true });
-          window.addEventListener('orientationchange', scheduleResize, { passive: true });
-          if (viewer && typeof ResizeObserver === 'function') {
-            const observer = new ResizeObserver(() => {
-              scheduleResize();
-            });
-            observer.observe(viewer);
-          }
-
-          window.addEventListener('error', (event) => {
-            showError(event.message || 'Unknown runtime error');
-          });
-        })();
-      </script>
-    `;
-
-    const html = renderLayout({
-      title: `${title} Example`,
-      outputPath,
-      activeKey: "examples",
-      content,
-    });
-
-    await writeText(outputPath, html);
+    const href = relativeHref(outputPath, "legacy-playground/" + outputPath);
+    const destination = escapeHtml(href);
+    await writeText(outputPath, `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="refresh" content="0; url=${destination}" />
+    <title>Archived Triode example</title>
+  </head>
+  <body><a href="${destination}">Open the original example in the d8a4d2c archive</a></body>
+</html>
+`);
   }
 };
 
-const copyStaticAssets = async () => {
+const copyStaticAssets = async (archive) => {
   await fs.mkdir(path.join(outDir, "assets"), { recursive: true });
   await fs.copyFile(
     path.join(rootDir, "site/static/site.css"),
@@ -1295,15 +1188,24 @@ const copyStaticAssets = async () => {
     // Optional local versions manifest for non-versioned builds.
   }
 
-  await fs.cp(
-    path.join(rootDir, "site", "playground"),
-    path.join(outDir, "playground"),
-    {
-      recursive: true,
-    },
-  );
+  const legacyDir = path.join(outDir, "legacy-playground");
+  await fs.mkdir(legacyDir, { recursive: true });
+  execFileSync("tar", ["-xzf", archive, "-C", legacyDir]);
 
-  const playgroundIndexPath = path.join(outDir, "playground", "index.html");
+  const playgroundDir = path.join(outDir, "playground");
+  await buildBundle({
+    configFile: path.join(rootDir, "site/playground-r3f/vite.config.mjs"),
+    root: path.join(rootDir, "site/playground-r3f"),
+    build: {
+      outDir: playgroundDir,
+      rollupOptions: { input: path.join(rootDir, "site/playground-r3f/index.html") },
+    },
+  });
+  await addPlaygroundProvenance(playgroundDir);
+};
+
+const addPlaygroundProvenance = async (directory) => {
+  const playgroundIndexPath = path.join(directory, "index.html");
   const playgroundHtml = await fs.readFile(playgroundIndexPath, "utf8");
   const withSourceHref = playgroundHtml.replace(
     /(id="source-code-link"[^>]*href=")[^"]*(")/,
@@ -1334,13 +1236,18 @@ const writeNotFoundPage = async () => {
 };
 
 const build = async () => {
+  const archive = path.join(rootDir, "site/archives/legacy-d8a4d2c-site.tar.gz");
+  const sha = createHash("sha256").update(await fs.readFile(archive)).digest("hex");
+  if (sha !== "01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164") {
+    throw new Error("Legacy Playground archive must match the documented d8a4d2c artifact");
+  }
   await fs.rm(outDir, { recursive: true, force: true });
   await fs.mkdir(outDir, { recursive: true });
 
   const exampleSources = await collectExampleSources();
   const exampleOutputBySource = createExampleOutputMap(exampleSources);
 
-  await copyStaticAssets();
+  await copyStaticAssets(archive);
   const searchEntries = await buildDocPages(exampleOutputBySource);
   await writeText(
     "docs/search-index.json",

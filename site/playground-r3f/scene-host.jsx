@@ -1,0 +1,668 @@
+import React, { useLayoutEffect, useMemo } from 'react';
+import { createPortal, createRoot, extend, unmountComponentAtNode, useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { createMipmappedSampler, ScenePass, validateDraw } from './scene-pass.js';
+import { drawCandidateFrame } from './output-frame.js';
+import { GeneratorFactory } from '../../src/generator-factory.js';
+import { GridGeometry } from '../../src/lib/GridGeometry.js';
+import { basicProps, dots, hydra, lineloop, lines, phongProps, squares } from '../../src/three/mt.js';
+import { withRuntime } from '../../src/three/runtime.js';
+import { cueError, hookNames, liveReads } from './cue-bindings.js';
+import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
+import { createCueAdmission } from './cue-admission.js';
+
+extend(THREE);
+
+const SceneCandidate = React.createContext(null);
+
+function ManualDraw() {
+  useFrame(() => {}, 1);
+  return null;
+}
+
+class CandidateBoundary extends React.Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error) {
+    this.props.fail(error);
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+function Ready({ ready }) {
+  useLayoutEffect(ready, [ready]);
+  return null;
+}
+
+// The compatible path covers direct, leaf intrinsic meshes with a managed
+// material. The portal owns the staged resources and animation subscriptions.
+function compatibleMesh(tree, scene) {
+  const children = tree?.type === React.Fragment ? tree.props.children : tree;
+  const roots = Array.isArray(children) ? children : [children];
+  const element = roots.find((child) => child?.type === 'mesh');
+  const source = scene.children[0];
+  if (!element || scene.children.length !== 1 || !source.isMesh || source.children.length) return null;
+  const geometry = React.Children.toArray(element.props.children)
+    .find((child) => typeof child.type === 'string' && child.type.endsWith('Geometry'));
+  const ref = element.props.ref;
+  if (!geometry || !ref || typeof ref !== 'object') return null;
+  return {
+    source,
+    ref,
+    identity: JSON.stringify([element.key, element.props.args, geometry.type, geometry.props.args]),
+    rotation: JSON.stringify(element.props.rotation),
+  };
+}
+
+function copyMesh(target, source) {
+  target.copy(source, false);
+  target.rotation.copy(source.rotation);
+  target.onBeforeRender = source.onBeforeRender;
+  target.onAfterRender = source.onAfterRender;
+}
+
+function prepareVisibleScene(candidate, previous) {
+  const mesh = compatibleMesh(candidate.tree, candidate.scene);
+  if (!mesh) return () => {};
+  const compatible = previous?.mesh?.identity === mesh.identity;
+  const visible = compatible ? previous.mesh.visible : mesh.source.clone(false);
+  const saved = compatible ? visible.clone(false) : null;
+  if (saved) copyMesh(saved, visible);
+  try {
+    copyMesh(visible, mesh.source);
+    if (compatible && previous.mesh.rotation === mesh.rotation) visible.rotation.copy(saved.rotation);
+  } catch (error) {
+    if (saved) copyMesh(visible, saved);
+    throw error;
+  }
+  candidate.scene.remove(mesh.source);
+  candidate.scene.add(visible);
+  candidate.mesh = { ...mesh, visible };
+  mesh.ref.current = visible;
+  return () => {
+    candidate.scene.remove(visible);
+    candidate.scene.add(mesh.source);
+    mesh.ref.current = mesh.source;
+    if (saved) {
+      copyMesh(visible, saved);
+      previous.scene.add(visible);
+    }
+  };
+}
+
+export async function createSceneHost(runtime, onError) {
+  const { renderer } = runtime;
+  const root = createRoot(runtime.canvas);
+  const { toneMapping, outputColorSpace } = renderer;
+  const colorManagement = THREE.ColorManagement.enabled;
+  const { width, height } = runtime;
+  await root.configure({
+    gl: renderer,
+    frameloop: 'never',
+    size: { width, height, top: 0, left: 0 },
+    dpr: renderer.getPixelRatio(),
+  });
+  renderer.toneMapping = toneMapping;
+  renderer.outputColorSpace = outputColorSpace;
+  THREE.ColorManagement.enabled = colorManagement;
+
+  const mounted = new Map();
+  const committed = new Map();
+  const cameras = new Map();
+  let store;
+  let generation = 0;
+  let publication = 0;
+  const admissions = createCueAdmission();
+  const waiting = new Set();
+  const sourceOwners = new Map();
+  const functions = new Map();
+  let disposed = false;
+
+  function mount() {
+    store = root.render(
+      <>
+        <ManualDraw />
+        {[...mounted.values()].map((candidate) => (
+          <React.Fragment key={candidate.id}>
+            {createPortal(
+              <CandidateBoundary fail={candidate.fail}>
+                <SceneCandidate.Provider value={candidate}>
+                  {candidate.tree}
+                  <Ready ready={candidate.ready} />
+                </SceneCandidate.Provider>
+              </CandidateBoundary>,
+              candidate.scene,
+              { camera: candidate.camera },
+            )}
+          </React.Fragment>
+        ))}
+      </>,
+    );
+  }
+  mount();
+
+  function remove(candidate) {
+    if (candidate.mesh) {
+      candidate.scene.remove(candidate.mesh.visible);
+      candidate.scene.add(candidate.mesh.source);
+    }
+    candidate.active = false;
+    mounted.delete(candidate.id);
+    candidate.fail(new Error('Scene was retired'));
+    mount();
+  }
+
+  function getCamera(output) {
+    if (!cameras.has(output)) {
+      const camera = new THREE.PerspectiveCamera(50, runtime.width / runtime.height, 0.1, 1000);
+      camera.position.set(0, 0, 2.6);
+      camera.lookAt(0, 0, 0);
+      cameras.set(output, { camera, controls: null });
+    }
+    return cameras.get(output);
+  }
+
+  function sizeCamera(camera, width, height) {
+    const aspect = width / height;
+    if (camera.isOrthographicCamera) {
+      const mode = camera.userData.orthographic;
+      const viewAspect = mode === 'viewport' ? window.innerWidth / window.innerHeight : aspect;
+      camera.left = mode === 'pixels' ? -width / 2 : -Math.max(1, viewAspect);
+      camera.right = -camera.left;
+      camera.bottom = mode === 'pixels' ? -height / 2 : -Math.max(1, 1 / viewAspect);
+      camera.top = -camera.bottom;
+    } else {
+      camera.aspect = aspect;
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  function prepareScene(tree, output, options, job) {
+    const hostCamera = getCamera(output).camera;
+    const projection = options.orthographic || false;
+    const replaceCamera = projection !== (hostCamera.userData.orthographic ?? false);
+    const candidate = {
+      id: ++generation,
+      tree,
+      scene: new THREE.Scene(),
+      camera: replaceCamera && options.orthographic
+        ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100)
+        : replaceCamera
+          ? new THREE.PerspectiveCamera(50, runtime.width / runtime.height, 0.1, 1000)
+          : hostCamera.clone(),
+      output,
+      options,
+      callbacks: new Set(),
+      active: false,
+    };
+    const previousPosition = committed.get(output)?.options.cameraPosition;
+    candidate.camera.userData.orthographic = projection;
+    candidate.replaceCamera = replaceCamera;
+    candidate.moveCamera = replaceCamera || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
+    if (candidate.moveCamera) {
+      candidate.camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
+      candidate.camera.lookAt(0, 0, 0);
+    }
+    sizeCamera(candidate.camera, runtime.width, runtime.height);
+    candidate.pass = new ScenePass(candidate.scene, candidate.camera, options.clearAlpha ?? 0);
+    candidate.acknowledged = new Promise((resolve, reject) => {
+      candidate.fail = (cause) => {
+        const error = cueError(cause, 'JSX');
+        candidate.error = error;
+        if (candidate.active) {
+          candidate.pass.enabled = false;
+          onError(error);
+        } else {
+          reject(error);
+        }
+      };
+      candidate.ready = () => resolve();
+    });
+    const graph = { passes: [candidate.pass], candidate };
+    setGraph(job, output, graph);
+    return candidate;
+  }
+
+  function useCueFrame(callback) {
+    const candidate = React.useContext(SceneCandidate);
+    const getState = useThree((state) => state.get);
+    useLayoutEffect(() => {
+      const runTrial = (delta) => callback(getState(), delta);
+      candidate.callbacks.add(runTrial);
+      return () => candidate.callbacks.delete(runTrial);
+    }, [callback, getState]);
+    useFrame((state, delta, frame) => {
+      if (!candidate.active || candidate.error) return;
+      try {
+        callback(state, delta, frame);
+      } catch (cause) {
+        const error = cueError(cause, 'Animation');
+        candidate.error = error;
+        candidate.pass.enabled = false;
+        onError(error);
+      }
+    });
+  }
+
+  function TriodeMaterial({ signal, lighting, mipmappedSource }) {
+    const { pass } = React.useContext(SceneCandidate);
+    const sampler = useMemo(
+      () => mipmappedSource && createMipmappedSampler(mipmappedSource),
+      [mipmappedSource],
+    );
+    const material = useMemo(() => hydra(sampler ? runtime.generator.generators.src(sampler.texture) : signal, {
+      ...(lighting === "phong" ? phongProps : lighting === "basic" ? basicProps : {}),
+      depthTest: true, blending: THREE.NoBlending,
+    }), [signal, lighting, sampler]);
+    useLayoutEffect(() => {
+      if (!sampler) return;
+      pass.prepare.add(sampler.update);
+      return () => {
+        pass.prepare.delete(sampler.update);
+        sampler.dispose();
+      };
+    }, [pass, sampler]);
+    useLayoutEffect(() => () => material.dispose(), [material]);
+    return <primitive object={material} attach="material" />;
+  }
+
+  const gridStyles = {
+    squares: [squares, 'points', 'points'],
+    dots: [dots, 'points', 'points'],
+    lines: [lines, 'lines', 'lineSegments'],
+    loop: [lineloop, 'lineloop', 'lineLoop'],
+  };
+
+  function TriodeGrid({ style, width, height, positionSignal, size, colorSignal }) {
+    const [createMaterial, primitive, Element] = gridStyles[style];
+    const geometry = useMemo(() => new GridGeometry(primitive, width, height), [primitive, width, height]);
+    const material = useMemo(() => withRuntime(runtime, () => (
+      primitive === 'points'
+        ? createMaterial(positionSignal, size, colorSignal)
+        : createMaterial(positionSignal, colorSignal)
+    )), [createMaterial, primitive, positionSignal, size, colorSignal]);
+    useLayoutEffect(() => () => geometry.dispose(), [geometry]);
+    useLayoutEffect(() => () => material.dispose(), [material]);
+    return (
+      <Element frustumCulled={false}>
+        <primitive object={geometry} attach="geometry" />
+        <primitive object={material} attach="material" />
+      </Element>
+    );
+  }
+
+  function DisplacedMaterial({ source, amount, wireframe }) {
+    const material = React.useRef(null);
+    useLayoutEffect(() => {
+      const mesh = material.current;
+      if (!mesh) return;
+      const updateMap = () => { mesh.displacementMap = source.getTexture(); };
+      mesh.onBeforeRender = updateMap;
+      updateMap();
+    }, [source]);
+    return <meshPhongMaterial ref={material} displacementScale={amount} wireframe={wireframe} />;
+  }
+
+  function discardGraph(graph) {
+    if (graph.candidate && mounted.has(graph.candidate.id)) remove(graph.candidate);
+    for (const pass of graph.passes) pass.dispose();
+  }
+
+  function setGraph(job, output, graph) {
+    const previous = job.graphs.get(output);
+    if (previous) discardGraph(previous);
+    job.graphs.set(output, graph);
+  }
+
+  function createCueScope(job, lease) {
+    const scope = Object.assign(Object.create(null), {
+      React, THREE, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial,
+    });
+    function claim(destination) {
+      lease.claim(destination);
+      if (job.finished) throw new Error('Managed writes require a new cue');
+    }
+    function bindGenerator(name, generate) {
+      scope[name] = (...args) => {
+        const chain = generate(...args);
+        chain.out = (output, options) => {
+          lease.signal.throwIfAborted();
+          const prepared = chain._prepareOutput(output, options);
+          try {
+            claim(prepared.output.label);
+            if (prepared.graph.passes.some((pass) => pass.renderTarget)) {
+              throw new Error('Cue contains an unmanaged render target or scene');
+            }
+          } catch (error) {
+            discardGraph(prepared.graph);
+            throw error;
+          }
+          setGraph(job, prepared.output, prepared.graph);
+          return chain;
+        };
+        chain.render = chain.out;
+        return chain;
+      };
+    }
+    for (const [name, generate] of Object.entries(runtime.generator.generators)) bindGenerator(name, generate);
+    for (const name of [...liveReads, ...hookNames]) {
+      Object.defineProperty(scope, name, {
+        get: () => job.hooks.has(name) ? job.hooks.get(name) : runtime.synth[name],
+        ...(hookNames.includes(name) ? { set: (value) => {
+          claim(name);
+          if (['speed', 'bpm', 'fps'].includes(name)) {
+            if (value != null && !Number.isFinite(value)) throw new TypeError(name + ' must be a number');
+          } else if (typeof value !== 'function') {
+            throw new TypeError(name + ' must be a function');
+          }
+          job.hooks.set(name, value);
+        } } : {}),
+      });
+    }
+    scope.onFrame = (callback) => { scope.update = (dt) => callback(dt, runtime.synth.time); };
+    scope.screencap = () => {
+      claim('capture');
+      job.capture = true;
+    };
+    scope.vidRecorder = Object.fromEntries(['start', 'stop'].map((action) => [
+      action, () => {
+        claim('capture');
+        if (job.record) throw new Error('Use a separate cue for each recording action');
+        job.record = action;
+      },
+    ]));
+    let registry;
+    scope.setFunction = (definition) => {
+      claim('registry');
+      if (!registry) {
+        registry = new GeneratorFactory({
+          defaultOutput: runtime.o[0], defaultUniforms: runtime.o[0].uniforms,
+          changeListener: ({ type, method, synth }) => {
+            if (type === 'add') bindGenerator(method, synth.generators[method]);
+          },
+        });
+        for (const definition of functions.values()) registry.setFunction({ ...definition });
+      }
+      const { name, type } = definition;
+      if (!/^[a-zA-Z_$][\w$]*$/.test(name) || name in Object.prototype) {
+        throw new Error('Expected a valid cue function name');
+      }
+      if (Object.hasOwn(scope, name) && !Object.hasOwn(registry.generators, name)) {
+        throw new Error('Reserved cue binding: ' + name);
+      }
+      registry.setFunction({ ...definition });
+      if (type !== 'util' && !Object.hasOwn(registry.glslTransforms, name)) {
+        throw new Error('Invalid function type: ' + type);
+      }
+      job.functions.set(name, definition);
+    };
+    for (const slot of runtime.o) scope[slot.label] = slot;
+    for (const slot of runtime.s) {
+      scope[slot.label] = sourceScope(slot, (prepare) => {
+        claim(slot.label);
+        const previous = job.media.get(slot);
+        previous?.controller.abort(new Error('Source was replaced in this cue'));
+        const controller = new AbortController();
+        const signal = AbortSignal.any([lease.signal, controller.signal, job.lifetime.signal]);
+        const pending = Promise.resolve().then(() => {
+          signal.throwIfAborted();
+          return prepare(signal);
+        }).then((resource) => {
+          if (signal.aborted) disposeMedia(resource);
+          signal.throwIfAborted();
+          return resource;
+        }).catch((cause) => { throw cueError(cause, 'Media'); });
+        pending.catch(() => {});
+        if (previous) previous.pending.then(disposeMedia, () => {});
+        job.media.set(slot, { controller, pending });
+        const ready = pending.then(() => undefined);
+        ready.catch(() => {});
+        return ready;
+      });
+    }
+    scope.renderScene = (tree, output = runtime.o[0], options = {}) => {
+      if (!runtime.o.includes(output)) throw new Error('Expected a Triode scene output');
+      claim(output.label);
+      prepareScene(tree, output, options, job);
+    };
+    scope.render = (output) => {
+      claim('display');
+      if (output !== undefined && !runtime.o.includes(output)) throw new Error('Expected a Triode display output');
+      job.display = { output };
+    };
+    return scope;
+  }
+
+  function trial(candidate, delta) {
+    const scratch = candidate.output.composer.writeBuffer.clone();
+    const mesh = compatibleMesh(candidate.tree, candidate.scene);
+    const rotation = mesh?.source.rotation.clone();
+    try {
+      for (const callback of candidate.callbacks) callback(delta);
+      validateDraw(renderer, () => candidate.pass.render(renderer, scratch));
+    } finally {
+      if (rotation) mesh.source.rotation.copy(rotation);
+      scratch.dispose();
+    }
+  }
+
+  function run(lease, evaluate) {
+    lease.signal.throwIfAborted();
+    const job = {
+      graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
+      lifetime: new AbortController(), lease, display: null,
+      width: runtime.width, height: runtime.height,
+    };
+    function discard() {
+      job.finished = true;
+      job.lifetime.abort();
+      for (const { pending } of job.media.values()) pending.then(disposeMedia, () => {});
+      job.media.clear();
+      for (const graph of job.graphs.values()) discardGraph(graph);
+      job.graphs.clear();
+    }
+    job.discard = discard;
+    return new Promise((resolve, reject) => {
+      job.resolve = resolve;
+      job.reject = reject;
+      job.abort = () => {
+        waiting.delete(job);
+        discard();
+        reject(lease.signal.reason);
+      };
+      lease.signal.addEventListener('abort', job.abort, { once: true });
+      Promise.resolve().then(async () => {
+        lease.signal.throwIfAborted();
+        await evaluate(createCueScope(job, lease));
+        lease.signal.throwIfAborted();
+        await Promise.all([...job.media.values()].map(async (entry) => {
+          entry.resource = await entry.pending;
+        }));
+        lease.signal.throwIfAborted();
+        const candidates = [...job.graphs.values()].flatMap(({ candidate }) => candidate ? [candidate] : []);
+        for (const candidate of candidates) mounted.set(candidate.id, candidate);
+        if (candidates.length) mount();
+        await Promise.all(candidates.map((candidate) => candidate.acknowledged));
+        lease.signal.throwIfAborted();
+        waiting.add(job);
+      }).catch((error) => {
+        lease.signal.removeEventListener('abort', job.abort);
+        discard();
+        reject(error);
+      });
+    });
+  }
+
+  const drawOutputs = runtime._drawOutputs.bind(runtime);
+  runtime._drawOutputs = (delta) => {
+    for (const { controls } of cameras.values()) controls?.update();
+    // The store's advance targets this root. Output passes only draw.
+    store.getState().advance(runtime.synth.time, false);
+    const job = waiting.values().next().value;
+    if (!job) return drawOutputs();
+    waiting.delete(job);
+    job.lease.signal.removeEventListener('abort', job.abort);
+    const rollbacks = [];
+    try {
+      if (job.record) {
+        const recorder = runtime.synth.vidRecorder;
+        const recording = recorder?.mediaRecorder?.state === 'recording';
+        if (!recorder || (job.record === 'start') === recording) {
+          throw cueError(new Error('Recording cannot ' + job.record + ' in its current state'), 'Capture');
+        }
+      }
+      for (const [slot, { resource }] of job.media) {
+        const { src, tex, dynamic, width, height } = slot;
+        rollbacks.push(() => Object.assign(slot, { src, tex, dynamic, width, height }));
+        applyMedia(slot, resource);
+      }
+      for (const [output, graph] of job.graphs) {
+        if (job.width !== runtime.width || job.height !== runtime.height) {
+          for (const pass of graph.passes) pass.setSize(runtime.width, runtime.height);
+        }
+        const { candidate } = graph;
+        if (!candidate) continue;
+        if (candidate.error) throw candidate.error;
+        trial(candidate, delta / 1000);
+        rollbacks.push(prepareVisibleScene(candidate, committed.get(output)));
+        if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
+      }
+      drawCandidateFrame(runtime, job.graphs);
+    } catch (error) {
+      for (const rollback of rollbacks.reverse()) rollback();
+      job.discard();
+      job.reject(cueError(error, 'Draw'));
+      return false;
+    }
+
+    const id = ++publication;
+    for (const [output, graph] of job.graphs) {
+      const previous = committed.get(output);
+      if (previous) remove(previous);
+      output._installPasses(graph);
+      const { candidate } = graph;
+      const host = cameras.get(output);
+      if (host?.controls && (!candidate?.options.controls || candidate.replaceCamera)) {
+        host.controls.dispose();
+        host.controls = null;
+      }
+      if (!candidate) {
+        committed.delete(output);
+        continue;
+      }
+      committed.set(output, candidate);
+      candidate.active = true;
+      candidate.publication = id;
+      if (candidate.replaceCamera) host.camera = candidate.camera;
+      else if (candidate.moveCamera) host.camera.copy(candidate.camera);
+      candidate.camera = host.camera;
+      candidate.pass.camera = host.camera;
+      if (candidate.options.controls && !host.controls) {
+        host.controls = new OrbitControls(host.camera, renderer.domElement);
+      }
+    }
+    if (job.graphs.size) mount();
+    for (const [slot, { resource }] of job.media) {
+      disposeMedia(sourceOwners.get(slot));
+      sourceOwners.set(slot, resource);
+    }
+    for (const [name, definition] of job.functions) {
+      functions.set(name, definition);
+      runtime.generator.setFunction({ ...definition });
+    }
+    for (const [name, value] of job.hooks) runtime.sandbox.set(name, value);
+    job.hooks.clear();
+    if (job.capture) runtime.synth.screencap();
+    if (job.record) {
+      try {
+        runtime.synth.vidRecorder[job.record]();
+      } catch (cause) {
+        onError(cueError(cause, 'Capture'));
+      }
+    }
+    if (job.display) runtime.synth.render(job.display.output);
+    job.finished = true;
+    job.resolve(id);
+    return true;
+  };
+
+  function inspect(output) {
+    const candidate = committed.get(output);
+    const mesh = candidate?.mesh?.visible;
+    const camera = cameras.get(output)?.camera;
+    return {
+      commit: candidate?.publication,
+      mesh: mesh?.uuid,
+      camera: camera?.uuid,
+      pose: camera?.quaternion.toArray(),
+      rotation: mesh?.rotation.y,
+      refBound: mesh != null && candidate.mesh.ref.current === mesh,
+      callbacks: candidate?.callbacks.size,
+    };
+  }
+
+  function clear(output) {
+    const { orthographic, cameraPosition } = committed.get(output)?.options ?? {};
+    return run(admissions.admit([output.label]), ({ renderScene }) => (
+      renderScene(null, output, { orthographic, cameraPosition })
+    ));
+  }
+
+  function resize(width, height) {
+    if (disposed) return;
+    if (width !== runtime.width || height !== runtime.height) {
+      store.getState().setSize(width, height);
+      runtime.setResolution(width, height);
+      runtime.composer.setSize(width, height);
+    }
+    const camerasToResize = new Set([
+      ...[...cameras.values()].map(({ camera }) => camera),
+      ...[...mounted.values()].map(({ camera }) => camera),
+    ]);
+    for (const camera of camerasToResize) {
+      sizeCamera(camera, width, height);
+    }
+  }
+
+  function shutdown() {
+    if (disposed) return;
+    disposed = true;
+    runtime._drawOutputs = drawOutputs;
+    const cancellation = new Error('Scene host is shut down');
+    admissions.shutdown();
+    for (const candidate of mounted.values()) {
+      candidate.active = false;
+      if (candidate.mesh) {
+        candidate.scene.remove(candidate.mesh.visible);
+        candidate.scene.add(candidate.mesh.source);
+      }
+      candidate.fail(cancellation);
+    }
+    for (const { controls } of cameras.values()) controls?.dispose();
+    for (const [slot, resource] of sourceOwners) {
+      disposeMedia(resource);
+      applyMedia(slot, null);
+    }
+    sourceOwners.clear();
+    mounted.clear();
+    committed.clear();
+    cameras.clear();
+    return new Promise((resolve) => {
+      unmountComponentAtNode(runtime.canvas, () => {
+        runtime.dispose();
+        renderer.forceContextLoss();
+        resolve();
+      });
+    });
+  }
+
+  return { admit: admissions.admit, run, clear, resize, shutdown, inspect };
+}

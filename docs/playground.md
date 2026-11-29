@@ -1,60 +1,17 @@
 # Playground Guide
 
-The interactive playground provides:
+The generated site serves the JSX Playground at `playground/index.html`. Run and Alt+Enter apply the selection or current block. Ctrl+Enter applies the selection or physical line, and Ctrl+Shift+Enter applies the entire buffer. A blank line separates top-level blocks. Use `// @cue` to mark a boundary near incomplete JSX and `// @cue writes=o2,display` to declare destinations that the editor cannot infer.
 
-- live code editing
-- live parameter controls
-- instant rerendering to a Three.js canvas
-- deep-linkable URL state for selected preset, code edits, and parameter overrides
+Typing and changing parameters update the draft and share link. Run captures the current values. A link with inline code opens an unevaluated draft. Select a shipped example to run its complete cue.
 
-Published URL:
+Use `.out(oN)` for shader chains, `renderScene(tree, oN, options)` for JSX, `src(oN)` to sample an output, and `render(oN)` to select the displayed output. `TriodeMaterial` accepts a Hydra chain through `signal` or samples a live output with mipmaps through `mipmappedSource={o1}`. Add `lighting="phong"` for lit surfaces. Use `cameraPosition`, `orthographic` and `controls` to set up the view. An orthographic camera can use pixel units with `orthographic: "pixels"` or the window's aspect ratio with `orthographic: "viewport"`. `useFrame` runs scene animation on the shared clock. Compatible edits to a direct, ref-bound intrinsic mesh preserve its pose. Changing the mesh's key, geometry constructor or scene structure can replace it.
 
-- `https://kasparsj.github.io/triode/playground/index.html`
+Clear Scene clears the selected output. Reset Sketch restores the selected example's source and parameters. Shutdown ends the rendering session, and reloading starts another. A failed cue preserves the last working managed graph. Arbitrary JavaScript effects outside the managed bindings run when evaluated.
 
-## How it works
+Run `npm run build` and `npm run site:build` to build the site locally. The Original sketches links open the archived editor with the saved parameters.
 
-- Each example defines:
-  - editable sketch code
-  - a parameter schema (`name`, `min`, `max`, `step`, `value`)
-- Parameter changes trigger debounced reruns.
-- Runtime behavior is mode-driven:
-  - `Continuous` (default) keeps one runtime and evaluates into it.
-  - `Restart` disposes/recreates runtime on every run.
-- The page URL is synced to current state:
-  - `?example=<id>` for preset selection
-  - `?code=...` for code overrides
-  - `?params={...}` for non-default parameter values
-- `Reset Sketch` restores the selected example code+params.
-- `Reset Runtime` clears the active runtime and re-runs current code.
-- `Copy Link` writes a shareable URL for the current state.
+Use `screencap()` to download a PNG. Run `vidRecorder.start()` and `vidRecorder.stop()` in separate cues to download a WebM recording. `s0.initScreen()` requests a display source through the browser picker.
 
-## Files
+All original 3D preset IDs and gallery URLs resolve to source and runnable demos from d8a4d2c. The JSX presets use the original ID with a `-jsx` suffix. Feedback Kaleid keeps its original ID.
 
-- `site/playground/index.html`
-- `site/playground/playground.js`
-- `site/playground/examples.js`
-
-## Add a new playground example
-
-1. Add an object to `playgroundExamples` in `site/playground/examples.js`.
-2. Define its `params` schema.
-3. Write sketch code using the injected `params` object (prefer canonical helpers like `stage(...)`, `.render()`, `.clear()`, and friendly namespaces such as `geom`/`mat`/`tex`).
-4. Run `npm run site:build` and verify behavior in the generated site.
-
-## Recipe deep links
-
-- Textured box: `?example=textured-box`
-- Points trail: `?example=points-trail`
-- Scene texture bridge: `?example=scene-texture-bridge`
-- Terrain displacement: `?example=terrain-displacement`
-
-## Runtime note
-
-The playground runtime is initialized with `makeGlobal: false` and evaluates snippets against `triode.synth` scope (`with (H) { ... }`) so helper globals are not installed on `window`.
-
-- `Mode: Continuous` keeps a persistent runtime and evaluates into it.
-- `Mode: Restart` disposes/recreates runtime on every run.
-
-For host applications and multi-instance integration, prefer non-global mode.
-
-Related guide: [Livecoding Workflow](./workflows/livecoding.md).
+The build verifies `site/archives/legacy-d8a4d2c-site.tar.gz` against SHA-256 `01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164` and extracts it under `legacy-playground/`. To rehearse a rollback locally, extract the same archive into a fresh document root and serve its `playground/` route.
