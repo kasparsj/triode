@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -150,7 +151,7 @@ const validatePlaygroundExamples = async () => {
   return ids;
 };
 
-const validateRecipeDeepLinks = async (playgroundIds) => {
+const validateRecipeDeepLinks = async () => {
   const recipesPath = path.join(
     rootDir,
     "docs",
@@ -158,20 +159,21 @@ const validateRecipeDeepLinks = async (playgroundIds) => {
     "common-recipes.md",
   );
   const content = await fs.readFile(recipesPath, "utf8");
-  const matches = [
-    ...content.matchAll(/playground\/index\.html\?example=([a-z0-9-]+)/g),
-  ];
+  const links = content.matchAll(
+    /\]\(https:\/\/kasparsj\.github\.io\/triode\/playground\/index\.html\?example=([a-z0-9-]+)\)/g,
+  );
+  const linkedIds = new Set(Array.from(links, (match) => match[1]));
 
   assert.ok(
-    matches.length >= 4,
-    "Expected at least 4 playground deep links in recipes docs",
+    linkedIds.size >= 4,
+    "Expected at least 4 distinct JSX Playground deep links in recipes docs",
   );
 
-  for (let index = 0; index < matches.length; index += 1) {
-    const linkedId = matches[index][1];
+  const editorIds = new Set(editorExamples.map(({ id }) => id));
+  for (const linkedId of linkedIds) {
     assert.ok(
-      playgroundIds.has(linkedId),
-      `Recipe deep link references unknown playground preset: ${linkedId}`,
+      editorIds.has(linkedId),
+      `Recipe deep link references unknown JSX Playground preset: ${linkedId}`,
     );
   }
 };
@@ -179,7 +181,7 @@ const validateRecipeDeepLinks = async (playgroundIds) => {
 const main = async () => {
   const exampleSources = await validateExampleSources();
   const playgroundIds = await validatePlaygroundExamples();
-  await validateRecipeDeepLinks(playgroundIds);
+  await validateRecipeDeepLinks();
 
   console.log(
     `examples integrity smoke passed (${exampleSources.length} source examples, ${playgroundIds.size} playground presets)`,

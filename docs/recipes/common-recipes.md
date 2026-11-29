@@ -4,11 +4,11 @@ In the [Playground](../playground.md), select a preset and change its sliders. R
 
 | Preset | Starting point |
 | --- | --- |
-| Textured Box | Sample an oscillator on a rotating mesh with `TriodeMaterial`. |
-| Points Trail | Render `TriodeGrid` points in `o2` and blend them over decaying `o0` feedback. |
-| Scene Texture Bridge | Render a point texture to `o1` and sample it from a sphere in `o2`. |
-| Terrain Displacement | Route procedural height data to `o1` and read it from a displaced plane. |
-| Repeat Plane | Use a data texture and mix it with a Hydra oscillator. |
+| [Textured Box](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx) | Sample an oscillator on a rotating mesh with `TriodeMaterial`. |
+| [Points Trail](https://kasparsj.github.io/triode/playground/index.html?example=points-trail-jsx) | Render `TriodeGrid` points in `o2` and blend them over decaying `o0` feedback. |
+| [Scene Texture Bridge](https://kasparsj.github.io/triode/playground/index.html?example=scene-texture-bridge-jsx) | Render a point texture to `o1` and sample it from a sphere in `o2`. |
+| [Terrain Displacement](https://kasparsj.github.io/triode/playground/index.html?example=terrain-displacement-jsx) | Route procedural height data to `o1` and read it from a displaced plane. |
+| [Repeat Plane](https://kasparsj.github.io/triode/playground/index.html?example=repeat-plane-jsx) | Use a data texture and mix it with a Hydra oscillator. |
 
 For an embedded signal-only patch, use the non-global runtime.
 
