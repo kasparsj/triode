@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { build as buildBundle } from "vite";
 import { execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -363,13 +365,6 @@ const relativeHref = (fromOutput, toOutput) => {
 };
 
 const appendHash = (href, hash) => (hash ? `${href}#${hash}` : href);
-
-const toTitleCase = (value) =>
-  value
-    .replace(/[-_]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (char) => char.toUpperCase());
 
 const readText = async (relativePath) =>
   fs.readFile(path.join(rootDir, relativePath), "utf8");
@@ -1075,53 +1070,17 @@ const createExampleOutputMap = (exampleSources) => {
   return outputBySource;
 };
 
-const renderExamplesIndex = async (exampleSources, outputBySource) => {
-  const grouped = new Map();
-  for (const source of exampleSources) {
-    const relative = source.replace(/^examples\//, "");
-    const category = relative.includes("/")
-      ? relative.split("/")[0]
-      : "general";
-    const list = grouped.get(category) || [];
-    list.push({
-      source,
-      name: toTitleCase(path.basename(relative, ".js")),
-      output: outputBySource.get(source),
-    });
-    grouped.set(category, list);
-  }
-
-  const categories = Array.from(grouped.keys()).sort();
-  const sections = categories
-    .map((category) => {
-      const cards = grouped
-        .get(category)
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((item) => {
-          const runHref = relativeHref("examples/index.html", item.output);
-          const sourceHref = `${githubRepoUrl}/blob/main/${item.source}`;
-          return `
-          <article class="example-card">
-            <span class="pill">${escapeHtml(category)}</span>
-            <h3>${escapeHtml(item.name)}</h3>
-            <p><code>${escapeHtml(item.source.replace(/^examples\//, ""))}</code></p>
-            <div class="actions">
-              <a class="btn primary" href="${escapeAttr(runHref)}">Run Example</a>
-              <a class="btn ghost" href="${escapeAttr(sourceHref)}">View Source</a>
-            </div>
-          </article>
-        `;
-        })
-        .join("\n");
-
+const renderExamplesIndex = async () => {
+  const outputPath = "examples/index.html";
+  const playgroundHref = relativeHref(outputPath, "playground/index.html");
+  const cards = [mixedSketch, ...editorExamples]
+    .map(({ id, label }) => {
+      const href = playgroundHref + "?" + new URLSearchParams({ example: id });
       return `
-      <section>
-        <h2>${escapeHtml(toTitleCase(category))}</h2>
-        <div class="examples-grid">
-          ${cards}
-        </div>
-      </section>
-    `;
+        <article class="example-card">
+          <h3><a href="${escapeAttr(href)}">${escapeHtml(label)}</a></h3>
+        </article>
+      `;
     })
     .join("\n");
 
@@ -1129,22 +1088,24 @@ const renderExamplesIndex = async (exampleSources, outputBySource) => {
     <main class="page doc-main">
       <section class="hero">
         <h1>Examples Gallery</h1>
-        <p>These original examples run from the pinned d8a4d2c archive. Open the JSX Playground for maintained scene presets.</p>
       </section>
-      <div class="prose">
-        ${sections}
-      </div>
+      <section aria-labelledby="playground-presets">
+        <h2 id="playground-presets">Playground presets</h2>
+        <div class="examples-grid">
+          ${cards}
+        </div>
+      </section>
     </main>
   `;
 
   const html = renderLayout({
     title: "Examples",
-    outputPath: "examples/index.html",
+    outputPath,
     activeKey: "examples",
     content,
   });
 
-  await writeText("examples/index.html", html);
+  await writeText(outputPath, html);
 };
 
 const renderExamplePages = async (exampleSources, outputBySource) => {
@@ -1260,7 +1221,7 @@ const build = async () => {
       2,
     )}\n`,
   );
-  await renderExamplesIndex(exampleSources, exampleOutputBySource);
+  await renderExamplesIndex();
   await renderExamplePages(exampleSources, exampleOutputBySource);
   await writeNotFoundPage();
 
