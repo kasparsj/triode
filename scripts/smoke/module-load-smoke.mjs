@@ -142,13 +142,14 @@ setGlobal("navigator", { platform: "", maxTouchPoints: 0 });
 try {
   await import("../../src/canvas.js");
   await import("../../src/three/noise.js");
-  await import("../../src/three/gm.js");
-  const arr = await import("../../src/three/arr.js");
+  const { GridGeometry } = await import("../../src/lib/GridGeometry.js");
+  assert.equal(typeof GridGeometry, "function");
   assert.equal(
     typeof window.GridGeometry,
     "undefined",
-    "Importing gm.js should not mutate window.GridGeometry",
+    "Importing GridGeometry.js should not mutate window.GridGeometry",
   );
+  const arr = await import("../../src/three/arr.js");
   assert.throws(
     () => arr.image("mock://image.png"),
     /requires an active Triode runtime/,
