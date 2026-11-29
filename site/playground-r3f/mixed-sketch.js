@@ -13,9 +13,11 @@ function Spin() {
 }
 renderScene(
   <>
+    <ambientLight intensity={0.65} />
+    <directionalLight position={[2, 3, 4]} intensity={0.9} />
     <mesh ref={cube}>
       <boxGeometry />
-      <TriodeMaterial signal={src(o1)} />
+      <TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />
     </mesh>
     <Spin />
   </>,

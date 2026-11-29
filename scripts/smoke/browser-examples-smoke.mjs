@@ -255,6 +255,45 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
   return failures;
 };
 
+const checkStarterContrast = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.observeTriodePlayground = ({ canvas, renderer, composer }) => {
+      const draw = composer.render.bind(composer);
+      window.readStarterContrast = () => new Promise((resolve) => {
+        composer.render = (...args) => {
+          composer.render = draw;
+          draw(...args);
+          const gl = renderer.getContext();
+          const center = new Uint8Array(4);
+          const corner = new Uint8Array(4);
+          gl.readPixels(canvas.width >> 1, canvas.height >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, center);
+          gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, corner);
+          resolve(Math.max(...center.slice(0, 3).map((value, i) => Math.abs(value - corner[i]))));
+        };
+      });
+    };
+  });
+
+  try {
+    for (const params of [null, { spin: 4 }]) {
+      const url = new URL(`${baseUrl}/playground/index.html`);
+      if (params) {
+        url.searchParams.set("example", mixedSketch.id);
+        url.searchParams.set("params", JSON.stringify(params));
+      }
+      const spin = params?.spin ?? mixedSketch.params[0].value;
+      await page.goto(url.href);
+      await page.getByText(/^Scene committed/).waitFor({ timeout: PAGE_TIMEOUT_MS });
+      assert.equal(await page.locator("#param-spin").inputValue(), String(spin));
+      const contrast = await page.evaluate(() => window.readStarterContrast());
+      assert.ok(contrast >= 32, `starter cube blends into the background at spin ${spin}`);
+    }
+  } finally {
+    await page.close();
+  }
+};
+
 const checkGalleryIndex = async (browser, baseUrl) => {
   const page = await browser.newPage();
   try {
@@ -301,6 +340,7 @@ const main = async () => {
   const browser = await chromium.launch({ headless: true });
 
   try {
+    await checkStarterContrast(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     const generatedFailures = await runGeneratedExampleChecks(
       browser,

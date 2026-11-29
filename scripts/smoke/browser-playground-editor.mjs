@@ -182,6 +182,8 @@ try {
   await awaitStatus("Scene committed (1)");
   const starter = await editor.inputValue();
   const original = starter.split("\n\n")[1].replace("params.spin", "0.8");
+  const starterMaterial = '<TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />';
+  assert.ok(original.includes(starterMaterial));
   const bundle = await (await page.request.get(new URL(build, page.url()).href)).body();
   const sha256 = createHash("sha256").update(bundle).digest("hex");
   const stage = page.getByLabel("Triode stage");
@@ -229,7 +231,7 @@ try {
   await run("Malformed JSX", "// @cue writes=o2\n" + original.replace("<boxGeometry />", "<boxGeometry >"), "Parse:", true);
   await run("JSX mount", original.replace("function Spin() {", "function Spin() { throw new Error('bad JSX render');"),
     "JSX: bad JSX render", true);
-  await run("Invalid shader", original.replace("<TriodeMaterial signal={src(o1)} />",
+  await run("Invalid shader", original.replace(starterMaterial,
     '<shaderMaterial fragmentShader="bad glsl;" />'), "Shader:", true);
 
   const firstDraw = original.replace("const cube", "let draws = 0;\nconst cube")
@@ -247,7 +249,8 @@ try {
   assert.ok(aborted.rotation > prior.rotation);
   assert.deepEqual(aborted.scenePixel, prior.scenePixel);
 
-  const material = original.replace("src(o1)", "solid(0.9, 0.05, 0.02)");
+  const material = original.replace(starterMaterial,
+    "<TriodeMaterial signal={solid(0.9, 0.05, 0.02)} />");
   const edited = await run("Material edit", material, "Scene committed", false);
   assert.ok(edited.after.scenePixel[0] > edited.after.scenePixel[2], "edited material reaches the GPU");
 
@@ -543,8 +546,9 @@ function ResizeDuringPreparation() {
   const replaced = await get();
   assert.notEqual(replaced.mesh, structural.mesh);
   assert.equal(replaced.camera, structural.camera);
+  const pulseScene = original.replace(starterMaterial, "<TriodeMaterial signal={src(o1)} />");
   const pulseCue = `solid(() => window.triodePulseValue || 0, 0, 0, 1).out(o1);
-${original}
+${pulseScene}
 src(o2).out(o3);
 solid(0, 0, 0, 1).layer(src(o2)).blend(src(o0), 0.5).out(o0);
 render(o0);`;
