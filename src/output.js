@@ -144,8 +144,7 @@ Output.prototype._preparePasses = function (passes) {
         }
         const pass = new TriodeMaterialPass(options);
         if (options.autoClear && options.autoClear.amount > 0) {
-          const pass = new TriodeMaterialPass(options);
-        if (options.autoClear.amount >= 1) {
+          if (options.autoClear.amount >= 1) {
             pass.clear = true;
           }
           else {

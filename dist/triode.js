@@ -24872,9 +24872,8 @@ vec4 _mod289(vec4 x)
           }
           const pass = new TriodeMaterialPass(options2);
           if (options2.autoClear && options2.autoClear.amount > 0) {
-            const pass2 = new TriodeMaterialPass(options2);
             if (options2.autoClear.amount >= 1) {
-              pass2.clear = true;
+              pass.clear = true;
             } else {
               composer.addPass(new TriodeFadePass(options2.autoClear, this.uniforms));
             }

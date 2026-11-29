@@ -722,20 +722,44 @@ cueBlue().out(o1);`, "Scene committed");
     }
     links.inline = legacyFields;
 
+    const archiveLink = legacy.getByRole("link", { name: "Open original sketch in the legacy Playground" });
+    const originalScene = "// café 🎛️\r\nscene().box().out();\r\n";
+    for (const [label, example, params, control, value] of [
+      ["maintainedId", "feedback-kaleid", '{ "sides": 8 }', "#param-sides", "8"],
+      ["codeOnly", null, '{ "frequency": 12.5 }', "#param-frequency", "12.5"],
+    ]) {
+      const fields = { code: originalScene, mode: "restart", params, ...(example && { example }) };
+      await legacy.goto(new URL("?" + new URLSearchParams(fields), url).href);
+      await legacy.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Shared sketch loaded"));
+      assert.equal(await legacy.locator(control).inputValue(), value);
+      const archiveHref = new URL(await archiveLink.getAttribute("href"), legacy.url());
+      for (const [name, expected] of Object.entries(fields)) {
+        assert.equal(archiveHref.searchParams.get(name), expected);
+      }
+      await archiveLink.click();
+      await legacy.waitForFunction(() => document.querySelector("#status").textContent === "Live (restart)");
+      assert.equal(await legacy.locator("#code-editor").inputValue(), originalScene.replaceAll("\r\n", "\n"));
+      assert.equal(await legacy.locator(control).inputValue(), value);
+      links[label] = { fields, archive: archiveHref.pathname, control, value };
+    }
+
     const exampleOnly = { example: "textured-box", mode: "continuous", params: '{"frequency":12.5,"spinX":0.022}' };
     await legacy.goto(new URL("?" + new URLSearchParams(exampleOnly), url).href);
     await legacy.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Original sketch loaded"));
     const sourceBefore = await legacy.locator("#code-editor").inputValue();
-    await legacy.getByRole("link", { name: "Open original sketch in the legacy Playground" }).click();
+    assert.equal(await legacy.locator("#param-frequency").inputValue(), "12.5");
+    await legacy.getByRole("spinbutton", { name: "Frequency value" }).fill("9");
+    assert.equal(await legacy.locator("#param-frequency").inputValue(), "9");
+    await archiveLink.click();
     await legacy.waitForFunction(() => document.querySelector("#status").textContent === "Live (continuous)");
     assert.equal(await legacy.locator("#code-editor").inputValue(), sourceBefore);
-    assert.equal(await legacy.locator("#param-frequency").inputValue(), "12.5");
+    assert.equal(await legacy.locator("#param-frequency").inputValue(), "9");
     assert.equal(await legacy.locator("#param-spinX").inputValue(), "0.022");
     const originalUrl = new URL("../dist/triode.js", legacy.url()).href;
     const originalBundle = await (await legacy.request.get(originalUrl)).body();
     const originalSha = createHash("sha256").update(originalBundle).digest("hex");
     assert.equal(originalSha, "de56ac227d91d228c1c0f6a97be9a852e60c7fc7b3c69e84aabb6c6529644faa");
-    links.exampleOnly = { ...exampleOnly, originalSha };
+    links.exampleOnly = { ...exampleOnly, archivedFrequency: 9, originalSha };
   } finally {
     await legacy.close();
   }

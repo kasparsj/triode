@@ -31,6 +31,7 @@ const els = {
   runButton: document.getElementById("run-btn"),
   resetButton: document.getElementById("reset-btn"),
   copyLinkButton: document.getElementById("copy-link-btn"),
+  legacyLink: document.getElementById("legacy-link"),
   status: document.getElementById("status"),
   shareStatus: document.getElementById("share-status"),
   controls: document.getElementById("controls"),
@@ -38,6 +39,7 @@ const els = {
   canvas: document.getElementById("playground-canvas"),
   error: document.getElementById("error"),
 };
+const archiveUrl = new URL(els.legacyLink.href);
 
 const state = {
   runtime: null,
@@ -193,7 +195,14 @@ const syncShareUrl = ({ replace = true } = {}) => {
   window.history[method](null, "", nextUrl.toString());
 };
 
+const syncArchiveLink = () => {
+  if (els.legacyLink.hidden) return;
+  archiveUrl.search = buildShareUrl().search;
+  els.legacyLink.href = archiveUrl.href;
+};
+
 const queueShareSync = () => {
+  syncArchiveLink();
   window.clearTimeout(state.shareDebounceId);
   state.shareDebounceId = window.setTimeout(() => {
     syncShareUrl({ replace: true });
@@ -283,9 +292,9 @@ const loadExample = (exampleId, options = {}) => {
     run = true,
     syncShare = true,
   } = options;
-  const nextExample =
-    playgroundExamples.find((example) => example.id === exampleId) ||
-    playgroundExamples[0];
+  const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
+  // The original editor used its first preset as the parameter schema for code-only links.
+  const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : mixedSketch);
   revision++;
   state.explicitCode = hasCodeOverride;
   state.rawCode = hasCodeOverride ? codeOverride : null;
@@ -298,15 +307,13 @@ const loadExample = (exampleId, options = {}) => {
     : nextExample.code.trimStart();
   els.exampleSelect.value = nextExample.id;
   renderControls();
+  els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
+    !(hasCodeOverride && legacyExamples.includes(nextExample));
   if (syncShare) {
     queueShareSync();
+  } else {
+    syncArchiveLink();
   }
-  const legacyLink = document.querySelector("#legacy-link");
-  legacyLink.hidden = !archivedExamples.includes(nextExample);
-  const legacyUrl = new URL(legacyLink.getAttribute("href"), location.href);
-  legacyUrl.search = buildShareUrl().search;
-  if (!hasCodeOverride) legacyUrl.searchParams.delete("code");
-  legacyLink.href = legacyUrl.href;
   if (run && runnableExamples.includes(nextExample) && !hasCodeOverride) {
     runSketch("buffer");
   } else if (run) {
@@ -422,7 +429,7 @@ async function initialize() {
   window.observeTriodePlayground?.(state.runtime, host, () => frameRequest, { DataUtils, Mesh });
   frameRequest = requestAnimationFrame(tick);
   const seed = readUrlState();
-  loadExample(seed.exampleId || mixedSketch.id, { ...seed, syncShare: false });
+  loadExample(seed.exampleId, { ...seed, syncShare: false });
 }
 
 initialize().catch(report);

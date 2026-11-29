@@ -36,10 +36,13 @@ const {
   }
 
   class MockTriodeMaterialPass {
+    static allocations: MockTriodeMaterialPass[] = []
+    clear = false
     setSize = vi.fn()
     dispose = vi.fn()
     constructor(options) {
       Object.assign(this, options)
+      MockTriodeMaterialPass.allocations.push(this)
     }
   }
 
@@ -102,6 +105,27 @@ vi.mock('../../src/three/fx.js', () => ({
 import Output from '../../src/output.js'
 
 describe('output adapter interactions', () => {
+  it.each([1, 0.25])('installs and disposes one material pass for clear(%s)', (amount) => {
+    const output = Object.assign(Object.create(Output.prototype), {
+      composer: new MockEffectComposer({}),
+      uniforms: {},
+    })
+    const start = MockTriodeMaterialPass.allocations.length
+
+    output._set([{ autoClear: { amount } }])
+
+    const passes = output.composer.passes
+    const materialPass = passes.at(-1)
+    expect(materialPass).toBeInstanceOf(MockTriodeMaterialPass)
+    expect(materialPass.clear).toBe(amount === 1)
+    expect(MockTriodeMaterialPass.allocations.slice(start)).toEqual([materialPass])
+    expect(passes).toHaveLength(amount === 1 ? 1 : 2)
+    if (amount < 1) expect(passes[0]).toBeInstanceOf(MockTriodeFadePass)
+    output.stop()
+    for (const pass of passes) expect(pass.dispose).toHaveBeenCalledTimes(1)
+    expect(output.composer.passes).toEqual([])
+  })
+
   it('builds render passes via _set() and preserves explicit renderTarget at terminal pass', () => {
     const output = {
       stop: vi.fn(),

@@ -31,13 +31,11 @@ These original imperative sketches run through the pinned d8a4d2c archive in the
 
 ## Running examples locally
 
-1. Start the local dev server:
-
 ```bash
 npm ci
-npm run dev
+npm run build
+npm run site:build
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site-dist
 ```
 
-2. Edit `dev/index.js` to load one of these files, or paste snippets into your host app using the same APIs.
-
-For an immediate zero-edit sanity check, open `examples/quickstart.html` in a static server that serves the repository root (it expects `../dist/triode.js`).
+Open `http://127.0.0.1:8000/examples/` and pick a sketch. The generated gallery opens the sketch in the pinned archive under `/legacy-playground/examples/`. For maintained JSX presets, open `http://127.0.0.1:8000/playground/`.
