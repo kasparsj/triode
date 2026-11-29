@@ -1,6 +1,6 @@
 ## triode
 
-triode is a three.js-powered live coding engine for 3D scene APIs while keeping Hydra-style live coding workflows.
+triode is a Three.js-powered runtime for Hydra-style live coding. The Playground adds JSX scenes that can exchange textures with Hydra chains.
 
 ### Project status
 
@@ -11,7 +11,7 @@ triode is a three.js-powered live coding engine for 3D scene APIs while keeping 
 
 - triode can be used as a drop-in runtime replacement for `hydra-synth` in Hydra editor/REPL-style setups.
 - Replace the loaded runtime bundle with triode's `dist/triode.js`. `Triode` is the primary global entrypoint and `Hydra` remains available as a compatibility alias.
-- This repository includes Hydra-compatible runtime pieces, but the main product direction is 3D live coding through triode's Three.js API.
+- This repository includes Hydra-compatible runtime pieces, but the Playground uses JSX for 3D live coding.
 - Non-3D Hydra-language delta (core Hydra vs triode Hydra extensions): [`HYDRA_EXTENSIONS.md`](./HYDRA_EXTENSIONS.md).
 
 ## Upstream Attribution
@@ -29,7 +29,7 @@ triode is a three.js-powered live coding engine for 3D scene APIs while keeping 
 - Interactive playground: `https://kasparsj.github.io/triode/playground/index.html`
 - Versioned docs are published under `/docs/latest/` and `/docs/vX.Y.Z/`.
 - Local site build output: `site-dist/`
-- Build locally:
+- Local builds use the bundled d8a4d2c archive for original sketches and rollback. Its path and SHA-256 are in the [Playground guide](./docs/playground.md).
 
 ```bash
 npm run build
@@ -37,128 +37,22 @@ npm run site:build
 npm run site:build:versioned
 ```
 
-## Example
+## Quickstart
 
-```javascript
-// setup perspective camera, enabling camera controls
-// default modifier is "alt"; use modifier:"none" for no-key live coding
-perspective([2, 2, 3], [0, 0, 0], {
-  controls: { enabled: true, modifier: "none" },
-});
-
-// create geometry and material
-const boxMaterial = osc().rotateDeg(noise(1).mult(45)).phong();
-
-// compose scene
-const sc = stage().lights().box(boxMaterial).render();
-
-update = () => {
-  const box = sc.obj(0);
-  box.rotation.x += 0.01;
-  box.rotation.y += 0.01;
-};
-```
-
-More examples: [`examples/README.md`](./examples/README.md)
-
-## 3D APIs (summary)
-
-### Camera + coordinate helpers
-
-- `perspective(eye, target, options)`
-- `ortho(eye, target, options)`
-- `screenCoords(w, h)`, `normalizedCoords()`, `cartesianCoords(w, h)`
-
-### Scene composition
-
-- `stage(config)` is the readability-first scene entry point (`scene(config)` remains available as an alias).
-- Core object methods: `.box()`, `.sphere()`, `.quad()`, `.mesh()`, `.instanced()`.
-- Line/point methods: `.points()`, `.lines()`, `.lineStrip()`, `.lineLoop()`.
-- Scene utilities: `.group()`, `.lights()`, `.world()`, `.clear()`, `.render()` (`.out()` alias).
-- Query helpers: `.at()`/`.obj()`, `.find()`, `.empty()`.
-- Compatibility aliases remain available: `.linestrip()` and `.lineloop()`.
-
-### Namespaces
-
-- Geometry API is exposed under `geom` (`gm` alias), e.g. `geom.box()`.
-- Material API is exposed under `mat` (`mt` alias), e.g. `mat.meshPhong()`, `mat.meshStandard()`.
-- Texture API is exposed under `tex` (`tx` alias), e.g. `tex.load(...)`, `tex.fbo(...)`.
-
-For full signatures and options, see [`docs/reference/parameter-reference.md`](./docs/reference/parameter-reference.md) and [`docs/api.md`](./docs/api.md).
-
-
-## 10-minute quickstart
-
-### Option A: Browser script tag (fastest)
-
-Use jsDelivr from this repository:
+Load the distribution in a browser and run a Hydra-style synth:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/kasparsj/triode@v1.0.0/dist/triode.js"></script>
+<script src="./dist/triode.js"></script>
 <script>
   const triode = new Triode({ detectAudio: false, makeGlobal: true });
-  perspective([2, 2, 3], [0, 0, 0], {
-    controls: { enabled: true, modifier: "none" },
-  });
-  stage()
-    .lights({ all: true })
-    .mesh(geom.box(), osc(8, 0.1, 0.8).rotateDeg(noise(1).mult(45)).phong())
-    .render();
+  osc(8, 0.1, 0.8).rotateDeg(45).out(o0);
+  render(o0);
 </script>
 ```
 
-For production, pin to a release tag or commit (do not use floating refs).
-For Hydra editor/REPL embeddings, this bundle is intended as a drop-in runtime replacement for `hydra-synth`.
+For browser bundlers, import `Triode` from `triode` and call the same functions on `triode.synth`. Use `makeGlobal: false` when embedding in a host application.
 
-Success criteria:
-
-- You see animated output immediately.
-- `Triode` is available on `window` (`Hydra` alias is also available for compatibility).
-
-### Option B: npm + bundler
-
-```bash
-npm i github:kasparsj/triode#v1.0.0 three
-```
-
-For this repository, import `triode`.
-
-```js
-import Triode from "triode";
-
-const triode = new Triode({
-  detectAudio: false,
-  makeGlobal: true,
-});
-
-perspective([2, 2, 3], [0, 0, 0], {
-  controls: { enabled: true, modifier: "none" },
-});
-stage()
-  .lights({ all: true })
-  .mesh(geom.box(), osc(8, 0.1, 0.8).rotateDeg(noise(1).mult(45)).phong())
-  .render();
-```
-
-Non-global mode is also supported:
-
-```js
-import Triode from "triode";
-
-const triode = new Triode({
-  detectAudio: false,
-  makeGlobal: false,
-});
-
-const H = triode.synth;
-H.perspective([2, 2, 3], [0, 0, 0], {
-  controls: { enabled: true, modifier: "none" },
-});
-H.stage()
-  .lights({ all: true })
-  .mesh(H.geom.box(), H.osc(8, 0.1, 0.8).rotateDeg(H.noise(1).mult(45)).phong())
-  .render();
-```
+For JSX scenes and live texture routing, see the [Playground guide](./docs/playground.md) and [scene examples](./examples/README.md). Imperative 3D sketches run on the pinned d8a4d2c archive.
 
 #### Vite note
 

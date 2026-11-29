@@ -2,13 +2,11 @@
 // Derived in part from hydra-synth/src/glsl-source.js (https://github.com/hydra-synth/hydra-synth).
 import generateGlsl from './generate-glsl.js'
 import {formatArguments} from './format-arguments.js'
-import {TriodeScene} from './three/scene.js'
 import utilityGlsl from './glsl/utility-functions.js'
 import {replaceGenType} from "./types.js"
 import {TriodeFragmentShader, TriodeVertexShader} from "./lib/TriodeShader.js";
 import {TriodeUniform} from "./three/TriodeUniform.js";
-import {cameraMixin, autoClearMixin, sourceMixin} from "./lib/mixins.js";
-import * as mt from "./three/mt.js";
+import {autoClearMixin, sourceMixin} from "./lib/mixins.js";
 
 var GlslSource = function (obj, options) {
   this.init(options);
@@ -20,7 +18,7 @@ var GlslSource = function (obj, options) {
   return this;
 }
 
-Object.assign(GlslSource.prototype, cameraMixin, sourceMixin, autoClearMixin);
+Object.assign(GlslSource.prototype, sourceMixin, autoClearMixin);
 
 GlslSource.prototype.addTransform = function (obj)  {
   this.transforms.push(obj)
@@ -31,8 +29,7 @@ const shaderContext = {
   generatePosition: true,
   isShaderSource: source => typeof source.compile === 'function',
   isVertexSource(source) {
-    return source instanceof GlslSource && (source.transforms[0].transform.vert || source.transforms[0].transform.type === 'vert')
-      || source instanceof TriodeScene;
+    return source instanceof GlslSource && (source.transforms[0].transform.vert || source.transforms[0].transform.type === 'vert');
   },
 };
 
@@ -90,45 +87,6 @@ GlslSource.prototype.createPass = function(shaderInfo, options = {}) {
     autoClear: this._autoClear,
     fx: this._fx,
   }, options);
-}
-
-GlslSource.prototype.material = function(options) {
-  if (typeof options === 'string') {
-    const type = options.toLowerCase();
-    const materialOptions = arguments.length > 1 ? arguments[1] : {};
-    switch (type) {
-      case 'basic':
-        this._material = Object.assign({}, mt.basicProps, materialOptions);
-        break;
-      case 'lambert':
-        this._material = Object.assign({}, mt.lambertProps, materialOptions);
-        break;
-      case 'phong':
-        this._material = Object.assign({}, mt.phongProps, materialOptions);
-        break;
-      default:
-        this._material = Object.assign({}, materialOptions);
-        break;
-    }
-    return this;
-  }
-  this._material = Object.assign({}, options);
-  return this;
-}
-
-GlslSource.prototype.basic = function(options = {}) {
-  this.material('basic', options);
-  return this;
-}
-
-GlslSource.prototype.phong = function(options = {}) {
-  this.material('phong', options);
-  return this;
-}
-
-GlslSource.prototype.lambert = function(options = {}) {
-  this.material('lambert', options);
-  return this;
 }
 
 GlslSource.prototype.st = function(source) {

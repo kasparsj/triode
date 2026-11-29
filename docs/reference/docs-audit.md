@@ -28,7 +28,7 @@ Package scripts:
 - Primary docs markdown: `docs/**/*.md`
 - Generated API artifacts: `docs/api.md`, `docs/.generated/api-manifest.json`, `docs/.generated/transforms.json`
 - Examples source: `examples/**/*.js`, `examples/README.md`
-- Playground source: `site/playground/index.html`, `site/playground/playground.js`, `site/playground/examples.js`
+- Playground source: `site/playground-r3f/index.html`, `site/playground-r3f/playground.js`, `site/playground/examples.js`
 - Site CSS/theme: `site/static/site.css`
 
 ## Deployment and CI

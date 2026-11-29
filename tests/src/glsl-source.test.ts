@@ -24,21 +24,6 @@ const createSource = () =>
   )
 
 describe('glsl source chain semantics', () => {
-  it('material helpers return self and set expected material presets', () => {
-    const source = createSource()
-
-    expect(source.material('basic', { wireframe: true })).toBe(source)
-    expect(source._material.isMeshBasicMaterial).toBe(true)
-    expect(source._material.wireframe).toBe(true)
-
-    expect(source.lambert({ flatShading: true })).toBe(source)
-    expect(source._material.isMeshLambertMaterial).toBe(true)
-
-    expect(source.phong({ shininess: 12 })).toBe(source)
-    expect(source._material.isMeshPhongMaterial).toBe(true)
-    expect(source._material.shininess).toBe(12)
-  })
-
   it('st() appends transforms in order and converts genType to coord', () => {
     const source = createSource()
     const other = createSource()

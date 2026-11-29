@@ -22,7 +22,7 @@ const FIREFOX_WEBGL_FAILURE_PATTERNS = [
   /WebGLRenderer@/i,
   /_initThree@/i,
 ];
-const smokePath = "/__non_global_3d_smoke__.html";
+const smokePath = "/__non_global_2d_smoke__.html";
 
 const launchers = {
   chromium,
@@ -55,7 +55,7 @@ const smokeHtml = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>non-global 3d smoke</title>
+    <title>non-global 2D smoke</title>
     <style>
       html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
       canvas { width: 100%; height: 100%; }
@@ -63,7 +63,7 @@ const smokeHtml = `<!doctype html>
   </head>
   <body>
     <script src="/dist/triode.js"></script>
-    <script>
+    <script type="module">
       window.__smoke = {
         ready: false,
         error: null,
@@ -79,58 +79,20 @@ const smokeHtml = `<!doctype html>
         hasGridGeometryAfterDispose: null,
         hasMathMapAfterDispose: null,
         friendlyAliasTexMatches: null,
-        friendlyAliasGeomMatches: null,
-        friendlyAliasMatMatches: null,
-        friendlyAliasComposeMatches: null,
         friendlyAliasRandomMatches: null,
         friendlyAliasNoiseUtilMatches: null,
         noiseTransformPreserved: null,
-        stageAliasAvailable: null,
-        stageAliasCreatesScene: null,
-        stageConfigApiWorks: null,
-        stageConfigCameraPerspective: null,
-        stageConfigClearApplied: null,
-        namedSceneReuseRequiresOptIn: null,
-        namedSceneReuseOptInWorks: null,
-        namedObjectReuseRequiresOptIn: null,
-        namedObjectReuseOptInWorks: null,
         onFrameHookWorks: null,
         liveGlobalsToggleWorks: null,
-        renderAliasSceneWorks: null,
-        clearAliasSceneWorks: null,
         renderAliasChainWorks: null,
         clearAliasChainWorks: null,
-        lineStripMethodAvailable: null,
-        lineLoopMethodAvailable: null,
-        lineLegacyAliasesAvailable: null,
-        lineCanonicalMethodsRender: null,
         rotateDegAvailable: null,
         rotateRadAvailable: null,
         rotateUnitHelpersCompile: null,
         rotateDeprecationWarned: null,
-        privateSceneMethodDeprecationWarned: null,
-        orbitModifierDefaultRequiresAlt: null,
-        orbitModifierDefaultAltWorks: null,
-        orbitModifierNoneAllowsWheel: null,
-        orbitModifierNoneSetOnControl: null,
-        fadeNeedsSwap: null,
-        scenePassRenderTargetCleared: null,
-        terminalPassRenderTargetApplied: null,
-        edgeChainFirstSegmentTargetApplied: null,
-        edgeChainSecondSceneTargetIsolated: null,
         onErrorCaptured: null,
         onErrorContext: null,
         onErrorMessage: null,
-        continuousPruneRemovedStaleMesh: null,
-        continuousPrunePreservedTouchedMesh: null,
-        continuousKeyedIdentityStable: null,
-        continuousUnkeyedIdentityStable: null,
-        continuousReservedLiveNameNoCollision: null,
-        continuousDisposeReleasedRemovedResources: null,
-        continuousDisposeRetainedSharedMaterial: null,
-        continuousDisposeReleasedReplacedResources: null,
-        continuousDisposeRetainedSharedReplacementMaterial: null,
-        continuousUnkeyedHintEmitted: null,
         canvasInputReboundToActiveRuntime: null,
         keyboardInputReboundToActiveRuntime: null,
         legacyModeDefaultsApplied: null,
@@ -142,97 +104,31 @@ const smokeHtml = `<!doctype html>
         const H = hydra.synth;
         window.__smoke.defaultMakeGlobalDisabled = hydra.makeGlobal === false;
         window.__smoke.friendlyAliasTexMatches = H.tex === H.tx;
-        window.__smoke.friendlyAliasGeomMatches = H.geom === H.gm;
-        window.__smoke.friendlyAliasMatMatches = H.mat === H.mt;
-        window.__smoke.friendlyAliasComposeMatches = H.compose === H.cmp;
         window.__smoke.friendlyAliasRandomMatches = H.random === H.rnd;
         window.__smoke.friendlyAliasNoiseUtilMatches = H.noiseUtil === H.nse;
         window.__smoke.noiseTransformPreserved = typeof H.noise === 'function';
-        window.__smoke.stageAliasAvailable = typeof H.stage === 'function';
-        if (window.__smoke.stageAliasAvailable) {
-          H.stage({ name: '__aliasStage', key: '__aliasStage' })
-            .mesh(H.gm.box(), H.mt.meshBasic({ color: 0x557799 }), { key: 'stage-mesh' })
-            .render();
-          window.__smoke.stageAliasCreatesScene =
-            H.scene({ name: '__aliasStage', key: '__aliasStage' }).find({ isMesh: true }).length > 0;
-        } else {
-          window.__smoke.stageAliasCreatesScene = false;
-        }
-        const stageConfigScene = H.stage({
-          name: '__stageConfig',
-          key: '__stageConfig',
-          camera: {
-            type: 'perspective',
-            eye: [2.2, 1.6, 2.8],
-            target: [0, 0, 0],
-            controls: false,
-          },
-          lights: 'studio',
-          world: 'ground',
-          clear: { amount: 0.85, color: 0x000000 },
-        });
-        stageConfigScene
-          .mesh(H.gm.box(), H.mt.meshBasic({ color: 0x446688 }), { key: 'stage-config-mesh' })
-          .render();
-        const stageCamera = hydra.o[0] && hydra.o[0]._camera ? hydra.o[0]._camera : null;
-        window.__smoke.stageConfigApiWorks =
-          !!(stageConfigScene && stageConfigScene.find({ isMesh: true }).length === 1);
-        window.__smoke.stageConfigCameraPerspective =
-          !!(stageCamera && stageCamera.isPerspectiveCamera === true);
-        window.__smoke.stageConfigClearApplied = !!(
-          stageConfigScene &&
-          stageConfigScene._autoClear &&
-          Math.abs(stageConfigScene._autoClear.amount - 0.85) < 1e-9
-        );
-
-        const namedSceneDefaultA = H.scene({ name: '__reuseNamedSceneDefault' });
-        namedSceneDefaultA.mesh(
-          H.gm.box(),
-          H.mt.meshBasic({ color: 0x446688 }),
-          { key: 'reuse-named-scene-default-mesh' },
-        );
-        const namedSceneDefaultB = H.scene({ name: '__reuseNamedSceneDefault' });
-        window.__smoke.namedSceneReuseRequiresOptIn =
-          namedSceneDefaultA !== namedSceneDefaultB &&
-          namedSceneDefaultB.find({ isMesh: true }).length === 0;
-
-        const namedSceneReuseA = H.scene({ name: '__reuseNamedSceneOptIn', reuse: true });
-        namedSceneReuseA.mesh(
-          H.gm.box(),
-          H.mt.meshBasic({ color: 0x557799 }),
-          { key: 'reuse-named-scene-optin-mesh' },
-        );
-        const namedSceneReuseB = H.scene({ name: '__reuseNamedSceneOptIn', reuse: true });
-        window.__smoke.namedSceneReuseOptInWorks =
-          namedSceneReuseA === namedSceneReuseB &&
-          namedSceneReuseB.find({ isMesh: true }).length === 1;
-
-        const namedObjectScene = H.scene({ name: '__reuseNamedObjectScene', key: '__reuseNamedObjectScene' });
-        namedObjectScene.mesh(
-          H.gm.box(),
-          H.mt.meshBasic({ color: 0x778899 }),
-          { name: '__namedMeshDefault' },
-        );
-        namedObjectScene.mesh(
-          H.gm.sphere(),
-          H.mt.meshBasic({ color: 0x8899aa }),
-          { name: '__namedMeshDefault' },
-        );
-        window.__smoke.namedObjectReuseRequiresOptIn =
-          namedObjectScene.find({ name: '__namedMeshDefault' }).length === 2;
-        namedObjectScene.mesh(
-          H.gm.box(),
-          H.mt.meshBasic({ color: 0x99aabb }),
-          { name: '__namedMeshReuse', reuse: true },
-        );
-        namedObjectScene.mesh(
-          H.gm.sphere(),
-          H.mt.meshBasic({ color: 0xaabbcc }),
-          { name: '__namedMeshReuse', reuse: true },
-        );
-        window.__smoke.namedObjectReuseOptInWorks =
-          namedObjectScene.find({ name: '__namedMeshReuse' }).length === 1;
-
+        const retired = ['scene', 'stage', 'shadowMap', 'ensureCssRenderer', 'css2DRenderer',
+          'css3DRenderer', 'gm', 'geom', 'mt', 'mat', 'cmp', 'compose', 'THREE', 'GridGeometry',
+          'ortho', 'perspective', 'camera', 'setCameraAttrs', 'setCameraBounds',
+          'screenCoords', 'normalizedCoords', 'cartesianCoords', 'basic', 'phong', 'lambert',
+          'material', 'texMat', 'createSceneTexture', 'createQuadScene'];
+        const inspect = (instance) => {
+          const scopes = [instance, instance.synth, instance.modules, instance.o[0],
+            instance.synth.solid(0), instance.synth.gui, instance.synth.tex, window];
+          const present = retired.flatMap((key) => scopes.flatMap((scope, index) => key in scope ? [[index, key]] : []));
+          instance.eval('window.evalBindings = [' + retired.map((key) => 'typeof ' + key).join(',') + ']');
+          if (present.length || window.evalBindings.some((type) => type !== 'undefined')) {
+            throw new Error('Retired 3D API is reachable: ' + JSON.stringify({ present, evalBindings: window.evalBindings }));
+          }
+        };
+        inspect(hydra);
+        hydra.liveGlobals(true);
+        inspect(hydra);
+        hydra.liveGlobals(false);
+        const { default: PackageEntry } = await import('/src/package-entry.js');
+        const esm = new PackageEntry({ autoLoop: false, detectAudio: false, enableStreamCapture: false });
+        try { inspect(esm); } finally { esm.dispose(); esm.canvas.remove(); }
+        window.__smoke.retiredApiAbsent = true;
         let onFrameCalls = 0;
         let onFrameDt = null;
         let onFrameTime = null;
@@ -264,18 +160,6 @@ const smokeHtml = `<!doctype html>
           window.__smoke.liveGlobalsToggleWorks = false;
         }
 
-        const aliasScene = H.scene({ name: '__aliasRenderClear' });
-        window.__smoke.renderAliasSceneWorks = typeof aliasScene.render === 'function';
-        window.__smoke.clearAliasSceneWorks = typeof aliasScene.clear === 'function';
-        if (window.__smoke.clearAliasSceneWorks) {
-          aliasScene.clear(0.9);
-        }
-        if (window.__smoke.renderAliasSceneWorks) {
-          aliasScene
-            .mesh(H.gm.box(), H.mt.meshBasic({ color: 0x335577 }), { key: 'alias-mesh' })
-            .render();
-        }
-
         const rotateProbe = H.osc(4, 0.1, 0.8);
         window.__smoke.renderAliasChainWorks = typeof rotateProbe.render === 'function';
         window.__smoke.clearAliasChainWorks = typeof rotateProbe.clear === 'function';
@@ -284,21 +168,6 @@ const smokeHtml = `<!doctype html>
         }
         if (window.__smoke.renderAliasChainWorks) {
           rotateProbe.render(hydra.o[3]);
-        }
-        const lineScene = H.scene({ name: '__lineNaming', key: '__lineNaming' });
-        window.__smoke.lineStripMethodAvailable = typeof lineScene.lineStrip === 'function';
-        window.__smoke.lineLoopMethodAvailable = typeof lineScene.lineLoop === 'function';
-        window.__smoke.lineLegacyAliasesAvailable =
-          typeof lineScene.linestrip === 'function' && typeof lineScene.lineloop === 'function';
-        if (window.__smoke.lineStripMethodAvailable && window.__smoke.lineLoopMethodAvailable) {
-          lineScene
-            .lineStrip([24], null, { key: 'line-strip-canonical' })
-            .lineLoop([24], null, { key: 'line-loop-canonical' });
-          window.__smoke.lineCanonicalMethodsRender =
-            lineScene.find({ isLine: true }).length >= 1 &&
-            lineScene.find({ isLineLoop: true }).length >= 1;
-        } else {
-          window.__smoke.lineCanonicalMethodsRender = false;
         }
         window.__smoke.rotateDegAvailable = typeof rotateProbe.rotateDeg === 'function';
         window.__smoke.rotateRadAvailable = typeof rotateProbe.rotateRad === 'function';
@@ -316,141 +185,10 @@ const smokeHtml = `<!doctype html>
           originalConsoleWarnForDeprecations.apply(console, args);
         };
         H.osc(3, 0.05, 0.7).rotate(15).tex();
-        H.scene({ name: "__internalWarningProbe" })._mesh(
-          H.gm.box(),
-          H.mt.meshBasic({ color: 0x223344 }),
-        );
         console.warn = originalConsoleWarnForDeprecations;
         window.__smoke.rotateDeprecationWarned = deprecationWarnings.some((message) =>
           message.includes("rotate(...) uses degrees"),
         );
-        window.__smoke.privateSceneMethodDeprecationWarned =
-          deprecationWarnings.some((message) =>
-            message.includes("_mesh(...) is internal"),
-          );
-        H.perspective([2, 2, 3], [0, 0, 0], { controls: true, domElement: hydra.canvas });
-        const defaultCamera = hydra.o[0] && hydra.o[0]._camera ? hydra.o[0]._camera : null;
-        const controlsDefault = defaultCamera && defaultCamera.userData ? defaultCamera.userData.controls : null;
-        const wheelDistanceEpsilon = 1e-9;
-        const defaultDistanceBefore = controlsDefault
-          ? defaultCamera.position.distanceTo(controlsDefault.target)
-          : null;
-        hydra.canvas.dispatchEvent(
-          new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }),
-        );
-        const defaultDistanceAfterNoAlt = controlsDefault
-          ? defaultCamera.position.distanceTo(controlsDefault.target)
-          : null;
-        hydra.canvas.dispatchEvent(
-          new WheelEvent('wheel', {
-            deltaY: -120,
-            bubbles: true,
-            cancelable: true,
-            altKey: true,
-          }),
-        );
-        const defaultDistanceAfterAlt = controlsDefault
-          ? defaultCamera.position.distanceTo(controlsDefault.target)
-          : null;
-        window.__smoke.orbitModifierDefaultRequiresAlt = controlsDefault
-          ? Math.abs(defaultDistanceBefore - defaultDistanceAfterNoAlt) < wheelDistanceEpsilon
-          : false;
-        window.__smoke.orbitModifierDefaultAltWorks = controlsDefault
-          ? Math.abs(defaultDistanceAfterAlt - defaultDistanceAfterNoAlt) > wheelDistanceEpsilon
-          : false;
-
-        H.perspective([2, 2, 3], [0, 0, 0], {
-          controls: { enabled: true, modifier: 'none', domElement: hydra.canvas },
-        });
-        const noModifierCamera = hydra.o[0] && hydra.o[0]._camera ? hydra.o[0]._camera : null;
-        const controlsNoModifier =
-          noModifierCamera && noModifierCamera.userData
-            ? noModifierCamera.userData.controls
-            : null;
-        const noneDistanceBefore = controlsNoModifier
-          ? noModifierCamera.position.distanceTo(controlsNoModifier.target)
-          : null;
-        hydra.canvas.dispatchEvent(
-          new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }),
-        );
-        const noneDistanceAfter = controlsNoModifier
-          ? noModifierCamera.position.distanceTo(controlsNoModifier.target)
-          : null;
-        window.__smoke.orbitModifierNoneAllowsWheel = controlsNoModifier
-          ? Math.abs(noneDistanceAfter - noneDistanceBefore) > wheelDistanceEpsilon
-          : false;
-        window.__smoke.orbitModifierNoneSetOnControl =
-          !!(controlsNoModifier && controlsNoModifier.modifier === 'none');
-        H.perspective([2, 2, 3], [0, 0, 0], { controls: false });
-        const sc = H.scene()
-          .lights({ hemi: { intensity: 0.8 } })
-          .world({ ground: true, groundRelief: 0.15, groundNoise: 'improved', groundNoiseF: 0.2, groundNoiseZ: 0.3 })
-          .mesh(H.gm.box(), H.osc(8, 0.1, 0.8).phong())
-          .out();
-        if (!sc || !sc.at(0)) {
-          throw new Error('3D scene did not create a mesh')
-        }
-        const output = hydra.o[0]
-        output.autoClear(0.5, 0x000000)
-        const outputRenderTarget = H.tx.fbo({ width: 64, height: 64 })
-        const pipelineScene = H.scene({ name: '__pipelineProbe' })
-          .mesh(H.gm.box(), H.osc(5, 0.05, 0.6).phong())
-        output._set([
-          {
-            scene: pipelineScene,
-            camera: output._camera,
-            autoClear: { amount: 1 },
-            layers: [],
-            fx: {
-              sepia: 0.2,
-              rgbShift: 0.001
-            },
-            renderTarget: outputRenderTarget
-          }
-        ], {})
-        const singlePassPipeline = output.composer.passes
-        const singlePassScene = singlePassPipeline.find((pass) => !!pass.scene)
-        const singlePassTerminal = singlePassPipeline[singlePassPipeline.length - 1]
-        window.__smoke.fadeNeedsSwap = !!(singlePassPipeline[0] && singlePassPipeline[0].needsSwap === true)
-        window.__smoke.scenePassRenderTargetCleared = !!(singlePassScene && singlePassScene.renderTarget == null)
-        window.__smoke.terminalPassRenderTargetApplied = !!(singlePassTerminal && singlePassTerminal.renderTarget === outputRenderTarget)
-        const edgeRenderTarget = H.tx.fbo({ width: 32, height: 32 })
-        const edgeSceneA = H.scene({ name: '__edgePipelineA' }).mesh(H.gm.box(), H.solid(0.2, 0.3, 0.8).phong())
-        const edgeSceneB = H.scene({ name: '__edgePipelineB' }).mesh(H.gm.sphere(), H.solid(0.8, 0.2, 0.3).phong())
-        output._set([
-          {
-            scene: edgeSceneA,
-            camera: output._camera,
-            autoClear: { amount: 1 },
-            layers: [],
-            fx: { sepia: 0.1, rgbShift: 0.0005 },
-            renderTarget: edgeRenderTarget
-          },
-          {
-            scene: edgeSceneB,
-            camera: output._camera,
-            autoClear: { amount: 1 },
-            layers: []
-          }
-        ], {})
-        hydra.tick(16)
-        hydra.tick(16)
-        const pipelinePasses = output.composer.passes
-        const scenePassIndexes = pipelinePasses
-          .map((pass, index) => (pass && pass.scene ? index : -1))
-          .filter((index) => index >= 0)
-        if (scenePassIndexes.length >= 2) {
-          const betweenFirstAndSecondScene = pipelinePasses.slice(scenePassIndexes[0] + 1, scenePassIndexes[1])
-          const firstEdgeScenePass = pipelinePasses[scenePassIndexes[0]]
-          const secondEdgeScenePass = pipelinePasses[scenePassIndexes[1]]
-          window.__smoke.edgeChainFirstSegmentTargetApplied =
-            betweenFirstAndSecondScene.some((pass) => pass && pass.renderTarget === edgeRenderTarget) &&
-            firstEdgeScenePass.renderTarget == null
-          window.__smoke.edgeChainSecondSceneTargetIsolated = secondEdgeScenePass.renderTarget == null
-        } else {
-          window.__smoke.edgeChainFirstSegmentTargetApplied = false
-          window.__smoke.edgeChainSecondSceneTargetIsolated = false
-        }
         H.onError = (error, context) => {
           window.__smoke.onErrorCaptured = true
           window.__smoke.onErrorContext = context && context.context
@@ -461,231 +199,6 @@ const smokeHtml = `<!doctype html>
         }
         hydra.tick(16)
         H.update = () => {}
-        window.__smokeRuntime = hydra
-        const unkeyedHintMessages = []
-        const originalConsoleWarn = console.warn
-        console.warn = (...args) => {
-          unkeyedHintMessages.push(args.map((value) => String(value)).join(" "))
-          originalConsoleWarn.apply(console, args)
-        }
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; H.scene({ name: "__continuousHint" }).mesh(H.gm.box(), H.mt.meshBasic({ color: 0x7788aa })).out();',
-        )
-        console.warn = originalConsoleWarn
-        window.__smoke.continuousUnkeyedHintEmitted = unkeyedHintMessages.some(
-          (message) => message.includes('Add { key: "..." }'),
-        )
-        H.scene({ name: "__continuousPrune", key: "continuous-prune" })
-          .mesh(H.gm.box(), H.mt.meshBasic({ color: 0xff0000 }))
-          .out()
-        const pruneBefore = H.scene({ name: "__continuousPrune", key: "continuous-prune" }).find({ isMesh: true }).length
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; H.scene({ name: "__continuousPrune", key: "continuous-prune" }).out();',
-        )
-        const pruneAfter = H.scene({ name: "__continuousPrune", key: "continuous-prune" }).find({ isMesh: true }).length
-        window.__smoke.continuousPruneRemovedStaleMesh =
-          pruneBefore > 0 && pruneAfter === 0
-
-        H.scene({ name: "__continuousTouch", key: "continuous-touch" })
-          .mesh(H.gm.box(), H.mt.meshBasic({ color: 0x00ff00 }))
-          .out()
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousTouch", key: "continuous-touch" }).out(); const obj = sc.at(0); if (obj) { obj.rotation.x += 0.01; }',
-        )
-        const touchAfter = H.scene({ name: "__continuousTouch", key: "continuous-touch" }).find({ isMesh: true }).length
-        window.__smoke.continuousPrunePreservedTouchedMesh = touchAfter === 1
-
-        const keyedScene = H.scene({ name: "__continuousKeyed", key: "continuous-keyed-scene" }).out()
-        keyedScene.mesh(
-          H.gm.box(),
-          H.mt.meshBasic({ color: 0x33aaff }),
-          { key: "mesh-a" },
-        )
-        keyedScene.mesh(
-          H.gm.box(),
-          H.mt.meshBasic({ color: 0xffaa33 }),
-          { key: "mesh-b" },
-        )
-        const keyedBefore = H.scene({ name: "__continuousKeyed", key: "continuous-keyed-scene" }).find({ isMesh: true })
-        const keyedBeforeByKey = {}
-        keyedBefore.forEach((mesh) => {
-          keyedBeforeByKey[mesh.userData && mesh.userData.__hydraLiveKey] = mesh.uuid
-        })
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousKeyed", key: "continuous-keyed-scene" }).out(); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0x44ccff }), { key: "mesh-b" }); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0xffcc44 }), { key: "mesh-a" });',
-        )
-        const keyedAfter = H.scene({ name: "__continuousKeyed", key: "continuous-keyed-scene" }).find({ isMesh: true })
-        const keyedAfterByKey = {}
-        keyedAfter.forEach((mesh) => {
-          keyedAfterByKey[mesh.userData && mesh.userData.__hydraLiveKey] = mesh.uuid
-        })
-        window.__smoke.continuousKeyedIdentityStable =
-          keyedAfter.length === 2 &&
-          keyedBeforeByKey["mesh-a"] === keyedAfterByKey["mesh-a"] &&
-          keyedBeforeByKey["mesh-b"] === keyedAfterByKey["mesh-b"]
-
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousUnkeyed", key: "continuous-unkeyed-scene" }).out(); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0x3366ff })); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0xff6633 }));',
-        )
-        const unkeyedBefore = H.scene({ name: "__continuousUnkeyed", key: "continuous-unkeyed-scene" }).find({
-          isMesh: true,
-        })
-        const unkeyedBeforeByColor = {}
-        unkeyedBefore.forEach((mesh) => {
-          const colorKey =
-            mesh.material && mesh.material.color
-              ? mesh.material.color.getHexString()
-              : "none"
-          unkeyedBeforeByColor[colorKey] = mesh.uuid
-        })
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousUnkeyed", key: "continuous-unkeyed-scene" }).out(); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0xff6633 })); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0x3366ff }));',
-        )
-        const unkeyedAfter = H.scene({ name: "__continuousUnkeyed", key: "continuous-unkeyed-scene" }).find({
-          isMesh: true,
-        })
-        const unkeyedAfterByColor = {}
-        unkeyedAfter.forEach((mesh) => {
-          const colorKey =
-            mesh.material && mesh.material.color
-              ? mesh.material.color.getHexString()
-              : "none"
-          unkeyedAfterByColor[colorKey] = mesh.uuid
-        })
-        window.__smoke.continuousUnkeyedIdentityStable =
-          unkeyedAfter.length === 2 &&
-          unkeyedBeforeByColor["3366ff"] === unkeyedAfterByColor["3366ff"] &&
-          unkeyedBeforeByColor["ff6633"] === unkeyedAfterByColor["ff6633"]
-
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousReservedName", key: "continuous-reserved-name" }).out(); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0xaa3355 }), { name: "__live_mesh_0" }); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0x33aacc }));',
-        )
-        const reservedAfterFirst = H.scene({ name: "__continuousReservedName", key: "continuous-reserved-name" }).find({
-          isMesh: true,
-        })
-        const reservedNamedFirst = reservedAfterFirst.filter(
-          (mesh) => mesh.name === "__live_mesh_0",
-        )
-        const reservedUnnamedFirst = reservedAfterFirst.filter(
-          (mesh) => mesh.name !== "__live_mesh_0",
-        )
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousReservedName", key: "continuous-reserved-name" }).out(); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0xaa44ff }), { name: "__live_mesh_0" }); sc.mesh(H.gm.box(), H.mt.meshBasic({ color: 0x33aacc }));',
-        )
-        const reservedAfterSecond = H.scene({ name: "__continuousReservedName", key: "continuous-reserved-name" }).find({
-          isMesh: true,
-        })
-        const reservedNamedSecond = reservedAfterSecond.filter(
-          (mesh) => mesh.name === "__live_mesh_0",
-        )
-        const reservedUnnamedSecond = reservedAfterSecond.filter(
-          (mesh) => mesh.name !== "__live_mesh_0",
-        )
-        window.__smoke.continuousReservedLiveNameNoCollision =
-          reservedAfterFirst.length === 2 &&
-          reservedAfterSecond.length === 2 &&
-          reservedNamedFirst.length === 1 &&
-          reservedNamedSecond.length === 1 &&
-          reservedUnnamedFirst.length === 1 &&
-          reservedUnnamedSecond.length === 1 &&
-          reservedNamedFirst[0].uuid === reservedNamedSecond[0].uuid &&
-          reservedUnnamedFirst[0].uuid === reservedUnnamedSecond[0].uuid
-
-        const disposableGeometry = H.gm.box()
-        const disposableMaterial = H.mt.meshBasic({ color: 0xaaff66 })
-        let staleGeometryDisposeCount = 0
-        let staleMaterialDisposeCount = 0
-        const disposeGeometry = disposableGeometry.dispose.bind(disposableGeometry)
-        const disposeMaterial = disposableMaterial.dispose.bind(disposableMaterial)
-        disposableGeometry.dispose = () => {
-          staleGeometryDisposeCount += 1
-          disposeGeometry()
-        }
-        disposableMaterial.dispose = () => {
-          staleMaterialDisposeCount += 1
-          disposeMaterial()
-        }
-        H.scene({ name: "__continuousDispose", key: "continuous-dispose" })
-          .mesh(disposableGeometry, disposableMaterial, { key: "dispose-mesh" })
-          .out()
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; H.scene({ name: "__continuousDispose", key: "continuous-dispose" }).out();',
-        )
-        window.__smoke.continuousDisposeReleasedRemovedResources =
-          staleGeometryDisposeCount === 1 && staleMaterialDisposeCount === 1
-
-        let sharedMaterialDisposeCount = 0
-        const sharedMaterial = H.mt.meshBasic({ color: 0x3388ff })
-        const disposeSharedMaterial = sharedMaterial.dispose.bind(sharedMaterial)
-        sharedMaterial.dispose = () => {
-          sharedMaterialDisposeCount += 1
-          disposeSharedMaterial()
-        }
-        window.__smokeSharedMaterial = sharedMaterial
-        const sharedScene = H.scene({ name: "__continuousSharedMaterial", key: "continuous-shared-material" }).out()
-        sharedScene.mesh(H.gm.box(), sharedMaterial, { key: "keep" })
-        sharedScene.mesh(H.gm.box(), sharedMaterial, { key: "drop" })
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousSharedMaterial", key: "continuous-shared-material" }).out(); sc.mesh(H.gm.box(), window.__smokeSharedMaterial, { key: "keep" });',
-        )
-        window.__smoke.continuousDisposeRetainedSharedMaterial =
-          sharedMaterialDisposeCount === 0
-        delete window.__smokeSharedMaterial
-
-        const replacedGeometry = H.gm.box()
-        const replacedMaterial = H.mt.meshBasic({ color: 0xcc66ff })
-        let replacedGeometryDisposeCount = 0
-        let replacedMaterialDisposeCount = 0
-        const disposeReplacedGeometry = replacedGeometry.dispose.bind(replacedGeometry)
-        const disposeReplacedMaterial = replacedMaterial.dispose.bind(replacedMaterial)
-        replacedGeometry.dispose = () => {
-          replacedGeometryDisposeCount += 1
-          disposeReplacedGeometry()
-        }
-        replacedMaterial.dispose = () => {
-          replacedMaterialDisposeCount += 1
-          disposeReplacedMaterial()
-        }
-        H.scene({ name: "__continuousReplace", key: "continuous-replace" })
-          .mesh(replacedGeometry, replacedMaterial, { key: "replace-mesh" })
-          .out()
-        window.__smokeReplacementGeometry = H.gm.sphere()
-        window.__smokeReplacementMaterial = H.mt.meshBasic({ color: 0x66ccff })
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousReplace", key: "continuous-replace" }).out(); sc.mesh(window.__smokeReplacementGeometry, window.__smokeReplacementMaterial, { key: "replace-mesh" });',
-        )
-        window.__smoke.continuousDisposeReleasedReplacedResources =
-          replacedGeometryDisposeCount === 1 && replacedMaterialDisposeCount === 1
-        delete window.__smokeReplacementGeometry
-        delete window.__smokeReplacementMaterial
-
-        let sharedReplacementMaterialDisposeCount = 0
-        const sharedReplacementMaterial = H.mt.meshBasic({ color: 0x55aaff })
-        const disposeSharedReplacementMaterial = sharedReplacementMaterial.dispose.bind(
-          sharedReplacementMaterial,
-        )
-        sharedReplacementMaterial.dispose = () => {
-          sharedReplacementMaterialDisposeCount += 1
-          disposeSharedReplacementMaterial()
-        }
-        const sharedReplaceScene = H.scene({ name: "__continuousReplaceShared", key: "continuous-replace-shared" }).out()
-        sharedReplaceScene.mesh(H.gm.box(), sharedReplacementMaterial, {
-          key: "replace-left",
-        })
-        sharedReplaceScene.mesh(H.gm.box(), sharedReplacementMaterial, {
-          key: "replace-right",
-        })
-        window.__smokeSharedReplacementMaterial = sharedReplacementMaterial
-        window.__smokeReplacementLeftMaterial = H.mt.meshBasic({ color: 0xff8855 })
-        hydra.eval(
-          'const H = window.__smokeRuntime.synth; const sc = H.scene({ name: "__continuousReplaceShared", key: "continuous-replace-shared" }).out(); sc.mesh(H.gm.box(), window.__smokeReplacementLeftMaterial, { key: "replace-left" }); sc.mesh(H.gm.box(), window.__smokeSharedReplacementMaterial, { key: "replace-right" });',
-        )
-        window.__smoke.continuousDisposeRetainedSharedReplacementMaterial =
-          sharedReplacementMaterialDisposeCount === 0
-        delete window.__smokeSharedReplacementMaterial
-        delete window.__smokeReplacementLeftMaterial
-
-        delete window.__smokeRuntime
         window.__smoke.hasGlobalOsc = typeof window.osc === 'function'
         window.__smoke.hasLoadScript = typeof window.loadScript === 'function'
         window.__smoke.hasGetCode = typeof window.getCode === 'function'
@@ -749,10 +262,6 @@ const smokeHtml = `<!doctype html>
         })
         const HL = legacyRuntime.synth
         HL.osc(3, 0.05, 0.7).rotate(15).tex()
-        HL.scene({ name: "__legacyInternalWarningProbe" })._mesh(
-          HL.gm.box(),
-          HL.mt.meshBasic({ color: 0x445566 }),
-        )
         window.__smoke.legacyModeDefaultsApplied =
           legacyRuntime.makeGlobal === true &&
           legacyRuntime.liveMode === 'restart' &&
@@ -974,21 +483,6 @@ try {
       "Expected H.tex alias to reference H.tx module",
     );
     assert.equal(
-      diagnostics.friendlyAliasGeomMatches,
-      true,
-      "Expected H.geom alias to reference H.gm module",
-    );
-    assert.equal(
-      diagnostics.friendlyAliasMatMatches,
-      true,
-      "Expected H.mat alias to reference H.mt module",
-    );
-    assert.equal(
-      diagnostics.friendlyAliasComposeMatches,
-      true,
-      "Expected H.compose alias to reference H.cmp module",
-    );
-    assert.equal(
       diagnostics.friendlyAliasRandomMatches,
       true,
       "Expected H.random alias to reference H.rnd module",
@@ -1003,51 +497,7 @@ try {
       true,
       "Expected H.noise transform generator to remain available alongside module aliases",
     );
-    assert.equal(
-      diagnostics.stageAliasAvailable,
-      true,
-      "Expected H.stage alias to be available alongside H.scene",
-    );
-    assert.equal(
-      diagnostics.stageAliasCreatesScene,
-      true,
-      "Expected H.stage(...) alias to create and render a scene handle",
-    );
-    assert.equal(
-      diagnostics.stageConfigApiWorks,
-      true,
-      "Expected H.stage(config) to create a scene and preserve scene composition methods",
-    );
-    assert.equal(
-      diagnostics.stageConfigCameraPerspective,
-      true,
-      "Expected H.stage(config) camera preset to configure perspective camera",
-    );
-    assert.equal(
-      diagnostics.stageConfigClearApplied,
-      true,
-      "Expected H.stage(config) clear option to configure scene auto-clear state",
-    );
-    assert.equal(
-      diagnostics.namedSceneReuseRequiresOptIn,
-      true,
-      "Expected named scenes to require reuse:true for implicit name-based reuse",
-    );
-    assert.equal(
-      diagnostics.namedSceneReuseOptInWorks,
-      true,
-      "Expected named scene reuse:true to preserve by-name reuse behavior",
-    );
-    assert.equal(
-      diagnostics.namedObjectReuseRequiresOptIn,
-      true,
-      "Expected named objects to require reuse:true for by-name reuse",
-    );
-    assert.equal(
-      diagnostics.namedObjectReuseOptInWorks,
-      true,
-      "Expected named object reuse:true to reuse existing object identity",
-    );
+    assert.equal(diagnostics.retiredApiAbsent, true);
     assert.equal(
       diagnostics.onFrameHookWorks,
       true,
@@ -1059,16 +509,6 @@ try {
       "Expected H.liveGlobals(enable) to install and remove globals at runtime",
     );
     assert.equal(
-      diagnostics.renderAliasSceneWorks,
-      true,
-      "Expected scene handles to expose render() alias for out()",
-    );
-    assert.equal(
-      diagnostics.clearAliasSceneWorks,
-      true,
-      "Expected scene handles to expose clear() alias for autoClear()",
-    );
-    assert.equal(
       diagnostics.renderAliasChainWorks,
       true,
       "Expected transform chains to expose render() alias for out()",
@@ -1077,26 +517,6 @@ try {
       diagnostics.clearAliasChainWorks,
       true,
       "Expected transform chains to expose clear() alias for autoClear()",
-    );
-    assert.equal(
-      diagnostics.lineStripMethodAvailable,
-      true,
-      "Expected scene handles to expose canonical lineStrip() helper",
-    );
-    assert.equal(
-      diagnostics.lineLoopMethodAvailable,
-      true,
-      "Expected scene handles to expose canonical lineLoop() helper",
-    );
-    assert.equal(
-      diagnostics.lineLegacyAliasesAvailable,
-      true,
-      "Expected legacy linestrip()/lineloop() aliases to remain available",
-    );
-    assert.equal(
-      diagnostics.lineCanonicalMethodsRender,
-      true,
-      "Expected lineStrip()/lineLoop() helpers to create line primitives",
     );
     assert.equal(
       diagnostics.rotateDegAvailable,
@@ -1119,56 +539,6 @@ try {
       "Expected rotate(...) usage to emit deprecation warning toward rotateDeg/rotateRad",
     );
     assert.equal(
-      diagnostics.privateSceneMethodDeprecationWarned,
-      true,
-      "Expected direct underscore scene methods to emit deprecation warning toward public methods",
-    );
-    assert.equal(
-      diagnostics.orbitModifierDefaultRequiresAlt,
-      true,
-      "Expected default orbit controls to ignore wheel input without Alt modifier",
-    );
-    assert.equal(
-      diagnostics.orbitModifierDefaultAltWorks,
-      true,
-      "Expected default orbit controls to zoom when Alt+wheel is used",
-    );
-    assert.equal(
-      diagnostics.orbitModifierNoneAllowsWheel,
-      true,
-      "Expected controls.modifier='none' to allow wheel zoom without keyboard modifiers",
-    );
-    assert.equal(
-      diagnostics.orbitModifierNoneSetOnControl,
-      true,
-      "Expected controls.modifier option to be applied to TriodeOrbitControls instance",
-    );
-    assert.equal(
-      diagnostics.fadeNeedsSwap,
-      true,
-      "Expected output auto-clear fade pass to swap buffers",
-    );
-    assert.equal(
-      diagnostics.scenePassRenderTargetCleared,
-      true,
-      "Expected scene pass renderTarget to be cleared when fx passes follow",
-    );
-    assert.equal(
-      diagnostics.terminalPassRenderTargetApplied,
-      true,
-      "Expected terminal pass to receive explicit renderTarget",
-    );
-    assert.equal(
-      diagnostics.edgeChainFirstSegmentTargetApplied,
-      true,
-      "Expected explicit renderTarget to stay within first pass segment when chained",
-    );
-    assert.equal(
-      diagnostics.edgeChainSecondSceneTargetIsolated,
-      true,
-      "Expected second scene pass in chained pipeline to remain target-isolated",
-    );
-    assert.equal(
       diagnostics.onErrorCaptured,
       true,
       "Expected synth.onError hook to capture runtime update errors",
@@ -1182,56 +552,6 @@ try {
       diagnostics.onErrorMessage,
       "__smoke_update_error__",
       `Expected onError to receive update error message, got ${diagnostics.onErrorMessage}`,
-    );
-    assert.equal(
-      diagnostics.continuousPruneRemovedStaleMesh,
-      true,
-      "Expected continuous eval to remove stale mesh when creation code is removed",
-    );
-    assert.equal(
-      diagnostics.continuousPrunePreservedTouchedMesh,
-      true,
-      "Expected continuous eval to preserve mesh touched via scene.at(0)",
-    );
-    assert.equal(
-      diagnostics.continuousKeyedIdentityStable,
-      true,
-      "Expected keyed meshes to preserve identity across reorder in continuous eval",
-    );
-    assert.equal(
-      diagnostics.continuousUnkeyedIdentityStable,
-      true,
-      "Expected unkeyed meshes to preserve identity across reorder in continuous eval",
-    );
-    assert.equal(
-      diagnostics.continuousReservedLiveNameNoCollision,
-      true,
-      "Expected unnamed live identity to avoid collisions with user names matching reserved prefixes",
-    );
-    assert.equal(
-      diagnostics.continuousDisposeReleasedRemovedResources,
-      true,
-      "Expected continuous eval prune to dispose removed mesh geometry and material",
-    );
-    assert.equal(
-      diagnostics.continuousDisposeRetainedSharedMaterial,
-      true,
-      "Expected shared material to stay undisposed while still referenced after prune",
-    );
-    assert.equal(
-      diagnostics.continuousDisposeReleasedReplacedResources,
-      true,
-      "Expected replaced mesh geometry and material to be disposed when no longer referenced",
-    );
-    assert.equal(
-      diagnostics.continuousDisposeRetainedSharedReplacementMaterial,
-      true,
-      "Expected shared material to remain undisposed when retained across mesh replacement",
-    );
-    assert.equal(
-      diagnostics.continuousUnkeyedHintEmitted,
-      true,
-      "Expected continuous mode to warn when auto-generated identity slots are used without key",
     );
     assert.equal(
       diagnostics.canvasInputReboundToActiveRuntime,
@@ -1264,4 +584,4 @@ try {
   await closeServer();
 }
 
-console.log(`${browserName} non-global 3d smoke test passed`);
+console.log(`${browserName} non-global 2D smoke test passed`);

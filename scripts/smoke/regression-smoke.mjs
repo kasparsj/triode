@@ -125,61 +125,12 @@ setGlobal("navigator", { mediaDevices: {}, platform: "", maxTouchPoints: 0 });
 setGlobal("MediaSource", FakeMediaSource);
 
 try {
-  const { cameraMixin } = await import("../../src/lib/mixins.js");
   const { loadScript } = await import("../../src/lib/load-script.js");
-  const lights = await import("../../src/three/lights.js");
   const runtime = await import("../../src/three/runtime.js");
   const { default: TriodeSource } = await import("../../src/triode-source.js");
   const arr = await import("../../src/three/arr.js");
   const { default: VideoRecorder } =
     await import("../../src/lib/video-recorder.js");
-
-  // cameraMixin: resize listener should not leak after toggling modes
-  const camTarget = {
-    _camera: {
-      updateProjectionMatrix() {},
-    },
-    _camBoundsListener() {},
-    _setCameraBounds() {},
-  };
-  Object.assign(camTarget, cameraMixin);
-  camTarget._camResizeListener("cartesian");
-  camTarget._camResizeListener("cartesian");
-  assert.equal((window._listeners.get("resize") || []).length, 1);
-  camTarget._camResizeListener("cartesian", 640, 480);
-  assert.equal((window._listeners.get("resize") || []).length, 0);
-
-  // lights: hemisphere options object should be respected
-  const group = {
-    children: [],
-    find(filter) {
-      const keys = Object.keys(filter);
-      return this.children.filter((child) =>
-        keys.every((key) => child[key] === filter[key]),
-      );
-    },
-    add(...children) {
-      children.forEach((child) => {
-        if (!this.children.includes(child)) this.children.push(child);
-      });
-    },
-    remove(child) {
-      this.children = this.children.filter((entry) => entry !== child);
-    },
-  };
-  const scene = { group: () => group };
-  const camera = {
-    near: 0.1,
-    far: 10,
-    add() {},
-    remove() {},
-  };
-  lights.update(scene, camera, {
-    hemi: { intensity: 0.75, skyColor: 0xabcdef, groundColor: 0x111111 },
-  });
-  const hemiLight = group.find({ name: lights.hemiLightName })[0];
-  assert.ok(hemiLight, "Expected hemisphere light to exist");
-  assert.equal(hemiLight.intensity, 0.75);
 
   // TriodeSource: changing one axis should trigger canvas resize
   const source = new TriodeSource({ width: 100, height: 100, label: "s0" });

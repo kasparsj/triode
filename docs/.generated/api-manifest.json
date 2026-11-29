@@ -11,12 +11,9 @@
     "errorPolicy",
     "argPolicy",
     "arrayHelpers",
-    "cssRenderers",
     "enableStreamCapture",
     "webgl",
     "canvas",
-    "css2DElement",
-    "css3DElement",
     "precision",
     "onError",
     "liveMode",
@@ -38,9 +35,6 @@
     "loadScript",
     "setResolution",
     "tick",
-    "shadowMap",
-    "scene",
-    "stage",
     "onFrame",
     "liveGlobals",
     "dispose"
@@ -77,31 +71,17 @@
     "resume",
     "step",
     "tick",
-    "shadowMap",
-    "scene",
-    "stage",
     "errorPolicy",
     "argPolicy",
-    "ortho",
-    "perspective",
-    "screenCoords",
-    "normalizedCoords",
-    "cartesianCoords",
     "setFunction",
     "osc",
     "noise",
     "solid",
     "src",
     "tx",
-    "gm",
-    "mt",
-    "cmp",
     "rnd",
     "nse",
     "tex",
-    "geom",
-    "mat",
-    "compose",
     "random",
     "noiseUtil",
     "gui",
@@ -109,53 +89,14 @@
     "el",
     "math"
   ],
-  "sceneMembers": [
-    "add",
-    "mesh",
-    "box",
-    "sphere",
-    "quad",
-    "points",
-    "lines",
-    "lineStrip",
-    "lineLoop",
-    "linestrip",
-    "lineloop",
-    "line",
-    "circle",
-    "ellipse",
-    "triangle",
-    "lights",
-    "world",
-    "group",
-    "layer",
-    "layerAdd",
-    "lookAt",
-    "out",
-    "render",
-    "autoClear",
-    "clear",
-    "at",
-    "obj",
-    "texture",
-    "instanced",
-    "instancedAdd",
-    "find",
-    "empty"
-  ],
   "transformChainMembers": [
     "out",
     "render",
     "autoClear",
     "clear",
-    "basic",
-    "phong",
-    "lambert",
-    "material",
     "st",
     "tex",
-    "texture",
-    "texMat"
+    "texture"
   ],
   "constructorOptionEntries": [
     {
@@ -214,11 +155,6 @@
       "description": ""
     },
     {
-      "name": "cssRenderers",
-      "signature": "cssRenderers?: TriodeCssRenderersMode",
-      "description": ""
-    },
-    {
       "name": "enableStreamCapture",
       "signature": "enableStreamCapture?: boolean",
       "description": ""
@@ -231,16 +167,6 @@
     {
       "name": "canvas",
       "signature": "canvas?: HTMLCanvasElement",
-      "description": ""
-    },
-    {
-      "name": "css2DElement",
-      "signature": "css2DElement?: HTMLElement",
-      "description": ""
-    },
-    {
-      "name": "css3DElement",
-      "signature": "css3DElement?: HTMLElement",
       "description": ""
     },
     {
@@ -338,21 +264,6 @@
     {
       "name": "tick",
       "signature": "tick(dt: number, uniforms?: unknown): void",
-      "description": ""
-    },
-    {
-      "name": "shadowMap",
-      "signature": "shadowMap(options?: Record<string, unknown>): void",
-      "description": ""
-    },
-    {
-      "name": "scene",
-      "signature": "scene(attributes?: TriodeSceneAttributes): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "stage",
-      "signature": "stage(config?: TriodeStageConfig): TriodeSceneApi",
       "description": ""
     },
     {
@@ -528,21 +439,6 @@
       "description": ""
     },
     {
-      "name": "shadowMap",
-      "signature": "shadowMap: (options?: Record<string, unknown>) => void",
-      "description": ""
-    },
-    {
-      "name": "scene",
-      "signature": "scene: (attributes?: TriodeSceneAttributes) => TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "stage",
-      "signature": "stage: (config?: TriodeStageConfig) => TriodeSceneApi",
-      "description": ""
-    },
-    {
       "name": "errorPolicy",
       "signature": "errorPolicy: TriodeRuntimeErrorPolicy",
       "description": ""
@@ -550,31 +446,6 @@
     {
       "name": "argPolicy",
       "signature": "argPolicy: TriodeArgPolicy",
-      "description": ""
-    },
-    {
-      "name": "ortho",
-      "signature": "ortho: (eye?: TriodeNumericTuple, target?: TriodeNumericTuple, options?: TriodeCameraOptions) => unknown",
-      "description": ""
-    },
-    {
-      "name": "perspective",
-      "signature": "perspective: (eye?: TriodeNumericTuple, target?: TriodeNumericTuple, options?: TriodeCameraOptions) => unknown",
-      "description": ""
-    },
-    {
-      "name": "screenCoords",
-      "signature": "screenCoords: (width?: number, height?: number) => unknown",
-      "description": ""
-    },
-    {
-      "name": "normalizedCoords",
-      "signature": "normalizedCoords: () => unknown",
-      "description": ""
-    },
-    {
-      "name": "cartesianCoords",
-      "signature": "cartesianCoords: (width?: number, height?: number) => unknown",
       "description": ""
     },
     {
@@ -608,21 +479,6 @@
       "description": ""
     },
     {
-      "name": "gm",
-      "signature": "gm: TriodeGeometryApi",
-      "description": ""
-    },
-    {
-      "name": "mt",
-      "signature": "mt: TriodeModuleApi",
-      "description": ""
-    },
-    {
-      "name": "cmp",
-      "signature": "cmp: TriodeModuleApi",
-      "description": ""
-    },
-    {
       "name": "rnd",
       "signature": "rnd: TriodeModuleApi",
       "description": ""
@@ -635,21 +491,6 @@
     {
       "name": "tex",
       "signature": "tex: TriodeTextureApi",
-      "description": ""
-    },
-    {
-      "name": "geom",
-      "signature": "geom: TriodeGeometryApi",
-      "description": ""
-    },
-    {
-      "name": "mat",
-      "signature": "mat: TriodeModuleApi",
-      "description": ""
-    },
-    {
-      "name": "compose",
-      "signature": "compose: TriodeModuleApi",
       "description": ""
     },
     {
@@ -683,168 +524,6 @@
       "description": ""
     }
   ],
-  "sceneEntries": [
-    {
-      "name": "add",
-      "signature": "add(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "mesh",
-      "signature": "mesh(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "box",
-      "signature": "box(material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "sphere",
-      "signature": "sphere(material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "quad",
-      "signature": "quad(material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "points",
-      "signature": "points(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "lines",
-      "signature": "lines(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "lineStrip",
-      "signature": "lineStrip(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "lineLoop",
-      "signature": "lineLoop(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "linestrip",
-      "signature": "linestrip(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": "@deprecated Use lineStrip(...) instead."
-    },
-    {
-      "name": "lineloop",
-      "signature": "lineloop(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": "@deprecated Use lineLoop(...) instead."
-    },
-    {
-      "name": "line",
-      "signature": "line(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "circle",
-      "signature": "circle(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "ellipse",
-      "signature": "ellipse(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "triangle",
-      "signature": "triangle(geometry?: unknown, material?: unknown, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "lights",
-      "signature": "lights(options?: Record<string, unknown>): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "world",
-      "signature": "world(options?: Record<string, unknown>): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "group",
-      "signature": "group(attributes?: TriodeSceneAttributes): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "layer",
-      "signature": "layer(id: number, options?: Record<string, unknown>): unknown",
-      "description": ""
-    },
-    {
-      "name": "layerAdd",
-      "signature": "layerAdd(id: number, options?: Record<string, unknown>): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "lookAt",
-      "signature": "lookAt(target: unknown, options?: Record<string, unknown>): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "out",
-      "signature": "out(output?: unknown | TriodeRenderCallOptions, options?: TriodeTransformRenderOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "render",
-      "signature": "render(output?: unknown | TriodeRenderCallOptions, options?: TriodeTransformRenderOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "autoClear",
-      "signature": "autoClear(amount?: number, color?: number, options?: Record<string, unknown>): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "clear",
-      "signature": "clear(amount?: number, color?: number, options?: Record<string, unknown>): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "at",
-      "signature": "at(index?: number, options?: { touch?: boolean }): unknown",
-      "description": ""
-    },
-    {
-      "name": "obj",
-      "signature": "obj(index?: number, options?: { touch?: boolean }): unknown",
-      "description": ""
-    },
-    {
-      "name": "texture",
-      "signature": "texture(output?: unknown | TriodeRenderCallOptions, options?: Record<string, unknown>): unknown",
-      "description": ""
-    },
-    {
-      "name": "instanced",
-      "signature": "instanced(geometry: unknown, material: unknown, count: number, options?: TriodeObjectOptions): unknown",
-      "description": ""
-    },
-    {
-      "name": "instancedAdd",
-      "signature": "instancedAdd(geometry: unknown, material: unknown, count: number, options?: TriodeObjectOptions): TriodeSceneApi",
-      "description": ""
-    },
-    {
-      "name": "find",
-      "signature": "find(filter?: Record<string, unknown>, options?: { touch?: boolean }): unknown[]",
-      "description": ""
-    },
-    {
-      "name": "empty",
-      "signature": "empty(): boolean",
-      "description": ""
-    }
-  ],
   "transformChainEntries": [
     {
       "name": "out",
@@ -867,26 +546,6 @@
       "description": ""
     },
     {
-      "name": "basic",
-      "signature": "basic(options?: Record<string, unknown>): TriodeTransformChain",
-      "description": ""
-    },
-    {
-      "name": "phong",
-      "signature": "phong(options?: Record<string, unknown>): TriodeTransformChain",
-      "description": ""
-    },
-    {
-      "name": "lambert",
-      "signature": "lambert(options?: Record<string, unknown>): TriodeTransformChain",
-      "description": ""
-    },
-    {
-      "name": "material",
-      "signature": "material( typeOrOptions?: \"basic\" | \"lambert\" | \"phong\" | Record<string, unknown>, options?: Record<string, unknown>, ): TriodeTransformChain",
-      "description": ""
-    },
-    {
       "name": "st",
       "signature": "st(source: TriodeTransformChain): TriodeTransformChain",
       "description": ""
@@ -900,70 +559,9 @@
       "name": "texture",
       "signature": "texture(output?: unknown | TriodeRenderCallOptions, options?: Record<string, unknown>): unknown",
       "description": ""
-    },
-    {
-      "name": "texMat",
-      "signature": "texMat(output?: unknown, options?: Record<string, unknown>): unknown",
-      "description": ""
     }
   ],
   "modules": {
-    "gm": [
-      "box",
-      "capsule",
-      "circle",
-      "cone",
-      "cylinder",
-      "dodecahedron",
-      "edges",
-      "extrude",
-      "icosahedron",
-      "lathe",
-      "octahedron",
-      "plane",
-      "polyhedron",
-      "ring",
-      "sphere",
-      "tetrahedron",
-      "torus",
-      "torusKnot",
-      "tube",
-      "wireframe",
-      "points",
-      "shape",
-      "drawShape",
-      "line",
-      "rect",
-      "ellipse",
-      "triangle",
-      "grid",
-      "text",
-      "GridGeometry",
-      "posFromEleAzi",
-      "signedArea"
-    ],
-    "mt": [
-      "basicProps",
-      "phongProps",
-      "lambertProps",
-      "meshBasic",
-      "meshPhong",
-      "meshLambert",
-      "meshStandard",
-      "lineBasic",
-      "points",
-      "worldPosGradientY",
-      "hydra",
-      "triode",
-      "dots",
-      "squares",
-      "lines",
-      "linestrip",
-      "lineloop",
-      "text",
-      "mesh",
-      "getBlend"
-    ],
     "tx": [
       "get",
       "set",
@@ -977,18 +575,7 @@
       "mirror1",
       "pointsym",
       "atlas",
-      "createSceneTexture",
-      "createQuadScene",
       "fbo"
-    ],
-    "cmp": [
-      "size",
-      "line",
-      "stack",
-      "circle",
-      "random",
-      "noise",
-      "lookAt"
     ],
     "rnd": [
       "setfn",
@@ -1050,8 +637,6 @@
       "init",
       "create",
       "addFolder",
-      "lights",
-      "world",
       "hideSaveRow"
     ],
     "math": [
@@ -1064,12 +649,11 @@
     ]
   },
   "counts": {
-    "constructorOptions": 24,
-    "triodeRendererMembers": 18,
-    "triodeSynthMembers": 62,
-    "sceneMembers": 32,
-    "transformChainMembers": 12,
-    "modules": 10,
+    "constructorOptions": 21,
+    "triodeRendererMembers": 15,
+    "triodeSynthMembers": 48,
+    "transformChainMembers": 7,
+    "modules": 7,
     "transforms": 69
   }
 }

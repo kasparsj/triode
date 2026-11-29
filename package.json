@@ -96,13 +96,16 @@
     "three": "^0.157.0"
   },
   "devDependencies": {
+    "@react-three/fiber": "9.8.2",
     "@types/node": "^25.3.0",
     "@vitest/coverage-v8": "^4.0.18",
     "eslint": "^10.0.1",
     "glslify": "^7.1.1",
     "jsdom": "^28.1.0",
-    "playwright": "1.56.1",
+    "playwright": "1.65.1",
     "prettier": "^3.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "^5.7.3",
     "vite": "^6.4.1",
     "vitest": "^4.0.18"

@@ -113,41 +113,27 @@ const smokeHtml = `<!doctype html>
         window.__smoke.guiFallbackUsed = true;
         document.head.appendChild = originalAppendChild;
 
-        A.osc(6, 0.1, 0.6).out();
-        B.osc(10, 0.1, 0.4).out();
-
-        const sceneA = A.scene().mesh(A.gm.box(), A.osc(8, 0.1, 0.8).phong()).out();
-        const sceneB = B.scene().mesh(B.gm.box(), B.noise(3).phong()).out();
-        if (!sceneA.at(0) || !sceneB.at(0)) {
-          throw new Error('Failed to create meshes for both runtimes');
-        }
-
-        const sharedSceneName = '__sharedScene';
-        const sharedMeshName = '__sharedMesh';
-        const namedSceneA = A.scene({ name: sharedSceneName });
-        const namedSceneB = B.scene({ name: sharedSceneName });
-        namedSceneA.mesh(A.gm.box(), A.solid(1, 0, 0).phong(), { name: sharedMeshName });
-        namedSceneB.mesh(B.gm.sphere(), B.solid(0, 0, 1).phong(), { name: sharedMeshName });
-        const namedMeshA = namedSceneA.find({ name: sharedMeshName })[0];
-        const namedMeshB = namedSceneB.find({ name: sharedMeshName })[0];
-        if (!namedMeshA || !namedMeshB || namedMeshA === namedMeshB) {
-          throw new Error('Per-runtime named scene/object cache isolation failed');
-        }
-
-        const worldScene = A.scene().world({ sun: true, far: 20, ground: false, fog: false });
-        const worldGroup = worldScene.group({ name: '__world', reuse: true });
-        const sun = worldGroup.find({ name: '__sun' })[0];
-        if (!sun || !Number.isFinite(sun.position.x) || !Number.isFinite(sun.position.y) || !Number.isFinite(sun.position.z)) {
-          throw new Error('World sun defaults produced invalid position');
-        }
-
+        A.solid(1, 0, 0).out(A.o0);
+        B.solid(0, 0, 1).out(B.o0);
+        A.render(A.o0);
+        B.render(B.o0);
+        const sample = (runtime) => {
+          const gl = runtime.renderer.getContext();
+          const pixel = new Uint8Array(4);
+          gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+          return pixel.join(',');
+        };
         hydraA.tick(16);
         hydraB.tick(16);
-
+        if (sample(hydraA) !== '255,0,0,255' || sample(hydraB) !== '0,0,255,255') {
+          throw new Error('2D output crossed instance boundaries');
+        }
         hydraA.dispose();
+        B.solid(0, 1, 0).out(B.o0);
         hydraB.tick(16);
-        B.scene().mesh(B.gm.sphere(), B.osc(4, 0.1, 0.5).phong()).out();
-        hydraB.tick(16);
+        if (sample(hydraB) !== '0,255,0,255') {
+          throw new Error('Second renderer did not draw after first renderer disposal');
+        }
 
         const globalCanvasA = document.createElement('canvas');
         const globalCanvasB = document.createElement('canvas');
@@ -172,13 +158,13 @@ const smokeHtml = `<!doctype html>
         window.__smoke.globalHelpersInstalled =
           typeof window.loadScript === 'function' &&
           typeof window.getCode === 'function' &&
-          typeof window.GridGeometry === 'function';
+          window.GridGeometry === originalGridGeometry;
         window.__smoke.mathHelpersInstalled = typeof Math.map === 'function';
         hydraGlobalA.dispose();
         window.__smoke.globalHelpersPersistAfterFirstDispose =
           typeof window.loadScript === 'function' &&
           typeof window.getCode === 'function' &&
-          typeof window.GridGeometry === 'function';
+          window.GridGeometry === originalGridGeometry;
         window.__smoke.mathHelpersPersistAfterFirstDispose = typeof Math.map === 'function';
         hydraGlobalB.dispose();
         window.__smoke.globalHelpersRestored =
@@ -349,17 +335,17 @@ try {
     assert.equal(
       diagnostics.globalHelpersInstalled,
       true,
-      "Expected global-mode helper globals to install (including GridGeometry)",
+      "Expected global-mode helper globals to install",
     );
     assert.equal(
       diagnostics.globalHelpersPersistAfterFirstDispose,
       true,
-      "Expected helper globals to persist while one global instance remains (including GridGeometry)",
+      "Expected helper globals to persist while one global instance remains",
     );
     assert.equal(
       diagnostics.globalHelpersRestored,
       true,
-      "Expected helper globals to restore after all global instances dispose (including GridGeometry)",
+      "Expected helper globals to restore after all global instances dispose",
     );
     assert.equal(
       diagnostics.mathHelpersInstalled,

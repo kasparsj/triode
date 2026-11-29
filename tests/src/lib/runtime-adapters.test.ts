@@ -19,8 +19,6 @@ describe('runtime adapters', () => {
       'createSandbox',
       'createRenderer',
       'createComposer',
-      'createCss2DRenderer',
-      'createCss3DRenderer',
       'createShaderMaterial',
       'createShaderPass',
     ]

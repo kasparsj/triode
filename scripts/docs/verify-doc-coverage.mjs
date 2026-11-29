@@ -25,7 +25,6 @@ const collectCoverageTokens = (manifest, transformData) => {
     ...manifest.constructorOptions,
     ...manifest.triodeRendererMembers,
     ...manifest.triodeSynthMembers,
-    ...manifest.sceneMembers,
     ...manifest.transformChainMembers,
     ...Object.keys(manifest.modules),
   ];

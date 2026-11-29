@@ -1,8 +1,26 @@
-import { playgroundExamples } from "./examples.js";
+import { DataUtils, Mesh } from 'three';
+import { playgroundExamples as legacyExamples } from "../playground/examples.js";
+import Triode from "../../src/triode-synth.js";
+import { createSceneHost } from "./scene-host.jsx";
+import { compileCue, cueDestinations, cueLocation, cueRange } from "./cue-source.js";
+import { editorExamples } from "./example-ports.js";
+import { cueError } from "./cue-bindings.js";
+import { mixedSketch } from "./mixed-sketch.js";
+
+const runnableExamples = [mixedSketch, ...editorExamples];
+const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
+const playgroundExamples = [...runnableExamples, ...archivedExamples];
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const evaluate = new AsyncFunction("scope", "source", "with (scope) { return eval(source); }");
+const listeners = new AbortController();
+const listen = (target, type, handler) =>
+  target.addEventListener(type, handler, { signal: listeners.signal });
+let host, frameRequest, previousFrame, resizeObserver;
+let revision = 0;
+let invocation = 0;
 
 const URL_KEYS = Object.freeze({
   example: "example",
-  mode: "mode",
   code: "code",
   params: "params",
 });
@@ -10,10 +28,8 @@ const FLOAT_EPSILON = 1e-9;
 
 const els = {
   exampleSelect: document.getElementById("example-select"),
-  runtimeMode: document.getElementById("runtime-mode"),
   runButton: document.getElementById("run-btn"),
   resetButton: document.getElementById("reset-btn"),
-  resetRuntimeButton: document.getElementById("reset-runtime-btn"),
   copyLinkButton: document.getElementById("copy-link-btn"),
   status: document.getElementById("status"),
   shareStatus: document.getElementById("share-status"),
@@ -25,14 +41,13 @@ const els = {
 
 const state = {
   runtime: null,
-  runtimeMode: "continuous",
+  rawCode: null,
   selectedExample: playgroundExamples[0],
   values: {},
-  debounceId: null,
   shareDebounceId: null,
   shareStatusTimeoutId: null,
-  resizeFrameId: null,
-  resizeObserver: null,
+  explicitCode: false,
+  rawParams: null,
 };
 
 const asNumber = (value) => {
@@ -44,77 +59,10 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 const isSameNumber = (left, right) => Math.abs(left - right) <= FLOAT_EPSILON;
 
-const syncCanvasResolution = (runtime = state.runtime) => {
-  const rect = els.canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) {
-    return false;
-  }
+const canvasSize = () => {
+  const { width, height } = document.querySelector("#stage-frame").getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  const width = Math.max(1, Math.floor(rect.width * dpr));
-  const height = Math.max(1, Math.floor(rect.height * dpr));
-
-  if (runtime && typeof runtime.setResolution === "function") {
-    if (runtime.canvas.width !== width || runtime.canvas.height !== height) {
-      runtime.setResolution(width, height);
-      return true;
-    }
-    return false;
-  }
-
-  if (els.canvas.width !== width || els.canvas.height !== height) {
-    els.canvas.width = width;
-    els.canvas.height = height;
-    return true;
-  }
-  return false;
-};
-
-const withViewportCameraOptions = (runtime, options) => {
-  if (options && typeof options === "object" && !Array.isArray(options)) {
-    if (options.width != null || options.height != null) {
-      return options;
-    }
-    return {
-      ...options,
-      width: runtime.width,
-      height: runtime.height,
-    };
-  }
-  return {
-    width: runtime.width,
-    height: runtime.height,
-  };
-};
-
-const bindPlaygroundCameraHelpers = (runtime) => {
-  if (!runtime || runtime.__playgroundCameraHelpersBound) {
-    return;
-  }
-
-  const bindCameraMethod = (methodName) => (eye, target, options) =>
-    runtime.output[methodName](
-      eye,
-      target,
-      withViewportCameraOptions(runtime, options),
-    );
-
-  runtime.synth.camera = bindCameraMethod("camera");
-  runtime.synth.perspective = bindCameraMethod("perspective");
-  runtime.synth.ortho = bindCameraMethod("ortho");
-  runtime.__playgroundCameraHelpersBound = true;
-};
-
-const queueResizeRefresh = () => {
-  if (state.resizeFrameId) {
-    return;
-  }
-  state.resizeFrameId = window.requestAnimationFrame(() => {
-    state.resizeFrameId = null;
-    const resized = syncCanvasResolution();
-    if (resized) {
-      queueRun();
-    }
-  });
+  return [Math.max(1, Math.floor(width * dpr)), Math.max(1, Math.floor(height * dpr))];
 };
 
 const setStatus = (text, isError = false) => {
@@ -149,30 +97,6 @@ const setShareStatus = (text, isError = false) => {
   }
 };
 
-const disposeRuntime = () => {
-  if (!state.runtime) {
-    return;
-  }
-  try {
-    state.runtime.dispose();
-  } catch (_error) {
-    // no-op
-  }
-  state.runtime = null;
-  window.__playgroundTriode = null;
-};
-
-const resetRuntime = () => {
-  if (!state.runtime) {
-    return;
-  }
-  if (typeof state.runtime.resetRuntime === "function") {
-    state.runtime.resetRuntime();
-    return;
-  }
-  disposeRuntime();
-};
-
 const toParamState = (example) => {
   return example.params.reduce((acc, param) => {
     acc[param.name] = param.value;
@@ -182,11 +106,6 @@ const toParamState = (example) => {
 
 const readUrlState = () => {
   const query = new URLSearchParams(window.location.search);
-  const requestedMode = query.get(URL_KEYS.mode);
-  const mode =
-    requestedMode === "restart" || requestedMode === "continuous"
-      ? requestedMode
-      : null;
   let paramOverrides = null;
 
   if (query.has(URL_KEYS.params)) {
@@ -202,10 +121,10 @@ const readUrlState = () => {
 
   return {
     exampleId: query.get(URL_KEYS.example),
-    mode,
     hasCodeOverride: query.has(URL_KEYS.code),
     codeOverride: query.get(URL_KEYS.code) || "",
     paramOverrides,
+    rawParams: query.get(URL_KEYS.params),
   };
 };
 
@@ -242,14 +161,15 @@ const buildShareUrl = () => {
   const paramOverrides = collectParamOverrides();
 
   query.set(URL_KEYS.example, state.selectedExample.id);
-  query.set(URL_KEYS.mode, state.runtimeMode);
-  if (codeValue !== defaultCode) {
-    query.set(URL_KEYS.code, codeValue);
+  if (state.explicitCode || codeValue !== defaultCode) {
+    query.set(URL_KEYS.code, state.rawCode ?? codeValue);
   } else {
     query.delete(URL_KEYS.code);
   }
 
-  if (Object.keys(paramOverrides).length > 0) {
+  if (state.rawParams !== null) {
+    query.set(URL_KEYS.params, state.rawParams);
+  } else if (Object.keys(paramOverrides).length > 0) {
     query.set(URL_KEYS.params, JSON.stringify(paramOverrides));
   } else {
     query.delete(URL_KEYS.params);
@@ -283,6 +203,7 @@ const queueShareSync = () => {
 const copyShareLink = async () => {
   const shareUrl = buildShareUrl().toString();
 
+  syncShareUrl();
   try {
     if (
       !navigator.clipboard ||
@@ -291,7 +212,6 @@ const copyShareLink = async () => {
       throw new Error("Clipboard API unavailable");
     }
     await navigator.clipboard.writeText(shareUrl);
-    syncShareUrl({ replace: true });
     setShareStatus("Link copied.");
   } catch (_error) {
     setShareStatus("Clipboard blocked. Copy from the address bar.", true);
@@ -316,6 +236,7 @@ const createControl = (param) => {
 
   const number = document.createElement("input");
   number.type = "number";
+  number.setAttribute("aria-label", param.label + " value");
   number.min = String(param.min);
   number.max = String(param.max);
   number.step = String(param.step);
@@ -324,11 +245,11 @@ const createControl = (param) => {
   const setValue = (value) => {
     const parsed = asNumber(value);
     const clamped = clamp(parsed, param.min, param.max);
+    state.rawParams = null;
     state.values[param.name] = clamped;
     slider.value = String(clamped);
     number.value = String(clamped);
     queueShareSync();
-    queueRun();
   };
 
   slider.addEventListener("input", (event) => {
@@ -358,12 +279,17 @@ const loadExample = (exampleId, options = {}) => {
     hasCodeOverride = false,
     codeOverride = "",
     paramOverrides = null,
+    rawParams = null,
     run = true,
     syncShare = true,
   } = options;
   const nextExample =
     playgroundExamples.find((example) => example.id === exampleId) ||
     playgroundExamples[0];
+  revision++;
+  state.explicitCode = hasCodeOverride;
+  state.rawCode = hasCodeOverride ? codeOverride : null;
+  state.rawParams = rawParams;
   state.selectedExample = nextExample;
   state.values = toParamState(nextExample);
   applyParamOverrides(paramOverrides);
@@ -375,149 +301,128 @@ const loadExample = (exampleId, options = {}) => {
   if (syncShare) {
     queueShareSync();
   }
-  if (run) {
-    runSketch();
+  const legacyLink = document.querySelector("#legacy-link");
+  legacyLink.hidden = !archivedExamples.includes(nextExample);
+  const legacyUrl = new URL(legacyLink.getAttribute("href"), location.href);
+  legacyUrl.search = buildShareUrl().search;
+  if (!hasCodeOverride) legacyUrl.searchParams.delete("code");
+  legacyLink.href = legacyUrl.href;
+  if (run && runnableExamples.includes(nextExample) && !hasCodeOverride) {
+    runSketch("buffer");
+  } else if (run) {
+    invocation++;
+    clearError();
+    setStatus(hasCodeOverride ? "Shared sketch loaded. Run to apply it."
+      : "Original sketch loaded. Open the legacy Playground to run it.");
   }
 };
 
-const queueRun = () => {
-  window.clearTimeout(state.debounceId);
-  state.debounceId = window.setTimeout(() => {
-    runSketch();
-  }, 180);
-};
+function report(cause, range, source, initiatingRevision) {
+  const error = cueError(cause, "Evaluation");
+  setStatus(error.stage + ": " + error.message, true);
+  const location = range ? cueLocation(source, range[0]) + " · Draft " + initiatingRevision + "\n" : "";
+  showError(location + error.message);
+}
 
-const runSketch = () => {
+async function runSketch(gesture) {
+  const source = els.code.value;
+  const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
+  if (!range || !source.slice(...range).trim()) return;
+  const params = Object.freeze({ ...state.values });
+  const initiatingRevision = revision;
+  const attempt = ++invocation;
   clearError();
-  setStatus("Running");
-  if (state.runtimeMode === "restart") {
-    disposeRuntime();
-  }
-  syncCanvasResolution();
-
+  setStatus("Preparing cue");
+  els.status.dataset.sourceRevision = initiatingRevision;
+  els.status.dataset.range = range.join(":");
   try {
-    if (typeof window.Triode !== "function") {
-      throw new Error(
-        "Triode runtime is unavailable. Ensure dist/triode.js is loaded.",
-      );
-    }
-
-    if (!state.runtime) {
-      state.runtime = new window.Triode({
-        canvas: els.canvas,
-        detectAudio: false,
-        makeGlobal: false,
-        autoLoop: true,
-        liveMode: state.runtimeMode,
-      });
-    }
-    const triode = state.runtime;
-    syncCanvasResolution(triode);
-    bindPlaygroundCameraHelpers(triode);
-    window.__playgroundTriode = triode;
-    window.__playgroundParams = { ...state.values };
-
-    const script = [
-      "const params = window.__playgroundParams;",
-      "const H = window.__playgroundTriode.synth;",
-      "with (H) {",
-      els.code.value,
-      "}",
-    ].join("\n");
-    triode.eval(script);
-
-    setStatus(
-      state.runtimeMode === "continuous"
-        ? "Live (continuous)"
-        : "Live (restart)",
-    );
+    const lease = host.admit(cueDestinations(source, range, gesture));
+    const compiled = compileCue(source, range, gesture);
+    const id = await host.run(lease, (scope) =>
+      evaluate(Object.assign(scope, { params }), "(async () => {\n" + compiled + "\n})()"));
+    if (attempt === invocation) setStatus("Scene committed (" + id + ")");
   } catch (error) {
-    setStatus("Error", true);
-    showError(error);
+    if (attempt === invocation) report(error, range, source, initiatingRevision);
   }
-};
+}
 
-const initialize = () => {
-  playgroundExamples.forEach((example) => {
-    const option = document.createElement("option");
-    option.value = example.id;
-    option.textContent = example.label;
-    els.exampleSelect.appendChild(option);
-  });
+function tick(now) {
+  state.runtime.tick(previousFrame === undefined ? 16 : now - previousFrame);
+  previousFrame = now;
+  frameRequest = requestAnimationFrame(tick);
+}
 
-  els.exampleSelect.addEventListener("change", (event) => {
-    loadExample(event.target.value);
-  });
-
-  if (els.runtimeMode) {
-    els.runtimeMode.addEventListener("change", (event) => {
-      const mode = event.target.value === "restart" ? "restart" : "continuous";
-      if (mode === state.runtimeMode) {
-        return;
-      }
-      state.runtimeMode = mode;
-      disposeRuntime();
-      queueShareSync();
-      runSketch();
-    });
+async function shutdown() {
+  invocation++;
+  listeners.abort();
+  resizeObserver.disconnect();
+  clearTimeout(state.shareDebounceId);
+  clearTimeout(state.shareStatusTimeoutId);
+  cancelAnimationFrame(frameRequest);
+  frameRequest = null;
+  for (const control of document.querySelectorAll("button, select, textarea, #controls input")) {
+    control.disabled = true;
   }
+  await host.shutdown();
+  setStatus("Shut down");
+}
 
-  els.runButton.addEventListener("click", () => {
-    runSketch();
-  });
-
-  els.resetButton.addEventListener("click", () => {
-    loadExample(state.selectedExample.id);
-  });
-
-  if (els.resetRuntimeButton) {
-    els.resetRuntimeButton.addEventListener("click", () => {
-      clearError();
-      setStatus("Resetting runtime");
-      try {
-        resetRuntime();
-        runSketch();
-      } catch (error) {
-        setStatus("Error", true);
-        showError(error);
-      }
-    });
+async function initialize() {
+  for (const [label, examples] of [
+    ["Playground", runnableExamples], ["Original sketches", archivedExamples],
+  ]) {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const example of examples) group.append(new Option(example.label, example.id));
+    els.exampleSelect.append(group);
   }
 
-  els.code.addEventListener("input", () => {
+  const [width, height] = canvasSize();
+  Object.assign(els.canvas, { width, height });
+  state.runtime = new Triode({
+    canvas: els.canvas, width, height, detectAudio: false, makeGlobal: false, autoLoop: false,
+    onError: (error) => report(error),
+  });
+  host = await createSceneHost(state.runtime, report);
+  resizeObserver = new ResizeObserver(() => host.resize(...canvasSize()));
+  resizeObserver.observe(document.querySelector("#stage-frame"));
+  listen(window, "resize", () => host.resize(...canvasSize()));
+  listen(window, "pagehide", (event) => { if (!event.persisted) void shutdown(); });
+  listen(els.exampleSelect, "change", (event) => loadExample(event.target.value));
+  listen(els.runButton, "click", () => runSketch("block"));
+  listen(els.resetButton, "click", () => loadExample(state.selectedExample.id));
+  listen(els.copyLinkButton, "click", copyShareLink);
+  listen(els.code, "input", () => {
+    revision++;
+    state.explicitCode = false;
+    state.rawCode = null;
     queueShareSync();
-    queueRun();
   });
-
-  if (els.copyLinkButton) {
-    els.copyLinkButton.addEventListener("click", () => {
-      copyShareLink();
-    });
-  }
-
-  window.addEventListener("resize", queueResizeRefresh, { passive: true });
-  window.addEventListener("orientationchange", queueResizeRefresh, {
-    passive: true,
+  listen(els.code, "keydown", (event) => {
+    if (event.key !== "Enter") return;
+    const gesture = event.altKey ? "block" : event.ctrlKey ? (event.shiftKey ? "buffer" : "line") : null;
+    if (!gesture) return;
+    event.preventDefault();
+    runSketch(gesture);
   });
-  if (typeof ResizeObserver === "function" && els.canvas.parentElement) {
-    state.resizeObserver = new ResizeObserver(() => {
-      queueResizeRefresh();
-    });
-    state.resizeObserver.observe(els.canvas.parentElement);
-  }
-
+  listen(document.querySelector("#clear-scene-btn"), "click", async () => {
+    const output = document.querySelector("#scene-output").value;
+    const attempt = ++invocation;
+    try {
+      const id = await host.clear(state.runtime.synth[output]);
+      if (attempt === invocation) {
+        clearError();
+        setStatus("Scene cleared (" + id + ")");
+      }
+    } catch (error) {
+      if (attempt === invocation) report(error);
+    }
+  });
+  listen(document.querySelector("#shutdown-btn"), "click", shutdown);
+  window.observeTriodePlayground?.(state.runtime, host, () => frameRequest, { DataUtils, Mesh });
+  frameRequest = requestAnimationFrame(tick);
   const seed = readUrlState();
-  state.runtimeMode = seed.mode || "continuous";
-  if (els.runtimeMode) {
-    els.runtimeMode.value = state.runtimeMode;
-  }
-  loadExample(seed.exampleId || playgroundExamples[0].id, {
-    hasCodeOverride: seed.hasCodeOverride,
-    codeOverride: seed.codeOverride,
-    paramOverrides: seed.paramOverrides,
-    syncShare: false,
-  });
-  syncShareUrl({ replace: true });
-};
+  loadExample(seed.exampleId || mixedSketch.id, { ...seed, syncShare: false });
+}
 
-initialize();
+initialize().catch(report);

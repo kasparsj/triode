@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>triode playground</title>
-    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../static/site.css" />
     <style>
       .playground-layout {
         display: grid;
@@ -96,6 +96,10 @@
         width: 120px;
       }
 
+      .playground-layout .play-panel.viewer {
+        background: var(--surface-strong);
+      }
+
       .viewer {
         min-height: 560px;
         display: grid;
@@ -103,10 +107,16 @@
         gap: 0.55rem;
       }
 
+      #stage-frame {
+        position: relative;
+        height: 480px;
+      }
+
       #playground-canvas {
-        width: 100%;
-        height: 100%;
-        min-height: 480px;
+        position: absolute;
+        inset: 0;
+        width: 100% !important;
+        height: 100% !important;
         border-radius: 12px;
         border: 1px solid var(--line);
         background: #000;
@@ -132,8 +142,8 @@
           min-height: 440px;
         }
 
-        #playground-canvas {
-          min-height: 360px;
+        #stage-frame {
+          height: 360px;
         }
       }
     </style>
@@ -163,9 +173,7 @@
         <section class="hero">
           <h1>Interactive Playground</h1>
           <p>
-            Edit code, tweak parameters, and re-render instantly. This runs
-            triode in-browser with either continuous live mode or full
-            restart mode.
+            Run Hydra chains and JSX scenes on the same stage.
           </p>
         </section>
 
@@ -175,19 +183,21 @@
             <div class="toolbar">
               <label for="example-select">Example:</label>
               <select id="example-select"></select>
-              <label for="runtime-mode">Mode:</label>
-              <select id="runtime-mode">
-                <option value="continuous">Continuous</option>
-                <option value="restart">Restart</option>
-              </select>
               <button id="run-btn" type="button">Run</button>
               <button id="reset-btn" type="button">Reset Sketch</button>
-              <button id="reset-runtime-btn" type="button">Reset Runtime</button>
+              <label for="scene-output">Scene output</label>
+              <select id="scene-output">
+                <option>o0</option><option>o1</option><option selected>o2</option><option>o3</option>
+              </select>
+              <button id="clear-scene-btn" type="button">Clear Scene</button>
+              <button id="shutdown-btn" type="button">Shutdown</button>
               <button id="copy-link-btn" type="button">Copy Link</button>
-              <span id="status">Idle</span>
+              <output id="status" aria-live="polite">Starting</output>
               <span id="share-status" aria-live="polite"></span>
             </div>
-            <textarea id="code-editor" spellcheck="false"></textarea>
+            <p id="run-help">Run or Alt+Enter takes the selection or block. Ctrl+Enter takes the selection or line. Ctrl+Shift+Enter takes the whole sketch.</p>
+            <textarea id="code-editor" aria-label="Scene cue" aria-describedby="run-help" spellcheck="false"></textarea>
+            <a id="legacy-link" href="../legacy-playground/playground/index.html" hidden>Open original sketch in the legacy Playground</a>
           </article>
 
           <article class="play-panel viewer">
@@ -196,7 +206,7 @@
               <div id="controls"></div>
             </div>
             <div>
-              <canvas id="playground-canvas"></canvas>
+              <div id="stage-frame"><canvas id="playground-canvas" aria-label="Triode stage"></canvas></div>
               <pre id="error" hidden></pre>
             </div>
           </article>
@@ -213,7 +223,6 @@
       </p>
     </div>
 
-    <script src="../dist/triode.js"></script>
     <script type="module" src="./playground.js"></script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 ## Examples
 
-These scripts are grouped by visual primitive or workflow.
+These original imperative sketches run through the pinned d8a4d2c archive in the generated site. The JSX Playground contains the maintained scene presets.
 
 ### General
 - `box.js` - [Run](https://kasparsj.github.io/triode/examples/box.html)

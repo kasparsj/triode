@@ -1,0 +1,527 @@
+import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { chromium, firefox } from "playwright";
+import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+
+const browserName = process.argv.includes("--firefox") ? "firefox" : "chromium";
+const url = process.env.TRIODE_PLAYGROUND_URL ?? "http://127.0.0.1:8773/playground/";
+const site = new URL("../", url);
+const archive = new URL("legacy-playground/", site);
+const snapshotDirectory = process.env.TRIODE_PARITY_OUTPUT;
+if (snapshotDirectory) await mkdir(snapshotDirectory, { recursive: true });
+const browser = await (browserName === "firefox" ? firefox : chromium).launch(
+  browserName === "firefox"
+    ? { firefoxUserPrefs: { "media.navigator.streams.fake": true, "media.navigator.permission.disabled": true } }
+    : { channel: "chrome", args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
+);
+const viewport = { width: 1260, height: 900 };
+const context = await browser.newContext({ viewport });
+const offlineViolations = new Set();
+await context.route("**/*", (route) => {
+  const requestedUrl = new URL(route.request().url());
+  if (requestedUrl.origin === site.origin) return route.continue();
+  offlineViolations.add(requestedUrl.href);
+  return route.abort();
+});
+
+function installObservation() {
+  const fixed = new URLSearchParams(window.location.search).has("fixedPreset");
+  let driving = false;
+  function setupFixedPreset(runtime, archived) {
+    const tick = runtime.tick.bind(runtime);
+    let seed = 17;
+    runtime.synth.random.setfn(() => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    });
+    if (archived) runtime._loop.stop();
+    else {
+      runtime.tick = (time) => {
+        if (driving) tick(time);
+        else if (!document.querySelector("#status").textContent.startsWith("Scene committed")) tick(0);
+      };
+    }
+    window.stepPreset = (count) => {
+      for (let frame = 0; frame < count; frame++) tick(1000 / 60);
+    };
+    window.resumePreset = () => {
+      if (archived) runtime._loop.start();
+      else driving = true;
+    };
+  }
+  if (fixed && window.location.pathname.includes("/legacy-playground/")) {
+    let runtime;
+    Object.defineProperty(window, "__playgroundTriode", {
+      get: () => runtime,
+      set(next) {
+        if (runtime !== next && next) setupFixedPreset(next, true);
+        runtime = next;
+      },
+    });
+  }
+  window.observeTriodePlayground = (runtime, host) => {
+    if (fixed) setupFixedPreset(runtime, false);
+    const draw = runtime.composer.render.bind(runtime.composer);
+    let rgba, scan;
+    runtime.composer.render = (...args) => {
+      draw(...args);
+      const { canvas, renderer } = runtime;
+      const gl = renderer.getContext();
+      rgba = [0.23, 0.5, 0.77].map((fraction) => {
+        const pixel = new Uint8Array(4);
+        gl.readPixels(Math.floor(canvas.width * fraction), Math.floor(canvas.height * fraction), 1, 1,
+          gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return [...pixel];
+      });
+      if (scan) {
+        const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let visible = 0;
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] > 0 && (pixels[i - 1] > 0 || pixels[i - 2] > 0 || pixels[i - 3] > 0)) visible++;
+        }
+        scan(visible);
+        scan = null;
+      }
+    };
+    window.countColoredPixels = () => new Promise((resolve) => { scan = resolve; });
+    window.readPlayground = () => {
+      const { renderer, synth, o, s } = runtime;
+      const gl = renderer.getContext();
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      return {
+        rgba, time: synth.time, scenes: [host.inspect(o[0]), host.inspect(o[2])],
+        renderer: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
+        resources: { ...renderer.info.memory, programs: renderer.info.programs.length },
+        targets: o.map(({ composer }) => [composer.renderTarget1.texture.uuid, composer.renderTarget2.texture.uuid]),
+        passes: o.map(({ composer }) => composer.passes.length),
+        media: s.map(({ src, tex }) => ({ id: tex?.uuid, width: src?.videoWidth, tracks: src?.srcObject?.getTracks().map((track) => track.readyState) })),
+      };
+    };
+    window.cameraTrack = () => runtime.s[0].src.srcObject.getTracks()[0];
+    window.fixtureRuntime = runtime;
+  };
+}
+await context.addInitScript(installObservation);
+const page = await context.newPage();
+const archivePage = await context.newPage();
+const editor = page.getByLabel("Scene cue");
+const get = () => page.evaluate(() => window.readPlayground());
+const waitStatus = (message) => page.waitForFunction(
+  (text) => document.querySelector("#status").textContent.includes(text),
+  message, { timeout: 12000 },
+);
+async function cue(source, shortcut = "Control+Shift+Enter", expected = "Scene committed") {
+  await editor.fill(source);
+  await editor.press(shortcut);
+  await waitStatus(expected);
+  return get();
+}
+
+try {
+  await page.goto(url);
+  await waitStatus("Scene committed");
+  const script = await page.locator('script[type="module"]').getAttribute("src");
+  const js = await (await page.request.get(new URL(script, page.url()).href)).body();
+  const sha256 = createHash("sha256").update(js).digest("hex");
+  const initial = await get();
+
+  const twoD = "shape(4, 0.4, 0.01).rotate(23).color(0.3, 0.8, 0.5).out(o0);";
+  const baselineUrl = new URL("playground/?" + new URLSearchParams({ code: twoD }), archive);
+  await archivePage.goto(baselineUrl.href);
+  await archivePage.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Live"));
+  const baseline = await archivePage.evaluate(() => {
+    const { renderer, canvas } = window.__playgroundTriode;
+    const gl = renderer.getContext();
+    const { composer } = window.__playgroundTriode;
+    const render = composer.render;
+    return new Promise((resolve) => {
+      composer.render = function (...args) {
+        composer.render = render;
+        render.call(this, ...args);
+        resolve([0.23, 0.5, 0.77].map((fraction) => {
+      const pixel = new Uint8Array(4);
+      gl.readPixels(Math.floor(canvas.width * fraction), Math.floor(canvas.height * fraction), 1, 1,
+        gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+          return [...pixel];
+        }));
+      };
+    });
+  });
+  const parity = [];
+  for (const shortcut of ["Control+Enter", "Alt+Enter", "Control+Shift+Enter"]) {
+    const observed = await cue(twoD, shortcut);
+    assert.deepEqual(observed.rgba, baseline, "static shader matches d8a4d2c");
+    parity.push({ shortcut, rgba: observed.rgba });
+  }
+
+  const bridgeInputs = [
+    { grid: 140, tileSize: 4, sat: 6, radius: 0.8 },
+    { grid: 90, tileSize: 6, sat: 3, radius: 0.7 },
+  ];
+  async function presetSnapshot(tab, root, id, params, status, name = id, frames = 12) {
+    const query = new URLSearchParams({ example: id, params: JSON.stringify(params), fixedPreset: "1" });
+    await tab.goto(new URL("playground/?" + query, root).href);
+    await tab.waitForFunction((text) => document.querySelector("#status").textContent.startsWith(text), status);
+    const controls = await tab.locator('input[type="range"]')
+      .evaluateAll((inputs) => inputs.map(({ id, min, max, step, value }) => ({ id, min, max, step, value })));
+    const image = await tab.evaluate((frames) => {
+      const { renderer, canvas, composer, synth, o } = window.fixtureRuntime ?? window.__playgroundTriode;
+      const gl = renderer.getContext();
+      const draw = composer.render;
+      if (window.__playgroundTriode && window.location.search.includes("example=feedback-kaleid")) {
+        window.__playgroundTriode.tick(0);
+      }
+      if (frames === 1) {
+        for (const output of o) output.clearNow();
+        renderer.setRenderTarget(null);
+      }
+      window.stepPreset(frames - 1);
+      return new Promise((resolve) => {
+        composer.render = function (...args) {
+          composer.render = draw;
+          draw.apply(this, args);
+          const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          let visible = 0;
+          const rgbSum = [0, 0, 0];
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i] || pixels[i + 1] || pixels[i + 2]) visible++;
+            rgbSum.forEach((_, channel) => { rgbSum[channel] += pixels[i + channel]; });
+          }
+          let encoded = "";
+          for (let i = 0; i < pixels.length; i += 0x4000) {
+            encoded += String.fromCharCode(...pixels.subarray(i, i + 0x4000));
+          }
+          return resolve({ dimensions: [canvas.width, canvas.height], visible, rgbSum, time: synth.time,
+            bytes: window.btoa(encoded) });
+        };
+        window.stepPreset(1);
+      });
+    }, frames);
+    const { bytes, ...stats } = image;
+    let screenshot;
+    if (snapshotDirectory) {
+      screenshot = browserName + "-" + name + ".png";
+      await tab.locator("#playground-canvas").screenshot({ path: path.join(snapshotDirectory, screenshot) });
+    }
+    await tab.evaluate(() => window.resumePreset());
+    return { controls, image: stats, pixels: Buffer.from(bytes, "base64"), screenshot };
+  }
+  function compareImages(old, current) {
+    assert.deepEqual(current.image.dimensions, old.image.dimensions);
+    const { pixels: expected, ...baseline } = old;
+    const { pixels: actual, ...candidate } = current;
+    let changed = 0;
+    let squaredSum = 0;
+    let absoluteSum = 0;
+    let unionPixels = 0;
+    let maxChannelError = 0;
+    for (let i = 0; i < expected.length; i += 4) {
+      let changedPixel = false;
+      let visiblePixel = false;
+      for (let channel = 0; channel < 3; channel++) {
+        const a = expected[i + channel];
+        const b = actual[i + channel];
+        const error = Math.abs(a - b);
+        changedPixel ||= error > 1;
+        visiblePixel ||= a !== 0 || b !== 0;
+        squaredSum += error ** 2;
+        absoluteSum += error;
+        maxChannelError = Math.max(maxChannelError, error);
+      }
+      changed += Number(changedPixel);
+      unionPixels += Number(visiblePixel);
+    }
+    return { old: baseline, current: candidate, changedPixels: changed, unionPixels,
+      meanAbsoluteRgbError: absoluteSum / (expected.length * 0.75),
+      visibleRgbError: absoluteSum / Math.max(1, unionPixels * 3),
+      rmsRgbError: Math.sqrt(squaredSum / (expected.length * 0.75)), maxChannelError };
+  }
+  const bridgeComparison = [];
+  for (const [index, inputs] of bridgeInputs.entries()) {
+    const old = await presetSnapshot(archivePage, archive, "scene-texture-bridge", inputs, "Live", "bridge-" + index + "-archive");
+    const current = await presetSnapshot(page, site, "scene-texture-bridge-jsx", inputs, "Scene committed", "bridge-" + index + "-candidate");
+    assert.deepEqual(current.controls, old.controls, "bridge retains the original controls and overrides");
+    assert.equal(current.controls.length, 4);
+    assert.deepEqual(current.image.dimensions, old.image.dimensions);
+    assert.ok(current.image.visible > 0 && old.image.visible > 0);
+    const comparison = compareImages(old, current);
+    assert.ok(comparison.visibleRgbError < 1 && comparison.changedPixels / comparison.unionPixels < 0.01,
+      "bridge image differs from archive: " + JSON.stringify(comparison));
+    bridgeComparison.push({ inputs, ...comparison });
+  }
+  const sceneConsumer = () => page.evaluate(() => {
+    const { o } = window.fixtureRuntime;
+    const producer = o[1].composer.passes[0].scene;
+    const consumer = o[2].composer.passes[0].scene;
+    const mesh = consumer.children.find(({ isMesh }) => isMesh);
+    return {
+      producer: producer.children[0].type,
+      consumer: mesh.uuid,
+      texture: { id: mesh.material.uniforms.tex0.value.uuid,
+        mipmaps: mesh.material.uniforms.tex0.value.generateMipmaps,
+        size: [mesh.material.uniforms.tex0.value.image.width, mesh.material.uniforms.tex0.value.image.height] },
+      outputSize: [o[1].composer.readBuffer.width, o[1].composer.readBuffer.height],
+      center: window.readPlayground().rgba[1],
+    };
+  });
+  const points = await sceneConsumer();
+  assert.equal(points.producer, "Points");
+  assert.equal(points.texture.mipmaps, true);
+  assert.deepEqual(points.texture.size, points.outputSize);
+  await page.setViewportSize({ width: 1120, height: 840 });
+  await page.waitForFunction((width) => window.fixtureRuntime.width !== width, points.outputSize[0]);
+  const resizedBridge = await sceneConsumer();
+  assert.deepEqual(resizedBridge.texture.size, resizedBridge.outputSize);
+  assert.equal(resizedBridge.texture.id, points.texture.id);
+  assert.equal(resizedBridge.consumer, points.consumer);
+  await page.setViewportSize(viewport);
+  await page.waitForFunction((width) => window.fixtureRuntime.width === width, points.outputSize[0]);
+  const solidScene = (color) => `renderScene(<mesh><planeGeometry args={[20, 20]} /><meshBasicMaterial color="${color}" /></mesh>, o1);`;
+  await cue(solidScene("red"));
+  const red = await sceneConsumer();
+  await cue(solidScene("green"));
+  const green = await sceneConsumer();
+  assert.equal(red.consumer, points.consumer);
+  assert.equal(green.consumer, points.consumer);
+  assert.equal(red.texture.id, points.texture.id);
+  assert.equal(green.texture.id, points.texture.id);
+  assert.ok(red.center[0] > red.center[1] && green.center[1] > green.center[0], JSON.stringify({ red, green }));
+
+  const lineInputs = { trail: 0.03 };
+  const lineArchive = await presetSnapshot(
+    archivePage, archive, "line-loop-thread", lineInputs, "Live", "line-first-archive", 1,
+  );
+  const lineCandidate = await presetSnapshot(
+    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-candidate", 1,
+  );
+  const lineFirstFrame = compareImages(lineArchive, lineCandidate);
+  assert.ok(lineFirstFrame.unionPixels > 0, "first line frame must contain visible pixels");
+  assert.equal(lineFirstFrame.visibleRgbError, 0, "the compositor presents the current line on its first tick");
+
+  const lineShorterTrail = await presetSnapshot(
+    page, site, "line-loop-thread-jsx", { trail: 0.12 }, "Scene committed", "line-shorter-trail-candidate",
+  );
+  const lineLongerTrail = await presetSnapshot(
+    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-longer-trail-candidate",
+  );
+  const lineTrailResponse = compareImages(lineLongerTrail, lineShorterTrail);
+  assert.ok(lineTrailResponse.changedPixels > 0, "Trail changes the accumulated image");
+  assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0],
+    "a higher fade darkens accumulated strokes");
+
+  async function audioTrace(targetPage, bundle) {
+    await targetPage.goto(new URL("../index.html", bundle).href);
+    return targetPage.evaluate(async (src) => {
+      if (!window.Triode) {
+        const script = document.createElement("script");
+        await new Promise((resolve, reject) => {
+          script.onload = resolve;
+          script.onerror = reject;
+          script.src = src;
+          document.head.append(script);
+        });
+      }
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas, { width: 64, height: 48 });
+      document.body.append(canvas);
+      const inputs = [0.125, 0.5, 0.875];
+      let index = 0;
+      const detector = { fft: [0], tick() { this.fft[0] = inputs[index++]; } };
+      const runtime = new window.Triode({
+        canvas, autoLoop: false, detectAudio: true, makeGlobal: false, enableStreamCapture: false,
+        adapters: { createAudio: () => detector },
+      });
+      const { solid, a, o0, render } = runtime.synth;
+      solid(a.bin(0), 0, 0, 1).out({ to: o0 });
+      render(o0);
+      const gl = runtime.renderer.getContext();
+      const values = inputs.map(() => {
+        runtime.tick(16);
+        const pixel = new Uint8Array(4);
+        gl.readPixels(32, 24, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return { rgba: [...pixel], time: runtime.synth.time };
+      });
+      runtime.dispose();
+      return { values, samples: index };
+    }, bundle.href);
+  }
+  const oldAudio = await audioTrace(archivePage, new URL("dist/triode.js", archive));
+  const newAudio = await audioTrace(archivePage, new URL("dist/triode.js", site));
+  assert.deepEqual(newAudio, oldAudio);
+  assert.deepEqual(newAudio.values.map(({ rgba }) => rgba[0]), [32, 128, 223]);
+  const ports = {};
+  for (const { id: example, params } of editorExamples) {
+    const defaults = Object.fromEntries(params.map(({ name, value }) => [name, value]));
+    const original = example.replace(/-jsx$/, "");
+    const old = await presetSnapshot(archivePage, archive, original, defaults, "Live", original + "-archive");
+    const current = await presetSnapshot(page, site, example, defaults, "Scene committed", original + "-candidate");
+    assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
+    assert.equal(current.controls.length, params.length);
+    const first = await get();
+    await page.waitForFunction((time) => window.readPlayground().time > time + 0.15, first.time);
+    const second = await get();
+    const coloredPixels = await page.evaluate(() => window.countColoredPixels());
+    if (old.image.visible > 0) assert.ok(coloredPixels > 0, example + " must render visible pixels");
+    const control = params[0];
+    const changed = String(control.value === control.min ? control.max : control.min);
+    await page.locator("#param-" + control.name).evaluate((slider, value) => {
+      slider.value = value;
+      slider.dispatchEvent(new window.Event("input", { bubbles: true }));
+    }, changed);
+    assert.deepEqual((await get()).scenes.map(({ commit }) => commit), second.scenes.map(({ commit }) => commit));
+    await editor.press("Control+Shift+Enter");
+    await waitStatus("Scene committed (2)");
+    const edited = await get();
+    const editedPixels = await page.evaluate(() => window.countColoredPixels());
+    ports[example] = { ...compareImages(old, current), first, second, coloredPixels,
+      control: control.name, changed, edited, editedPixels };
+  }
+  await archivePage.close();
+
+  const mediaUrl = await page.evaluate(() => new Promise((resolve, reject) => {
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, { width: 32, height: 32 });
+    const context = canvas.getContext("2d");
+    const stream = canvas.captureStream(20);
+    const recorder = new window.MediaRecorder(stream);
+    const data = [];
+    recorder.addEventListener("dataavailable", (event) => { data.push(event.data); });
+    recorder.addEventListener("error", reject, { once: true });
+    recorder.addEventListener("stop", () => {
+      stream.getTracks().forEach((track) => track.stop());
+      resolve(URL.createObjectURL(new Blob(data, { type: recorder.mimeType })));
+    }, { once: true });
+    recorder.start();
+    let frame = 0;
+    const timer = setInterval(() => {
+      context.fillStyle = frame % 2 ? "#ee1010" : "#cc2020";
+      context.fillRect(0, 0, 32, 32);
+      if (++frame === 7) {
+        clearInterval(timer);
+        recorder.stop();
+      }
+    }, 55);
+  }));
+  await cue("s0.initVideo(" + JSON.stringify(mediaUrl) + "); src(s0).out(o0); render(o0);");
+  const video = await get();
+  assert.equal(video.media[0].width, 32);
+  assert.ok(video.rgba.every(([r, g, b]) => r > 150 && g < 65 && b < 65), JSON.stringify(video.rgba));
+  await cue("s0.clear();");
+  await page.evaluate((url) => URL.revokeObjectURL(url), mediaUrl);
+
+  await cue("s0.initCam(); src(s0).out(o0); render(o0);");
+  const granted = await get();
+  assert.ok(granted.media[0].width > 0);
+  assert.deepEqual(granted.media[0].tracks, ["live"]);
+  await page.evaluate(() => { window.grantedTrack = window.cameraTrack(); });
+  await cue("s0.clear();");
+  assert.equal(await page.evaluate(() => window.grantedTrack.readyState), "ended");
+
+  // The browser enforces permission policy on the generated HTML response.
+  const denyBrowser = browserName === "firefox" ? await firefox.launch({
+    firefoxUserPrefs: {
+      "media.navigator.streams.fake": true,
+      "media.navigator.permission.fake": true,
+      "media.navigator.permission.disabled": false,
+      "permissions.default.camera": 2,
+    },
+  }) : null;
+  const deniedPage = denyBrowser ? await denyBrowser.newPage({ viewport }) : await context.newPage();
+  let denied;
+  try {
+    if (denyBrowser) {
+      await deniedPage.addInitScript(installObservation);
+    } else {
+      await deniedPage.route((candidateUrl) => candidateUrl.href === url, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, headers: { ...response.headers(), "permissions-policy": "camera=()" } });
+      });
+    }
+    await deniedPage.goto(url);
+    const deniedEditor = deniedPage.getByLabel("Scene cue");
+    await deniedPage.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Scene committed"));
+    await deniedEditor.fill("s0.initCam(); solid(1, 0, 0).out(o0);");
+    await deniedEditor.press("Control+Shift+Enter");
+    await deniedPage.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Media:"),
+      null, { timeout: 12000 });
+    denied = await deniedPage.locator("#status").textContent();
+    assert.equal((await deniedPage.evaluate(() => window.readPlayground())).media[0].id, undefined);
+  } finally {
+    await deniedPage.close();
+    await denyBrowser?.close();
+  }
+
+  const capture = page.waitForEvent("download");
+  await cue("screencap();");
+  const download = await capture;
+  assert.ok(download.suggestedFilename().endsWith(".png"));
+
+  await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, { width: 48, height: 32 });
+    const context = canvas.getContext("2d");
+    let frame = 0;
+    const paint = () => {
+      context.fillStyle = ++frame % 2 ? "#29b967" : "#1ea958";
+      context.fillRect(0, 0, 48, 32);
+    };
+    paint();
+    const stream = canvas.captureStream(15);
+    window.screenTimer = window.setInterval(paint, 65);
+    window.screenTrack = stream.getVideoTracks()[0];
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      configurable: true,
+      value: async (constraints) => {
+        window.screenConstraints = constraints;
+        return stream;
+      },
+    });
+  });
+  await cue("s0.initScreen(); src(s0).out(o0); render(o0);");
+  await page.waitForFunction(() => window.readPlayground().rgba.every(([r, g, b]) => g > r && g > b));
+  const screen = await get();
+  assert.equal(screen.media[0].width, 48);
+  assert.ok(screen.rgba.every(([r, g, b]) => g > r && g > b), JSON.stringify(screen.rgba));
+  await cue("s0.clear();");
+  await page.evaluate(() => window.clearInterval(window.screenTimer));
+  assert.equal(await page.evaluate(() => window.screenTrack.readyState), "ended");
+  const screenConstraints = await page.evaluate(() => window.screenConstraints);
+  assert.deepEqual(screenConstraints, { video: true });
+
+  await cue("vidRecorder.start();");
+  const recording = await page.evaluate(() => window.fixtureRuntime.synth.vidRecorder.mediaRecorder.state);
+  assert.equal(recording, "recording");
+  await cue("osc(8, 0.2, 0.5).out(o0); render(o0);");
+  await page.waitForTimeout(400);
+  const recorded = page.waitForEvent("download");
+  await cue("vidRecorder.stop();");
+  const recordingDownload = await recorded;
+  assert.ok(recordingDownload.suggestedFilename().endsWith(".webm"));
+  const recordedBytes = [];
+  for await (const chunk of await recordingDownload.createReadStream()) recordedBytes.push(chunk);
+  const webm = Buffer.concat(recordedBytes);
+  assert.ok(webm.length > 100 && webm.subarray(0, 4).toString("hex") === "1a45dfa3");
+
+  assert.deepEqual([...offlineViolations], []);
+  console.log(JSON.stringify({
+    browser: browserName, version: browser.version(), viewport, script, sha256,
+    renderer: initial.renderer, baseline, parity, audio: newAudio, ports,
+    bridge: { comparison: bridgeComparison, points, resized: resizedBridge, red, green },
+    lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse },
+    mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
+    video: { width: video.media[0].width, rgba: video.rgba },
+    capture: {
+      screenshot: download.suggestedFilename(),
+      screen: { fixture: "canvas capture stream", screenConstraints, rgba: screen.rgba, trackEnded: true },
+      recording: { filename: recordingDownload.suggestedFilename(), bytes: webm.length },
+    },
+    externalRequests: [...offlineViolations],
+  }, null, 2));
+} finally {
+  await browser.close();
+}

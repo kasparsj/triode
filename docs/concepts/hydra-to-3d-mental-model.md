@@ -36,13 +36,7 @@ In triode, these layers connect directly:
 
 ## Minimal combined example
 
-```js
-perspective([2, 2, 3], [0, 0, 0], { controls: true });
-
-const mat = osc(8, 0.1, 0.8).rotateDeg(noise(1).mult(45)).phong();
-
-stage().lights({ all: true }).mesh(geom.box(), mat).render();
-```
+Run a Hydra chain into `o1` and sample it on a JSX mesh using `<TriodeMaterial signal={src(o1)} />`. See the [first patch](../getting-started/first-patch.md) for the full cue.
 
 ## Global vs non-global mode mental model
 
@@ -51,7 +45,7 @@ stage().lights({ all: true }).mesh(geom.box(), mat).render();
   - best for fast live coding and sketching.
 
 - `makeGlobal: false`
-  - call through `const H = triode.synth; H.osc(...); H.stage(...);`
+  - call through `const H = triode.synth; H.osc(...);`
   - best for embedding in serious apps, multi-instance hosts, and isolation.
 
 ## Semantics to keep in mind

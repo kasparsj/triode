@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { initCanvas } from '../../src/canvas.js'
+import { detachCanvasInput, initCanvas } from '../../src/canvas.js'
 
 const createRuntime = () => ({
   _disposed: false,
@@ -40,9 +40,27 @@ describe('canvas input routing and lifecycle behavior', () => {
     expect(runtimeB.synth.click).toHaveBeenCalledTimes(1)
     expect(runtimeB.synth.keydown).toHaveBeenCalledTimes(1)
 
+    detachCanvasInput(canvas, runtimeA)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }))
+    expect(runtimeB.synth.keydown).toHaveBeenCalledTimes(2)
+
     runtimeB._disposed = true
     canvas.dispatchEvent(new MouseEvent('mousedown'))
     expect(runtimeB.synth.mousedown).not.toHaveBeenCalled()
+
+    const remove = vi.spyOn(document, 'removeEventListener')
+    detachCanvasInput(canvas, runtimeB)
+    expect(remove).toHaveBeenCalledWith('keydown', expect.any(Function))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }))
+    expect(runtimeB.synth.keydown).toHaveBeenCalledTimes(2)
+    canvasAddSpy.mockRestore()
+    documentAddSpy.mockRestore()
+    remove.mockRestore()
+
+    initCanvas(canvas, runtimeA)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }))
+    expect(runtimeA.synth.keydown).toHaveBeenCalledTimes(1)
+    detachCanvasInput(canvas, runtimeA)
   })
 
   it('exposes HiDPI helper and forwards computed resolution', () => {
@@ -56,5 +74,6 @@ describe('canvas input routing and lifecycle behavior', () => {
       window.innerWidth * 2,
       window.innerHeight * 2
     )
+    detachCanvasInput(canvas, runtime)
   })
 })

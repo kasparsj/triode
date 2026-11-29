@@ -7,7 +7,7 @@ Use this map when translating familiar Hydra workflows into triode.
 | In Hydra                    | In triode                            | Notes                                                 |
 | --------------------------- | ------------------------------------ | ----------------------------------------------------- |
 | `osc(...).render()`         | `osc(...).render()`                  | Still valid for signal-only output.                   |
-| `src(o0)` feedback flow     | `src(o0)` and `.tex()` / `.texMat()` | triode adds direct texture/material bridge APIs.      |
+| `src(o0)` feedback flow     | `src(o0)` and `.tex()` | triode can sample an output in a JSX material.      |
 | Final image chain           | Chain or scene pipeline              | Chain can become final output or a 3D material input. |
 | Mostly UV-space composition | UV-space + scene graph space         | Scene APIs handle geometry, camera, lights, world.    |
 | Global helper usage         | Global or non-global                 | `makeGlobal: false` recommended for apps.             |
@@ -20,12 +20,7 @@ Hydra-style 2D chain:
 osc(10, 0.1, 0.7).modulate(noise(2), 0.2).render(o0);
 ```
 
-triode scene material bridge:
-
-```js
-perspective([2, 2, 3], [0, 0, 0]);
-stage().lights({ all: true }).mesh(geom.box(), osc(10).phong()).render(o0);
-```
+For a JSX material bridge, see the [first patch](../getting-started/first-patch.md).
 
 Hydra-style global workflow in triode:
 

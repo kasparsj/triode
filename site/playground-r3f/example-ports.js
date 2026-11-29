@@ -1,0 +1,290 @@
+import { playgroundExamples } from '../playground/examples.js';
+
+function port(id, code) {
+  const original = playgroundExamples.find((example) => example.id === id);
+  return { ...original, id: id + '-jsx', code };
+}
+
+const lighting = `
+    <ambientLight color={0x404040} intensity={0.1} />
+    <hemisphereLight args={[0x0077ff, 0xffffff, 0.5]} position={[0, 50, 0]} />
+    <directionalLight position={[1, 1, 0]} intensity={0.7} />
+`;
+
+export const editorExamples = [
+  port('scene-texture-bridge', `
+renderScene(
+  <TriodeGrid style="squares" width={Math.floor(params.grid)} height={Math.floor(params.grid)}
+    positionSignal={gradient()} size={params.tileSize} colorSignal={cnoise(100).saturate(params.sat)} />,
+  o1,
+  { cameraPosition: [2, 2, 3], clearAlpha: 1 },
+);
+renderScene(
+  <mesh>
+    <sphereGeometry args={[params.radius, 64, 32]} />
+    <TriodeMaterial mipmappedSource={o1} />
+  </mesh>,
+  o2,
+  { cameraPosition: [2, 2, 3], controls: true },
+);
+render(o2);
+`),
+  port('textured-box', `
+const box = React.createRef();
+function TurnBox() {
+  useFrame((_, dt) => {
+    if (!box.current) return;
+    box.current.rotation.x += params.spinX * dt * 60;
+    box.current.rotation.y += params.spinY * dt * 60;
+  });
+  return null;
+}
+renderScene(
+  <>
+    <mesh ref={box}>
+      <boxGeometry />
+      <TriodeMaterial signal={osc(params.frequency, params.sync, params.offset)
+        .rotateDeg(noise(params.noiseScale).mult(45))} />
+    </mesh>
+    <TurnBox />
+  </>,
+  o0,
+  { cameraPosition: [2, 2, 3], controls: true },
+);
+render(o0);
+`),
+  port('torus-pulse', `
+const ring = React.createRef();
+function Pulse() {
+  useFrame(({ clock }, dt) => {
+    if (!ring.current) return;
+    ring.current.rotation.x += params.spin * 0.6 * dt * 60;
+    ring.current.rotation.y += params.spin * dt * 60;
+    ring.current.scale.setScalar(1 + params.pulse * Math.sin(clock.elapsedTime * 2));
+  });
+  return null;
+}
+renderScene(
+  <>
+    <mesh ref={ring}>
+      <torusGeometry args={[params.ringRadius, params.tubeRadius, 32, 120]} />
+      <TriodeMaterial signal={osc(params.freq, 0.1, 0.5)} />
+    </mesh>
+    <Pulse />
+  </>,
+  o0,
+  { cameraPosition: [2.6, 1.6, 2.8], controls: true },
+);
+render(o0);
+`),
+  port('line-loop-thread', `
+const position = solid(noise(params.xScale).x, noise(params.yScale).y, noise(params.zScale).z)
+  .map(-1, 1, 0, 1);
+renderScene(
+  <TriodeGrid style="loop" width={Math.floor(params.segments)}
+    positionSignal={position} colorSignal={solid(params.r, params.g, params.b, 1)} />,
+  o0,
+  { orthographic: "viewport" },
+);
+src(o2).blend(solid(0, 0, 0, 1), params.trail).layer(src(o0)).out(o2);
+render(o2);
+`),
+  port('points-trail', `
+const position = solid(
+  noise(1).map(-1, 1, -0.1, 1.1),
+  noise(2).map(-1, 1, -0.1, 1.1),
+);
+renderScene(
+  <TriodeGrid style="dots" width={params.grid} height={params.grid}
+    positionSignal={position}
+    size={noise(0.6).map(-1, 1, params.sizeMin, params.sizeMax)}
+    colorSignal={cnoise(1000).saturate(params.colorSat)} />,
+  o1,
+  { orthographic: "pixels" },
+);
+src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+render(o0);
+`),
+  port('terrain-displacement', `
+fbm(params.noiseScale, [0.2, 0.5, 0.1]).out(o1);
+renderScene(
+  <>
+    ${lighting}
+    <fog attach="fog" args={[0xffffff, 0.1, 100]} />
+    <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[2.4, 2.4, params.detail, params.detail]} />
+      <DisplacedMaterial source={o1} amount={params.displacement} wireframe={Boolean(params.wireframe)} />
+    </mesh>
+  </>,
+  o2,
+  { orthographic: "pixels", cameraPosition: [0, 4, 3], controls: true },
+);
+render(o2);
+`),
+  port('orbit-cluster', `
+const group = React.createRef();
+const count = Math.max(1, Math.floor(params.count));
+const colors = Array.from({ length: count }, () => random.color());
+function Spin() {
+  useFrame(({ clock }, dt) => {
+    if (!group.current) return;
+    group.current.rotation.y += params.spin * dt * 60;
+    group.current.rotation.x = Math.sin(clock.elapsedTime * params.wobble) * 0.25;
+  });
+  return null;
+}
+renderScene(
+  <>
+    ${lighting}
+    <group ref={group}>
+      {Array.from({ length: count }, (_, i) => {
+        const angle = i / count * 2 * Math.PI;
+        return <mesh key={i} position={[Math.cos(angle) * params.orbitRadius, 0, Math.sin(angle) * params.orbitRadius]}>
+          <sphereGeometry args={[params.radius, 32, 16]} />
+          <meshPhongMaterial color={colors[i]} />
+        </mesh>;
+      })}
+    </group>
+    <Spin />
+  </>,
+  o0,
+  { cameraPosition: [2.5, 2, 3], controls: true },
+);
+render(o0);
+`),
+  port('instanced-columns', `
+function Columns() {
+  const mesh = React.useRef(null);
+  const count = Math.max(1, Math.floor(params.count));
+  React.useLayoutEffect(() => {
+    const column = new THREE.Object3D();
+    const grid = Math.ceil(Math.sqrt(count));
+    const spacing = Math.max(params.width, params.depth) * 1.4;
+    for (let i = 0; i < count; i++) {
+      const x = i % grid;
+      const z = Math.floor(i / grid);
+      const height = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
+      column.position.set((x - grid / 2) * spacing, height / 2, (z - grid / 2) * spacing);
+      column.scale.set(1, height, 1);
+      column.updateMatrix();
+      mesh.current.setMatrixAt(i, column.matrix);
+    }
+    mesh.current.instanceMatrix.needsUpdate = true;
+    mesh.current.computeBoundingSphere();
+  }, [count]);
+  return <instancedMesh ref={mesh} args={[undefined, undefined, count]}>
+    <boxGeometry args={[params.width, 1, params.depth]} />
+    <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />
+  </instancedMesh>;
+}
+renderScene(
+  <>
+    <color attach="background" args={[0.98, 0.96, 0.9]} />
+    <Columns />
+  </>,
+  o0,
+  { orthographic: "pixels", cameraPosition: [3, 3, 3], controls: true },
+);
+render(o0);
+`),
+  port('noise-lines', `
+const position = solid(
+  noise(params.scaleX, 0.02).map(-1, 1, 0, 1),
+  noise(params.scaleY, 0.03).map(-1, 1, 0, 1),
+);
+renderScene(
+  <TriodeGrid style="lines" width={0} height={Math.floor(params.count)}
+    positionSignal={position} colorSignal={cnoise(params.colorScale).saturate(params.saturation)} />,
+  o1,
+  { orthographic: "pixels" },
+);
+src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+render(o0);
+`),
+  port('kaleid-plane', `
+renderScene(
+  <>
+    <mesh>
+      <planeGeometry args={[2.2, 2.2, params.seg, params.seg]} />
+      <TriodeMaterial signal={osc(params.freq, params.sync, 0.3)
+        .kaleid(params.sides).modulate(noise(params.modNoise), params.modAmt)} />
+    </mesh>
+  </>,
+  o0,
+  { orthographic: "pixels", controls: true },
+);
+render(o0);
+`),
+  port('world-fog-lattice', `
+const group = React.createRef();
+const grid = Math.max(1, Math.floor(params.grid));
+function Spin() {
+  useFrame((_, dt) => { if (group.current) group.current.rotation.y += params.spin * dt * 60; });
+  return null;
+}
+renderScene(
+  <>
+    <color attach="background" args={[0.95, 0.97, 1]} />
+    <fog attach="fog" args={[new THREE.Color(0.95, 0.97, 1), 0.1, params.far]} />
+    <ambientLight color={0x404040} intensity={params.light * 0.1} />
+    <hemisphereLight args={[0x0077ff, 0xffffff, params.light * 0.5]} position={[0, 50, 0]} />
+    <directionalLight position={[1, 1, 0]} intensity={params.light * 0.7} />
+    <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[20, 20]} />
+      <meshLambertMaterial color={0xffffff} />
+    </mesh>
+    <group ref={group}>
+      {Array.from({ length: grid * grid }, (_, index) => {
+        const i = index % grid;
+        const j = Math.floor(index / grid);
+        return <mesh key={index} position={[(i - grid / 2) * params.spacing, params.boxSize / 2, (j - grid / 2) * params.spacing]}>
+          <boxGeometry args={[params.boxSize, params.boxSize, params.boxSize]} />
+          <meshPhongMaterial color={[i / grid, j / grid, 1 - i / grid]} />
+        </mesh>;
+      })}
+    </group>
+    <Spin />
+  </>,
+  o0,
+  { orthographic: "pixels", cameraPosition: [3, 3, 3], controls: true },
+);
+render(o0);
+`),
+  port('dots-storm', `
+const position = solid(
+  noise(params.freq).map(-1, 1, 0, 1),
+  noise(params.freq * 1.4).map(-1, 1, 0, 1),
+);
+renderScene(
+  <TriodeGrid style="dots" width={params.grid} height={params.grid}
+    positionSignal={position}
+    size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
+    colorSignal={cnoise(params.colorScale).brightness(params.brightness)} />,
+  o1,
+  { orthographic: "viewport" },
+);
+src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+render(o0);
+`),
+  port('repeat-plane', `
+function RepeatPlane() {
+  const texture = React.useMemo(() => {
+    const size = Math.max(1, Math.floor(params.texSize));
+    const pixels = arr.random(size, size, { type: "uint8" });
+    const map = new THREE.DataTexture(pixels, size, size, THREE.RedFormat);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.needsUpdate = true;
+    return map;
+  }, []);
+  React.useLayoutEffect(() => () => texture.dispose(), [texture]);
+  return <mesh>
+    <planeGeometry args={[2.2, 2.2]} />
+    <TriodeMaterial signal={src(texture).scale(1, 1 / params.repeatX, 1 / params.repeatY, 0, 0)
+      .blend(osc(params.freq, 0.08, 0.2), params.mixAmt)} />
+  </mesh>;
+}
+renderScene(<RepeatPlane />, o0, { orthographic: "pixels", controls: true });
+render(o0);
+`),
+  playgroundExamples.find((example) => example.id === 'feedback-kaleid'),
+];
