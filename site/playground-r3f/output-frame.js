@@ -40,18 +40,30 @@ export async function validateCandidateFrame(runtime, graphs, stageMedia, hasMed
   }
 }
 
-export function drawCandidateFrame(runtime, graphs, stageMedia, assertCurrent) {
+export function stageCandidateFrame(runtime, graphs, stageMedia) {
   const scratch = runtime.o.map(({ history }) => history.write.clone());
+  const { renderer } = runtime;
+  const dispose = () => scratch.forEach(target => target.dispose());
+  let rendered;
+  const draw = () => { rendered = drawFrame(runtime, graphs, scratch, stageMedia); };
+  let validation;
   try {
-    const rendered = drawWithShaderErrors(runtime.renderer, () => drawFrame(runtime, graphs, scratch, stageMedia));
-    assertCurrent();
-    for (const { history, target } of rendered) {
-      runtime.renderer.copyTextureToTexture(target.texture, history.write.texture);
-    }
-    for (const { history } of rendered) {
-      [history.read, history.write] = [history.write, history.read];
-    }
-  } finally {
-    scratch.forEach(target => target.dispose());
+    if (renderer.backend.device) validation = validateDraw(renderer, draw);
+    else drawWithShaderErrors(renderer, draw);
+  } catch (error) {
+    dispose();
+    throw error;
   }
+  return {
+    validation,
+    dispose,
+    publish() {
+      for (const { history, target } of rendered) {
+        renderer.copyTextureToTexture(target.texture, history.write.texture);
+      }
+      for (const { history } of rendered) {
+        [history.read, history.write] = [history.write, history.read];
+      }
+    },
+  };
 }

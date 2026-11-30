@@ -130,18 +130,19 @@ export function drawWithShaderErrors(renderer, draw) {
 export async function validateDraw(renderer, draw) {
   const device = renderer.backend.device;
   device?.pushErrorScope('validation');
-  let error;
+  let drawFailure;
   let pending;
   try {
     drawWithShaderErrors(renderer, draw);
   } catch (cause) {
-    error = cause?.stage === 'Shader' ? cause : shaderError(cause);
+    drawFailure = { cause };
   } finally {
     // Pop before yielding so subsequent live frames run outside the candidate scope.
     pending = device?.popErrorScope();
   }
   const gpuError = await pending;
-  if (error || gpuError) throw error ?? shaderError(gpuError);
+  if (drawFailure) throw drawFailure.cause;
+  if (gpuError) throw shaderError(gpuError);
 }
 
 export function createPresentation() {

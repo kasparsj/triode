@@ -4,8 +4,10 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createMipmappedSampler, ScenePass } from './scene-pass.js';
-import { drawCandidateFrame, validateCandidateFrame } from './output-frame.js';
+import { stageCandidateFrame, validateCandidateFrame } from './output-frame.js';
 import { createSignalFactory } from '../../src/graph/index.js';
+import { normalizeOutput } from '../../src/graph/signal.js';
+import { validateDraw } from '../../src/tsl/renderer.js';
 import { createDisplacedMaterial, createHydraMaterial, createSignalGrid } from '../../src/tsl/scene-material.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
@@ -90,6 +92,7 @@ function prepareVisibleScene(candidate, previous) {
   return () => {
     candidate.scene.remove(visible);
     candidate.scene.add(mesh.source);
+    candidate.mesh = undefined;
     mesh.ref.current = mesh.source;
     if (saved) {
       copyMesh(visible, saved);
@@ -120,9 +123,11 @@ export async function createSceneHost(runtime, onError) {
   let store;
   let generation = 0;
   let publication = 0;
+  let historyVersion = 0;
   const admissions = createCueAdmission();
   const waiting = new Set();
   const sourceOwners = new Map();
+  const textureOwners = new Map();
   const functions = new Map();
   let disposed = false;
   let drawingJob = null;
@@ -316,7 +321,7 @@ export async function createSceneHost(runtime, onError) {
     });
     function claim(destination) {
       lease.claim(destination);
-      if (job.finished) throw new Error('Managed writes require a new cue');
+      if (job.finished || !job.evaluating) throw new Error('Managed writes require a new cue');
     }
     function bindGenerator(name, generate) {
       scope[name] = (...args) => {
@@ -337,6 +342,30 @@ export async function createSceneHost(runtime, onError) {
           return chain;
         };
         chain.render = chain.out;
+        chain.tex = (destination, options) => {
+          lease.signal.throwIfAborted();
+          if (!job.evaluating) throw new Error('Cue textures must be created during evaluation');
+          const normalized = normalizeOutput(destination, options);
+          const output = normalized.output ?? runtime.o[0];
+          const { fbo, render, stop, disposePrev, renderTarget, autoClear, viewport, ...textureOptions } = {
+            ...chain.options, ...normalized.options,
+          };
+          if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode texture output');
+          if (renderTarget || render || stop) {
+            throw new Error('Cue textures render offscreen. Use out() to update an output.');
+          }
+          const target = output.createFbo({ ...textureOptions, ...fbo });
+          job.targets.add(target);
+          const validation = validateDraw(renderer, () => {
+            output.renderTexture(chain.toGraph(), {
+              autoClear, viewport, renderTarget: target, render: false, stop: false, disposePrev: false,
+            }, chain.factory.registry);
+          });
+          validation.catch(() => {});
+          job.textureChecks.push(validation);
+          return target.texture;
+        };
+        chain.texture = chain.tex;
         return chain;
       };
     }
@@ -490,6 +519,7 @@ export async function createSceneHost(runtime, onError) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
+      targets: new Set(), textureChecks: [],
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
@@ -497,6 +527,9 @@ export async function createSceneHost(runtime, onError) {
       if (job.finished) return;
       job.finished = true;
       job.lifetime.abort();
+      job.frame?.dispose();
+      for (const target of job.targets) target.dispose();
+      job.targets.clear();
       for (const { pending } of job.media.values()) pending.then(disposeMedia, () => {});
       job.media.clear();
       for (const graph of job.graphs.values()) discardGraph(graph);
@@ -515,11 +548,17 @@ export async function createSceneHost(runtime, onError) {
       lease.signal.addEventListener('abort', job.abort, { once: true });
       Promise.resolve().then(async () => {
         lease.signal.throwIfAborted();
-        await evaluate(createCueScope(job, lease));
+        job.evaluating = true;
+        try {
+          await evaluate(createCueScope(job, lease));
+        } finally {
+          job.evaluating = false;
+        }
         lease.signal.throwIfAborted();
-        await Promise.all([...job.media.values()].map(async (entry) => {
-          entry.resource = await entry.pending;
-        }));
+        await Promise.all([
+          ...job.textureChecks,
+          ...Array.from(job.media.values(), async (entry) => { entry.resource = await entry.pending; }),
+        ]);
         lease.signal.throwIfAborted();
         const candidates = [...job.graphs.values()].flatMap(({ candidate }) => candidate ? [candidate] : []);
         for (const candidate of candidates) mounted.set(candidate.id, candidate);
@@ -535,24 +574,73 @@ export async function createSceneHost(runtime, onError) {
     });
   }
 
+  function transferTextures(job) {
+    const owners = [
+      ...job.graphs.keys(), ...job.hooks.keys(),
+      ...Array.from(job.functions.keys(), name => 'function:' + name),
+    ];
+    const retired = new Set(owners.length ? [] : job.targets);
+    for (const owner of owners) {
+      for (const target of textureOwners.get(owner) ?? []) retired.add(target);
+      if (job.targets.size) textureOwners.set(owner, job.targets);
+      else textureOwners.delete(owner);
+    }
+    const active = new Set([...textureOwners.values()].flatMap(targets => [...targets]));
+    for (const target of retired) if (!active.has(target)) target.dispose();
+  }
+
+  function assertCurrent(job) {
+    job.lease.signal.throwIfAborted();
+    if (job.width !== runtime.width || job.height !== runtime.height || job.sizeChanged) {
+      throw new Error('Stage resized during cue publication');
+    }
+  }
+
+  function prepareVisibleScenes(job, rollbacks) {
+    for (const [output, { candidate }] of job.graphs) {
+      job.lease.claim(output.label);
+      if (!candidate) continue;
+      if (candidate.error) throw candidate.error;
+      rollbacks.push(prepareVisibleScene(candidate, committed.get(output)));
+      if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
+    }
+  }
+
   const drawOutputs = runtime._drawOutputs.bind(runtime);
+  const drawRetained = () => {
+    historyVersion++;
+    return drawOutputs();
+  };
   runtime._drawOutputs = (delta) => {
     for (const { controls } of cameras.values()) controls?.update();
     // The store's advance targets this root. Output passes only draw.
     store.getState().advance(runtime.synth.time, false);
-    const job = [...waiting].find(job => !job.validating);
-    if (!job) return drawOutputs();
+    const staged = [...waiting].find(job => job.frame);
+    if (staged?.checkingFrame) return staged.reserveFrame ? false : drawRetained();
+    if (staged && staged.historyVersion !== historyVersion) {
+      staged.frame.dispose();
+      staged.frame = null;
+      // Give a slower GPU one uninterrupted publication attempt after retained playback advanced.
+      staged.reserveFrame = true;
+    }
+    const job = staged ?? [...waiting].find(job => !job.validating);
+    if (!job) return drawRetained();
 
     if (!job.validated || job.width !== runtime.width || job.height !== runtime.height || job.publication !== publication) {
+      job.frame?.dispose();
+      job.frame = null;
       try { validate(job, delta); }
       catch (error) { rejectDraw(job, error); }
-      return drawOutputs();
+      return drawRetained();
     }
 
     const rollbacks = [];
+    const restoreScenes = () => {
+      while (rollbacks.length) rollbacks.pop()();
+    };
     drawingJob = job;
     try {
-      job.lease.signal.throwIfAborted();
+      assertCurrent(job);
       if (job.record) {
         const recorder = runtime.synth.vidRecorder;
         const recording = recorder?.mediaRecorder?.state === 'recording';
@@ -560,27 +648,34 @@ export async function createSceneHost(runtime, onError) {
           throw cueError(new Error('Recording cannot ' + job.record + ' in its current state'), 'Capture');
         }
       }
-      for (const [output, graph] of job.graphs) {
-        job.lease.claim(output.label);
-        const { candidate } = graph;
-        if (!candidate) continue;
-        if (candidate.error) throw candidate.error;
-        rollbacks.push(prepareVisibleScene(candidate, committed.get(output)));
-        if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
+      prepareVisibleScenes(job, rollbacks);
+      if (!job.frame && (job.graphs.size || job.media.size)) {
+        job.historyVersion = historyVersion;
+        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job));
+        if (job.frame.validation) {
+          job.checkingFrame = true;
+          job.frame.validation.then(() => {
+            job.checkingFrame = false;
+          }, error => {
+            if (!job.finished) rejectDraw(job, error);
+          });
+          restoreScenes();
+          assertCurrent(job);
+          return false;
+        }
       }
-      if (job.graphs.size || job.media.size) {
-        drawCandidateFrame(runtime, job.graphs, () => stageMedia(job), () => {
-          job.lease.signal.throwIfAborted();
-          if (job.width !== runtime.width || job.height !== runtime.height || job.sizeChanged) {
-            throw new Error('Stage resized during cue publication');
-          }
-        });
+      if (job.frame) {
+        assertCurrent(job);
+        job.frame.publish();
+        job.frame.dispose();
+        job.frame = null;
+        historyVersion++;
       } else {
-        drawOutputs();
-        job.lease.signal.throwIfAborted();
+        drawRetained();
+        assertCurrent(job);
       }
     } catch (error) {
-      for (const rollback of rollbacks.reverse()) rollback();
+      restoreScenes();
       rejectDraw(job, error);
       return false;
     } finally {
@@ -626,6 +721,7 @@ export async function createSceneHost(runtime, onError) {
       runtime.generator.setFunction({ ...definition });
     }
     for (const [name, value] of job.hooks) runtime.sandbox.set(name, value);
+    transferTextures(job);
     job.hooks.clear();
     if (job.capture) runtime.synth.screencap();
     if (job.record) {
@@ -707,6 +803,8 @@ export async function createSceneHost(runtime, onError) {
       applyMedia(slot, null);
     }
     sourceOwners.clear();
+    for (const target of new Set([...textureOwners.values()].flatMap(targets => [...targets]))) target.dispose();
+    textureOwners.clear();
     mounted.clear();
     committed.clear();
     cameras.clear();

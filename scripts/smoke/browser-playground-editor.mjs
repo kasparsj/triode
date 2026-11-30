@@ -425,7 +425,37 @@ try {
   await fullCue(invalidBuilder, "Shader:");
   await advanceFrames();
   assert.deepEqual(await readRight(), [0, 0, 1, 1]);
-  transactions.publicationRollback = { afterReentrant, rightPixel: await readRight() };
+  const directSample = index => page.evaluate(index => window.sampleTriodeOutput(index), index);
+  await fullCue("solid(0, 0, 1, 1).out(o3); render(o0);", "Scene committed");
+  await advanceFrames();
+  assert.deepEqual(await directSample(3), [0, 0, 1, 1]);
+  await fullCue("solid(1, 0, 0, 1).tex(o3, { width: 11, height: 13 }); render(o3); throw Error('rollback after tex');",
+    "Evaluation: rollback after tex");
+  await advanceFrames();
+  assert.deepEqual(await directSample(3), [0, 0, 1, 1]);
+  assert.equal((await get()).display, "o0");
+  assert.equal((await get()).passes[3], 1);
+  await fullCue("const baked = solid(0, 1, 0, 1).texture(o3, { width: 11, height: 13 }); src(baked).out(o0);",
+    "Scene committed");
+  assert.deepEqual(await directSample(0), [0, 1, 0, 1]);
+  assert.deepEqual(await directSample(3), [0, 0, 1, 1]);
+  if (baseline.backend === "webgpu") {
+    const invalidPublication = [
+      "let draws = 0;",
+      "renderScene(<mesh onBeforeRender={(r, s, c, g, material) => {",
+      "  if (++draws === 2) {",
+      "    material.fragmentNode = TSL.wgslFn('fn broken() -> vec4f { return undefinedSymbol; }')();",
+      "    material.needsUpdate = true;",
+      "  }",
+      "}}><planeGeometry args={[20, 20]} /><meshBasicNodeMaterial color='red' /></mesh>, o3);",
+      "render(o3);",
+    ].join("\n");
+    await fullCue(invalidPublication, "Shader:");
+    await advanceFrames();
+    assert.deepEqual(await directSample(3), [0, 0, 1, 1]);
+    assert.equal((await get()).display, "o0");
+  }
+  transactions.publicationRollback = { afterReentrant, retainedTexturePixel: await directSample(3) };
 
   await resetGate();
   await fullCue(held("old", "solid(1, 0, 0).out(o1); render(o1);\n" + original));

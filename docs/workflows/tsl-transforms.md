@@ -16,4 +16,6 @@ osc(8, 0.1, 0.5).redGain(() => 0.6).out(o0);
 
 A source callback receives UV coordinates first and returns a color. A coordinate callback receives UV coordinates and returns a pair. A color callback receives the current color. Combine callbacks receive both colors; coordinate-combine callbacks receive UV coordinates and the second signal's color. Texture inputs pass a sampling callback for the supplied reference. Use the same callback for both rendering backends.
 
+In the Playground, `tex()` and `texture()` create offscreen textures for use by that cue. Use `out()` to change a live output.
+
 A failed Playground cue keeps the previous scene, output histories, display selection and source bindings. Use **Open GLSL archive** in the Playground to run a sketch with raw GLSL transforms, `ShaderMaterial`, or composer effects.

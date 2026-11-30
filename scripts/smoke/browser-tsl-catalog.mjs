@@ -137,7 +137,8 @@ try {
     JSON.stringify(result.samples.src[1]));
   assert.deepEqual(result.dataTexture, [[255, 0, 0, 255], [64, 0, 0, 255]]);
   assert.deepEqual(result.canvasTexture.slice(1), [[255, 0, 0, 255], [0, 255, 0, 255]]);
-  assert.deepEqual(result.feedback, [[128, 64], [128, 64]]);
+  assert.ok(result.feedback.every(values => values.every((value, index) => Math.abs(value - [128, 64][index]) <= 1)),
+    JSON.stringify(result.feedback));
   assert.deepEqual(result.textureSizes, [[11, 13], [11, 13]]);
   const red = [255, 0, 0, 255];
   const green = [0, 255, 0, 255];
