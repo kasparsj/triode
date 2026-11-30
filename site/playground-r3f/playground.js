@@ -18,6 +18,7 @@ const listen = (target, type, handler) =>
 let host, previousFrame, resizeObserver;
 let revision = 0;
 let invocation = 0;
+let stopping = false;
 
 const URL_KEYS = Object.freeze({
   example: "example",
@@ -364,6 +365,8 @@ function tick(now) {
 }
 
 async function shutdown() {
+  if (stopping) return;
+  stopping = true;
   invocation++;
   listeners.abort();
   resizeObserver?.disconnect();
@@ -427,6 +430,7 @@ async function initialize() {
   const seed = readUrlState();
   loadExample(seed.exampleId, { ...seed, syncShare: false, run: false });
   const recover = (error) => {
+    if (stopping) return;
     void state.runtime?.renderer.setAnimationLoop(null);
     els.retryButton.hidden = false;
     els.runButton.disabled = true;
@@ -436,16 +440,27 @@ async function initialize() {
     const [width, height] = canvasSize();
     Object.assign(els.canvas, { width, height });
     const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
-    state.runtime = await Triode.create({
+    const runtime = await Triode.create({
       canvas: els.canvas, width, height, detectAudio: false, makeGlobal: false, autoLoop: false, forceWebGL,
       onError: error => error.stage === 'Device' ? recover(error) : report(error),
     });
-    host = await createSceneHost(state.runtime, report);
+    if (stopping) {
+      runtime.dispose();
+      return;
+    }
+    state.runtime = runtime;
+    const sceneHost = await createSceneHost(runtime, report);
+    if (stopping) {
+      await sceneHost.shutdown();
+      return;
+    }
+    host = sceneHost;
     resizeObserver = new ResizeObserver(() => host.resize(...canvasSize()));
     resizeObserver.observe(document.querySelector("#stage-frame"));
     listen(window, "resize", () => host.resize(...canvasSize()));
     window.observeTriodePlayground?.(state.runtime, host, () => state.runtime.renderer.getAnimationLoop(), { DataUtils, Mesh });
     await state.runtime.renderer.setAnimationLoop(tick);
+    if (stopping) return;
     loadExample(seed.exampleId, { ...seed, syncShare: false });
   } catch (error) {
     state.runtime?.dispose();

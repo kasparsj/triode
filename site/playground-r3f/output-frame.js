@@ -1,15 +1,19 @@
 import { withRendererState } from '../../src/output.js';
-import { validateDraw } from '../../src/tsl/renderer.js';
+import { drawWithShaderErrors, validateDraw } from '../../src/tsl/renderer.js';
 
-function drawFrame(runtime, graphs, writeTargets, stageMedia, candidatesOnly = false) {
+function drawFrame(runtime, graphs, scratch, stageMedia, candidatesOnly = false) {
+  const { renderer } = runtime;
   const slots = runtime.o.map((output, index) => ({
-    output, history: output.history, passes: output.passes, write: writeTargets[index],
+    output, history: output.history, passes: output.passes, target: scratch[index],
   }));
   const restoreMedia = stageMedia();
   try {
-    withRendererState(runtime.renderer, () => {
-      for (const { output, history, write } of slots) {
-        output.history = { read: history.read, write };
+    withRendererState(renderer, () => {
+      for (const { output, history, target } of slots) {
+        renderer.initRenderTarget(target);
+        // A partial draw must start with the previous contents of the write buffer.
+        renderer.copyTextureToTexture(history.write.texture, target.texture);
+        output.history = { read: history.read, write: target };
         if (graphs.has(output)) output.passes = graphs.get(output).passes;
       }
       const frame = runtime.frameState();
@@ -17,7 +21,7 @@ function drawFrame(runtime, graphs, writeTargets, stageMedia, candidatesOnly = f
         if (!candidatesOnly || graphs.has(output)) output.tick(frame);
       }
     });
-    return slots.map(({ output }) => output.history.read);
+    return slots.filter(({ output, target }) => output.history.read === target);
   } finally {
     for (const { output, history, passes } of slots) {
       output.history = history;
@@ -36,13 +40,18 @@ export async function validateCandidateFrame(runtime, graphs, stageMedia, hasMed
   }
 }
 
-export function drawCandidateFrame(runtime, graphs, stageMedia) {
-  const write = runtime.o.map(({ history }) => history.write);
-  const rendered = drawFrame(runtime, graphs, write, stageMedia);
-  for (let i = 0; i < runtime.o.length; i++) {
-    const output = runtime.o[i];
-    if (rendered[i] === write[i]) {
-      [output.history.read, output.history.write] = [output.history.write, output.history.read];
+export function drawCandidateFrame(runtime, graphs, stageMedia, assertCurrent) {
+  const scratch = runtime.o.map(({ history }) => history.write.clone());
+  try {
+    const rendered = drawWithShaderErrors(runtime.renderer, () => drawFrame(runtime, graphs, scratch, stageMedia));
+    assertCurrent();
+    for (const { history, target } of rendered) {
+      runtime.renderer.copyTextureToTexture(target.texture, history.write.texture);
     }
+    for (const { history } of rendered) {
+      [history.read, history.write] = [history.write, history.read];
+    }
+  } finally {
+    scratch.forEach(target => target.dispose());
   }
 }

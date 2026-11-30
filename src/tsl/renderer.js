@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  DataTexture, HalfFloatType, LinearSRGBColorSpace, NoBlending, NoToneMapping, RenderTarget,
+  DataTexture, getConsoleFunction, HalfFloatType, LinearSRGBColorSpace, NoBlending, NoToneMapping, RenderTarget, setConsoleFunction,
 } from 'three';
 import { NodeMaterial, QuadMesh, WebGPURenderer } from 'three/webgpu';
 import { texture, uv, vec2, vec4 } from 'three/tsl';
@@ -83,8 +83,10 @@ export function createBlit(initialTexture = emptyTexture) {
   };
 }
 
-export function createSignalPass(graph, registry, resolveTexture, previousOutput) {
-  const compiled = compileSignal(graph, registry, { resolveTexture, coordinates: signalUv(), previousOutput });
+export function createSignalPass(graph, registry, resolveTexture, previousOutput, transformPrevious) {
+  const compiled = compileSignal(graph, registry, {
+    resolveTexture, coordinates: signalUv(), previousOutput, transformPrevious,
+  });
   const quad = createQuad(asColor(compiled));
   return {
     draw(renderer, target, frame) {
@@ -95,35 +97,51 @@ export function createSignalPass(graph, registry, resolveTexture, previousOutput
   };
 }
 
-export async function validateDraw(renderer, draw) {
-  const device = renderer.backend.device;
+function shaderError(cause) {
+  return Object.assign(new Error(cause?.message ?? String(cause), { cause }), { stage: 'Shader' });
+}
+
+export function drawWithShaderErrors(renderer, draw) {
   const previous = renderer.debug.onShaderError;
-  let shaderError;
-  let pending;
-  if (device) {
-    device.pushErrorScope('validation');
-  } else {
+  const previousConsole = getConsoleFunction();
+  let problem;
+  setConsoleFunction((level, message, ...details) => {
+    if (level === 'error' && message.startsWith('THREE.TSL:')) problem ??= new Error(message);
+    else if (previousConsole) previousConsole(level, message, ...details);
+    else console[level](message, ...details);
+  });
+  if (!renderer.backend.device) {
     renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
-      shaderError = new Error([
+      problem ??= new Error([
         gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment),
       ].filter(Boolean).join('\n') || 'Shader program failed to link');
     };
   }
   try {
-    draw();
-  } catch (error) {
-    shaderError ??= error;
+    const result = draw();
+    if (problem) throw shaderError(problem);
+    return result;
+  } finally {
+    setConsoleFunction(previousConsole);
+    renderer.debug.onShaderError = previous;
+  }
+}
+
+export async function validateDraw(renderer, draw) {
+  const device = renderer.backend.device;
+  device?.pushErrorScope('validation');
+  let error;
+  let pending;
+  try {
+    drawWithShaderErrors(renderer, draw);
+  } catch (cause) {
+    error = cause?.stage === 'Shader' ? cause : shaderError(cause);
   } finally {
     // Pop before yielding so subsequent live frames run outside the candidate scope.
-    if (device) pending = device.popErrorScope();
-    else renderer.debug.onShaderError = previous;
+    pending = device?.popErrorScope();
   }
   const gpuError = await pending;
-  if (shaderError || gpuError) {
-    const error = new Error(shaderError?.message ?? gpuError.message, { cause: shaderError ?? gpuError });
-    error.stage = 'Shader';
-    throw error;
-  }
+  if (error || gpuError) throw error ?? shaderError(gpuError);
 }
 
 export function createPresentation() {

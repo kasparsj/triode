@@ -60234,7 +60234,7 @@ var<${access}> ${name} : ${structName};`;
       const normalized = normalizeOutput(destination, options2);
       const output2 = normalized.output ?? this.output ?? this.factory.defaultOutput;
       if (!(output2 == null ? void 0 : output2.renderTexture)) throw new TypeError("tex() requires a rendering output");
-      return output2.renderTexture(this.toGraph(), normalized.options, this.factory.registry);
+      return output2.renderTexture(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry);
     }
     texture(destination, options2) {
       return this.tex(destination, options2);
@@ -60401,7 +60401,7 @@ var<${access}> ${name} : ${structName};`;
     if (Array.isArray(value)) node.value.fromArray(value);
     else node.value = value;
   }
-  function compileSignal(graph, registry, { resolveTexture: resolveTexture2, coordinates, previousOutput }) {
+  function compileSignal(graph, registry, { resolveTexture: resolveTexture2, coordinates, previousOutput, transformPrevious }) {
     const updates = [];
     const textureNodes = /* @__PURE__ */ new Map();
     function sample(reference2) {
@@ -60416,7 +60416,8 @@ var<${access}> ${name} : ${structName};`;
       const { format, isRenderTargetTexture, isFramebufferTexture } = base.value;
       return (st) => {
         const uv2 = vec2(st.x, isRenderTargetTexture || isFramebufferTexture ? st.y.oneMinus() : st.y);
-        return samplerColor(base.sample(uv2), format);
+        const color2 = samplerColor(base.sample(uv2), format);
+        return reference2 === previousOutput && transformPrevious ? transformPrevious(color2) : color2;
       };
     }
     function build(signal) {
@@ -60586,8 +60587,13 @@ var<${access}> ${name} : ${structName};`;
       dispose: quad.dispose
     };
   }
-  function createSignalPass(graph, registry, resolveTexture2, previousOutput) {
-    const compiled = compileSignal(graph, registry, { resolveTexture: resolveTexture2, coordinates: signalUv(), previousOutput });
+  function createSignalPass(graph, registry, resolveTexture2, previousOutput, transformPrevious) {
+    const compiled = compileSignal(graph, registry, {
+      resolveTexture: resolveTexture2,
+      coordinates: signalUv(),
+      previousOutput,
+      transformPrevious
+    });
     const quad = createQuad(asColor(compiled));
     return {
       draw(renderer, target, frame) {
@@ -61569,13 +61575,18 @@ var<${access}> ${name} : ${structName};`;
     withRendererState(renderer, () => {
       renderer.setRenderTarget(target);
       renderer.setClearColor(0, 0);
-      renderer.clear();
+      renderer.clear(true, target.depthBuffer, target.stencilBuffer);
     });
   }
-  function createFade({ amount = 1, color: color2 = 0 }) {
+  function fadeSettings(amount = 0, color2 = 0) {
+    return { amount: uniform(amount), color: uniform(new Color(color2)) };
+  }
+  function fadeSample(sample, { amount, color: color2 }) {
+    return mix(sample, vec4(color2, 1), amount.lessThan(1).select(amount.max(0), 0));
+  }
+  function createFadePass(outputFade, graphFade) {
     const previous = texture(emptyTexture, uv$1()).setUpdateMatrix(false);
-    const tint = uniform(new Color(color2));
-    const quad = createQuad(mix(previous, vec4(tint, 1), amount));
+    const quad = createQuad(fadeSample(fadeSample(previous, outputFade), graphFade));
     return {
       draw(renderer, target, prior) {
         previous.value = prior.texture;
@@ -61597,16 +61608,16 @@ var<${access}> ${name} : ${structName};`;
       this.clearNow();
     }
     autoClear(amount = 1, color2 = 0) {
-      var _a;
-      (_a = this.outputFade) == null ? void 0 : _a.dispose();
-      this.outputFade = amount > 0 ? createFade({ amount, color: color2 }) : null;
+      this.outputFade ?? (this.outputFade = fadeSettings());
+      this.outputFade.amount.value = amount;
+      this.outputFade.color.value.set(color2);
       return this;
     }
     clear(amount, color2) {
       return this.autoClear(amount, color2);
     }
     createFbo(options2 = {}) {
-      return createTarget(this.synth.width, this.synth.height, options2);
+      return fbo({ width: this.synth.width, height: this.synth.height, ...options2 });
     }
     resize(width, height) {
       this.history.read.setSize(width, height);
@@ -61620,14 +61631,23 @@ var<${access}> ${name} : ${structName};`;
       const { renderTarget, autoClear, viewport: viewport2, fx, layers } = options2;
       if (layers != null) throw new TypeError("Compose signals with layer() or render an explicit scene");
       if (fx != null) throw new TypeError("Composer effects run in the archived GLSL Playground. Use a TSL transform in Triode.");
-      const signal = createSignalPass(graph, registry, resolveTexture, this);
-      const fade2 = autoClear && createFade(typeof autoClear === "number" ? { amount: autoClear } : autoClear);
+      const outputFade = this.outputFade ?? (this.outputFade = fadeSettings());
+      const settings = typeof autoClear === "number" ? { amount: autoClear } : autoClear;
+      const graphFade = fadeSettings((settings == null ? void 0 : settings.amount) ?? 0, settings == null ? void 0 : settings.color);
+      const transformPrevious = (sample) => fadeSample(fadeSample(sample, outputFade), graphFade);
+      const signal = createSignalPass(graph, registry, resolveTexture, this, transformPrevious);
+      const fade2 = viewport2 && createFadePass(outputFade, graphFade);
       const pass = {
         renderTarget,
         draw: (renderer, target, frame) => {
           target = renderTarget ?? target;
-          if (fade2) fade2.draw(renderer, target, this.history.read);
+          const outputAmount = outputFade.amount.value;
+          const graphAmount = graphFade.amount.value;
+          if (outputAmount >= 1 || graphAmount >= 1) clearTarget(renderer, target);
           if (viewport2) {
+            if (fade2 && (outputAmount > 0 && outputAmount < 1 || graphAmount > 0 && graphAmount < 1)) {
+              fade2.draw(renderer, target, this.history.read);
+            }
             const { x: x2, y, width, height } = viewport2;
             const saved = target.viewport.clone();
             target.viewport.set(x2, y, width, height);
@@ -61663,24 +61683,37 @@ var<${access}> ${name} : ${structName};`;
       clearTarget(this.synth.renderer, this.history.write);
     }
     tick(frame = this.synth.frameState()) {
-      var _a;
       const active = this.passes.filter((pass) => pass.enabled !== false);
       if (active.length === 0) return;
       const { renderer } = this.synth;
       const { read, write } = this.history;
-      (_a = this.outputFade) == null ? void 0 : _a.draw(renderer, write, read);
       for (const pass of active) pass.draw(renderer, write, frame);
       if (active.some((pass) => !pass.renderTarget)) [this.history.read, this.history.write] = [write, read];
     }
     renderTexture(graph, options2 = {}, registry) {
       var _a;
-      const { render = true, stop = false, disposePrev = true, fbo: fboOptions, renderTarget } = options2;
-      const target = renderTarget ?? this.createFbo(fboOptions);
+      const {
+        render = true,
+        stop = true,
+        disposePrev = true,
+        fbo: fboOptions,
+        renderTarget,
+        autoClear,
+        viewport: viewport2,
+        ...textureOptions
+      } = options2;
+      const target = renderTarget ?? this.createFbo({ ...textureOptions, ...fboOptions });
       let prepared;
       try {
-        prepared = this.prepareGraph(graph, {}, registry);
-        if (render) withRendererState(this.synth.renderer, () => {
-          for (const pass of prepared.passes) pass.draw(this.synth.renderer, target, this.synth.frameState());
+        prepared = this.prepareGraph(graph, { autoClear, viewport: viewport2 }, registry);
+        withRendererState(this.synth.renderer, () => {
+          const renderer = this.synth.renderer;
+          const frame = this.synth.frameState();
+          for (const pass of prepared.passes) pass.draw(renderer, target, frame);
+          if (render) {
+            for (const pass of prepared.passes) pass.draw(renderer, this.history.write, frame);
+            [this.history.read, this.history.write] = [this.history.write, this.history.read];
+          }
         });
       } catch (error2) {
         if (!renderTarget) target.dispose();
@@ -61699,12 +61732,10 @@ var<${access}> ${name} : ${structName};`;
       return target.texture;
     }
     dispose() {
-      var _a;
       this.stop();
       this.history.read.dispose();
       this.history.write.dispose();
       for (const target of this.ownedTargets ?? []) target.dispose();
-      (_a = this.outputFade) == null ? void 0 : _a.dispose();
     }
   }
   const textures = {};
@@ -61941,36 +61972,33 @@ var<${access}> ${name} : ${structName};`;
     }, matOptions)));
     const plane = scene.children[0];
     const renderer = getRuntime().renderer;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(renderTarget);
-    renderer.setViewport(0, 0, texWidth, texHeight);
-    renderer.render(scene, camera);
-    if (x2 > 1) {
-      texture2.repeat.x = -1;
-      texture2.offset.x = 1;
-      plane.material.needsUpdate = true;
-      renderer.setViewport(texWidth - 1, 0, texWidth, texHeight);
-      renderer.render(scene, camera);
-      if (y > 1) {
-        texture2.repeat.y = -1;
-        texture2.offset.y = 1;
-        plane.material.needsUpdate = true;
-        renderer.setViewport(texWidth - 1, texHeight - 1, texWidth, texHeight);
-        renderer.render(scene, camera);
-      }
-      texture2.repeat.set(1, 1);
-      texture2.offset.set(0, 0);
+    const viewport2 = renderTarget.viewport.clone();
+    const repeat2 = texture2.repeat.clone();
+    const offset = texture2.offset.clone();
+    try {
+      withRendererState(renderer, () => {
+        renderer.autoClear = false;
+        for (let row = 0; row < y; row++) {
+          for (let col = 0; col < x2; col++) {
+            texture2.repeat.set(col % 2 ? -repeat2.x : repeat2.x, row % 2 ? -repeat2.y : repeat2.y);
+            texture2.offset.set(offset.x + (col % 2 ? repeat2.x : 0), offset.y + (row % 2 ? repeat2.y : 0));
+            renderTarget.viewport.set(col * (texWidth - 1), row * (texHeight - 1), texWidth, texHeight);
+            renderer.setRenderTarget(renderTarget);
+            renderer.render(scene, camera);
+          }
+        }
+      });
+    } catch (error2) {
+      renderTarget.dispose();
+      throw error2;
+    } finally {
+      renderTarget.viewport.copy(viewport2);
+      texture2.repeat.copy(repeat2);
+      texture2.offset.copy(offset);
+      if (texture2.matrixAutoUpdate) texture2.updateMatrix();
+      plane.material.dispose();
+      plane.geometry.dispose();
     }
-    if (y > 1) {
-      texture2.repeat.y = -1;
-      texture2.offset.y = 1;
-      plane.material.needsUpdate = true;
-      renderer.setViewport(0, texHeight - 1, texWidth, texHeight);
-      renderer.render(scene, camera);
-    }
-    renderer.autoClear = true;
-    renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
-    renderer.setRenderTarget(null);
     return renderTarget.texture;
   };
   const pointsym = (texture2, options2 = {}) => {
@@ -61988,17 +62016,26 @@ var<${access}> ${name} : ${structName};`;
     const scene = createQuadScene(new MeshBasicMaterial());
     const plane = scene.children[0];
     const renderer = getRuntime().renderer;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(renderTarget);
-    textures2.forEach((texture2, index) => {
-      plane.material.map = texture2;
-      plane.material.needsUpdate = true;
-      renderer.setViewport(index * width, 0, width, height);
-      renderer.render(scene, camera);
-    });
-    renderer.autoClear = true;
-    renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
-    renderer.setRenderTarget(null);
+    const viewport2 = renderTarget.viewport.clone();
+    try {
+      withRendererState(renderer, () => {
+        renderer.autoClear = false;
+        textures2.forEach((texture2, index) => {
+          plane.material.map = texture2;
+          plane.material.needsUpdate = true;
+          renderTarget.viewport.set(index * width, 0, width, height);
+          renderer.setRenderTarget(renderTarget);
+          renderer.render(scene, camera);
+        });
+      });
+    } catch (error2) {
+      renderTarget.dispose();
+      throw error2;
+    } finally {
+      renderTarget.viewport.copy(viewport2);
+      plane.material.dispose();
+      plane.geometry.dispose();
+    }
     const tex = renderTarget.texture;
     tex.userData.width = width;
     tex.userData.height = height;

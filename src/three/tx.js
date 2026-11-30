@@ -268,43 +268,35 @@ const mirror1 = (texture, x = 2, y = 2, options = {}) => {
         map: texture,
     }, matOptions)));
     const plane = scene.children[0];
-
     const renderer = getRuntime().renderer;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(renderTarget);
-    renderer.setViewport(0, 0, texWidth, texHeight);
-    renderer.render(scene, camera);
+    const viewport = renderTarget.viewport.clone();
+    const repeat = texture.repeat.clone();
+    const offset = texture.offset.clone();
 
-    if (x > 1) {
-        texture.repeat.x = -1;
-        texture.offset.x = 1;
-        plane.material.needsUpdate = true;
-        renderer.setViewport(texWidth - 1, 0, texWidth, texHeight);
-        renderer.render(scene, camera);
-
-        if (y > 1) {
-            texture.repeat.y = -1;
-            texture.offset.y = 1;
-            plane.material.needsUpdate = true;
-            renderer.setViewport(texWidth - 1, texHeight-1, texWidth, texHeight);
-            renderer.render(scene, camera);
-        }
-
-        texture.repeat.set(1, 1);
-        texture.offset.set(0, 0);
+    try {
+        withRendererState(renderer, () => {
+            renderer.autoClear = false;
+            for (let row = 0; row < y; row++) {
+                for (let col = 0; col < x; col++) {
+                    texture.repeat.set(col % 2 ? -repeat.x : repeat.x, row % 2 ? -repeat.y : repeat.y);
+                    texture.offset.set(offset.x + (col % 2 ? repeat.x : 0), offset.y + (row % 2 ? repeat.y : 0));
+                    renderTarget.viewport.set(col * (texWidth - 1), row * (texHeight - 1), texWidth, texHeight);
+                    renderer.setRenderTarget(renderTarget);
+                    renderer.render(scene, camera);
+                }
+            }
+        });
+    } catch (error) {
+        renderTarget.dispose();
+        throw error;
+    } finally {
+        renderTarget.viewport.copy(viewport);
+        texture.repeat.copy(repeat);
+        texture.offset.copy(offset);
+        if (texture.matrixAutoUpdate) texture.updateMatrix();
+        plane.material.dispose();
+        plane.geometry.dispose();
     }
-
-    if (y > 1) {
-        texture.repeat.y = -1;
-        texture.offset.y = 1;
-        plane.material.needsUpdate = true;
-        renderer.setViewport(0, texHeight-1, texWidth, texHeight);
-        renderer.render(scene, camera);
-    }
-
-    renderer.autoClear = true;
-    renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
-    renderer.setRenderTarget(null);
 
     return renderTarget.texture;
 }
@@ -367,18 +359,26 @@ const atlas = (textures, options = {}) => {
     const plane = scene.children[0];
 
     const renderer = getRuntime().renderer;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(renderTarget);
-    textures.forEach((texture, index) => {
-        plane.material.map = texture;
-        plane.material.needsUpdate = true;
-        renderer.setViewport(index * width, 0, width, height);
-        renderer.render(scene, camera);
-    });
-
-    renderer.autoClear = true;
-    renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
-    renderer.setRenderTarget(null);
+    const viewport = renderTarget.viewport.clone();
+    try {
+        withRendererState(renderer, () => {
+            renderer.autoClear = false;
+            textures.forEach((texture, index) => {
+                plane.material.map = texture;
+                plane.material.needsUpdate = true;
+                renderTarget.viewport.set(index * width, 0, width, height);
+                renderer.setRenderTarget(renderTarget);
+                renderer.render(scene, camera);
+            });
+        });
+    } catch (error) {
+        renderTarget.dispose();
+        throw error;
+    } finally {
+        renderTarget.viewport.copy(viewport);
+        plane.material.dispose();
+        plane.geometry.dispose();
+    }
 
     const tex = renderTarget.texture;
     tex.userData.width = width;

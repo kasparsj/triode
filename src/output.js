@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Color, Vector4 } from 'three';
 import { mix, texture, uniform, uv, vec4 } from 'three/tsl';
+import { fbo } from './three/tx.js';
 import {
   createQuad, createSignalPass, createTarget, emptyTexture,
 } from './tsl/renderer.js';
@@ -35,14 +36,22 @@ export function clearTarget(renderer, target) {
   withRendererState(renderer, () => {
     renderer.setRenderTarget(target);
     renderer.setClearColor(0, 0);
-    renderer.clear();
+    renderer.clear(true, target.depthBuffer, target.stencilBuffer);
   });
 }
 
-function createFade({ amount = 1, color = 0 }) {
+function fadeSettings(amount = 0, color = 0) {
+  return { amount: uniform(amount), color: uniform(new Color(color)) };
+}
+
+function fadeSample(sample, { amount, color }) {
+  // A full clear affects the destination. A partial clear also fades feedback.
+  return mix(sample, vec4(color, 1), amount.lessThan(1).select(amount.max(0), 0));
+}
+
+function createFadePass(outputFade, graphFade) {
   const previous = texture(emptyTexture, uv()).setUpdateMatrix(false);
-  const tint = uniform(new Color(color));
-  const quad = createQuad(mix(previous, vec4(tint, 1), amount));
+  const quad = createQuad(fadeSample(fadeSample(previous, outputFade), graphFade));
   return {
     draw(renderer, target, prior) {
       previous.value = prior.texture;
@@ -66,8 +75,9 @@ export default class Output {
   }
 
   autoClear(amount = 1, color = 0) {
-    this.outputFade?.dispose();
-    this.outputFade = amount > 0 ? createFade({ amount, color }) : null;
+    this.outputFade ??= fadeSettings();
+    this.outputFade.amount.value = amount;
+    this.outputFade.color.value.set(color);
     return this;
   }
 
@@ -76,7 +86,7 @@ export default class Output {
   }
 
   createFbo(options = {}) {
-    return createTarget(this.synth.width, this.synth.height, options);
+    return fbo({ width: this.synth.width, height: this.synth.height, ...options });
   }
 
   resize(width, height) {
@@ -93,14 +103,23 @@ export default class Output {
     const { renderTarget, autoClear, viewport, fx, layers } = options;
     if (layers != null) throw new TypeError('Compose signals with layer() or render an explicit scene');
     if (fx != null) throw new TypeError('Composer effects run in the archived GLSL Playground. Use a TSL transform in Triode.');
-    const signal = createSignalPass(graph, registry, resolveTexture, this);
-    const fade = autoClear && createFade(typeof autoClear === 'number' ? { amount: autoClear } : autoClear);
+    const outputFade = this.outputFade ??= fadeSettings();
+    const settings = typeof autoClear === 'number' ? { amount: autoClear } : autoClear;
+    const graphFade = fadeSettings(settings?.amount ?? 0, settings?.color);
+    const transformPrevious = sample => fadeSample(fadeSample(sample, outputFade), graphFade);
+    const signal = createSignalPass(graph, registry, resolveTexture, this, transformPrevious);
+    const fade = viewport && createFadePass(outputFade, graphFade);
     const pass = {
       renderTarget,
       draw: (renderer, target, frame) => {
         target = renderTarget ?? target;
-        if (fade) fade.draw(renderer, target, this.history.read);
+        const outputAmount = outputFade.amount.value;
+        const graphAmount = graphFade.amount.value;
+        if (outputAmount >= 1 || graphAmount >= 1) clearTarget(renderer, target);
         if (viewport) {
+          if (fade && (outputAmount > 0 && outputAmount < 1 || graphAmount > 0 && graphAmount < 1)) {
+            fade.draw(renderer, target, this.history.read);
+          }
           const { x, y, width, height } = viewport;
           const saved = target.viewport.clone();
           target.viewport.set(x, y, width, height);
@@ -139,19 +158,27 @@ export default class Output {
     if (active.length === 0) return;
     const { renderer } = this.synth;
     const { read, write } = this.history;
-    this.outputFade?.draw(renderer, write, read);
     for (const pass of active) pass.draw(renderer, write, frame);
     if (active.some(pass => !pass.renderTarget)) [this.history.read, this.history.write] = [write, read];
   }
 
   renderTexture(graph, options = {}, registry) {
-    const { render = true, stop = false, disposePrev = true, fbo: fboOptions, renderTarget } = options;
-    const target = renderTarget ?? this.createFbo(fboOptions);
+    const {
+      render = true, stop = true, disposePrev = true, fbo: fboOptions, renderTarget,
+      autoClear, viewport, ...textureOptions
+    } = options;
+    const target = renderTarget ?? this.createFbo({ ...textureOptions, ...fboOptions });
     let prepared;
     try {
-      prepared = this.prepareGraph(graph, {}, registry);
-      if (render) withRendererState(this.synth.renderer, () => {
-        for (const pass of prepared.passes) pass.draw(this.synth.renderer, target, this.synth.frameState());
+      prepared = this.prepareGraph(graph, { autoClear, viewport }, registry);
+      withRendererState(this.synth.renderer, () => {
+        const renderer = this.synth.renderer;
+        const frame = this.synth.frameState();
+        for (const pass of prepared.passes) pass.draw(renderer, target, frame);
+        if (render) {
+          for (const pass of prepared.passes) pass.draw(renderer, this.history.write, frame);
+          [this.history.read, this.history.write] = [this.history.write, this.history.read];
+        }
       });
     } catch (error) {
       if (!renderTarget) target.dispose();
@@ -175,6 +202,5 @@ export default class Output {
     this.history.read.dispose();
     this.history.write.dispose();
     for (const target of this.ownedTargets ?? []) target.dispose();
-    this.outputFade?.dispose();
   }
 }

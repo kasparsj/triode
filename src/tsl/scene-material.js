@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, LineSegments,
+  BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, Line, LineSegments,
   NoBlending, Sprite,
 } from 'three';
 import { LineBasicNodeMaterial, MeshBasicNodeMaterial, MeshPhongNodeMaterial, PointsNodeMaterial } from 'three/webgpu';
@@ -36,12 +36,9 @@ export function createDisplacedMaterial(source, amount, wireframe) {
 }
 
 function closeLoop(position) {
-  const closed = new Float32Array(position.count * 6);
-  for (let i = 0; i < position.count; i++) {
-    const next = (i + 1) % position.count;
-    closed.set(position.array.subarray(i * 3, i * 3 + 3), i * 6);
-    closed.set(position.array.subarray(next * 3, next * 3 + 3), i * 6 + 3);
-  }
+  const closed = new Float32Array(position.array.length + 3);
+  closed.set(position.array);
+  closed.set(position.array.subarray(0, 3), position.array.length);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(closed, 3));
   return geometry;
@@ -82,7 +79,7 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
     object = new Sprite(material);
     object.count = input.count;
   } else {
-    object = new LineSegments(geometry, material);
+    object = style === 'loop' ? new Line(geometry, material) : new LineSegments(geometry, material);
   }
   object.frustumCulled = false;
   return {

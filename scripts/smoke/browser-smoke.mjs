@@ -54,6 +54,10 @@ const resolvePath = (requestPath) => {
 const server = createServer(async (req, res) => {
   try {
     const urlPath = req.url || "/";
+    if (urlPath === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
     const filePath = resolvePath(
       urlPath === "/" ? "/examples/quickstart.html" : urlPath,
     );

@@ -125,6 +125,7 @@ export async function createSceneHost(runtime, onError) {
   const sourceOwners = new Map();
   const functions = new Map();
   let disposed = false;
+  let drawingJob = null;
 
   function mount() {
     store = root.render(
@@ -459,14 +460,22 @@ export async function createSceneHost(runtime, onError) {
     job.validating = true;
     job.width = runtime.width;
     job.height = runtime.height;
-    for (const { candidate } of job.graphs.values()) {
-      if (!candidate) continue;
-      if (candidate.error) throw candidate.error;
-      trialAnimation(candidate, delta / 1000);
+    job.publication = publication;
+    job.sizeChanged = false;
+    let validation;
+    drawingJob = job;
+    try {
+      for (const { candidate } of job.graphs.values()) {
+        if (!candidate) continue;
+        if (candidate.error) throw candidate.error;
+        trialAnimation(candidate, delta / 1000);
+      }
+      validation = job.graphs.size || job.media.size
+        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0)
+        : Promise.resolve();
+    } finally {
+      drawingJob = null;
     }
-    const validation = job.graphs.size || job.media.size
-      ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0)
-      : Promise.resolve();
     validation.then(() => {
       if (job.finished) return;
       job.validating = false;
@@ -474,6 +483,7 @@ export async function createSceneHost(runtime, onError) {
     }, error => {
       if (!job.finished) rejectDraw(job, error);
     });
+    if (job.lease.signal.aborted) job.abort();
   }
 
   function run(lease, evaluate) {
@@ -484,6 +494,7 @@ export async function createSceneHost(runtime, onError) {
       width: runtime.width, height: runtime.height,
     };
     function discard() {
+      if (job.finished) return;
       job.finished = true;
       job.lifetime.abort();
       for (const { pending } of job.media.values()) pending.then(disposeMedia, () => {});
@@ -496,6 +507,7 @@ export async function createSceneHost(runtime, onError) {
       job.resolve = resolve;
       job.reject = reject;
       job.abort = () => {
+        if (drawingJob === job) return;
         waiting.delete(job);
         discard();
         reject(lease.signal.reason);
@@ -531,13 +543,14 @@ export async function createSceneHost(runtime, onError) {
     const job = [...waiting].find(job => !job.validating);
     if (!job) return drawOutputs();
 
-    if (!job.validated || job.width !== runtime.width || job.height !== runtime.height) {
+    if (!job.validated || job.width !== runtime.width || job.height !== runtime.height || job.publication !== publication) {
       try { validate(job, delta); }
       catch (error) { rejectDraw(job, error); }
       return drawOutputs();
     }
 
     const rollbacks = [];
+    drawingJob = job;
     try {
       job.lease.signal.throwIfAborted();
       if (job.record) {
@@ -555,11 +568,23 @@ export async function createSceneHost(runtime, onError) {
         rollbacks.push(prepareVisibleScene(candidate, committed.get(output)));
         if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
       }
-      drawCandidateFrame(runtime, job.graphs, () => stageMedia(job));
+      if (job.graphs.size || job.media.size) {
+        drawCandidateFrame(runtime, job.graphs, () => stageMedia(job), () => {
+          job.lease.signal.throwIfAborted();
+          if (job.width !== runtime.width || job.height !== runtime.height || job.sizeChanged) {
+            throw new Error('Stage resized during cue publication');
+          }
+        });
+      } else {
+        drawOutputs();
+        job.lease.signal.throwIfAborted();
+      }
     } catch (error) {
       for (const rollback of rollbacks.reverse()) rollback();
       rejectDraw(job, error);
       return false;
+    } finally {
+      drawingJob = null;
     }
 
     waiting.delete(job);
@@ -640,6 +665,11 @@ export async function createSceneHost(runtime, onError) {
 
   function resize(width, height) {
     if (disposed) return;
+    if (drawingJob && (width !== runtime.width || height !== runtime.height)) {
+      drawingJob.sizeChanged = true;
+      queueMicrotask(() => resize(width, height));
+      return;
+    }
     if (width !== runtime.width || height !== runtime.height) {
       store.getState().setSize(width, height);
       runtime.setResolution(width, height);
@@ -655,6 +685,10 @@ export async function createSceneHost(runtime, onError) {
 
   function shutdown() {
     if (disposed) return;
+    if (drawingJob) {
+      admissions.shutdown();
+      return Promise.resolve().then(shutdown);
+    }
     disposed = true;
     runtime._drawOutputs = drawOutputs;
     const cancellation = new Error('Scene host is shut down');

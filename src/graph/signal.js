@@ -43,7 +43,7 @@ export class Signal {
     const normalized = normalizeOutput(destination, options);
     const output = normalized.output ?? this.output ?? this.factory.defaultOutput;
     if (!output?.renderTexture) throw new TypeError('tex() requires a rendering output');
-    return output.renderTexture(this.toGraph(), normalized.options, this.factory.registry);
+    return output.renderTexture(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry);
   }
 
   texture(destination, options) {

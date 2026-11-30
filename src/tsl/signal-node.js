@@ -52,7 +52,7 @@ function assignUniform(node, value) {
   else node.value = value;
 }
 
-export function compileSignal(graph, registry, { resolveTexture, coordinates, previousOutput }) {
+export function compileSignal(graph, registry, { resolveTexture, coordinates, previousOutput, transformPrevious }) {
   const updates = [];
   const textureNodes = new Map();
   function sample(reference) {
@@ -65,7 +65,8 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
     const { format, isRenderTargetTexture, isFramebufferTexture } = base.value;
     return st => {
       const uv = vec2(st.x, isRenderTargetTexture || isFramebufferTexture ? st.y.oneMinus() : st.y);
-      return samplerColor(base.sample(uv), format);
+      const color = samplerColor(base.sample(uv), format);
+      return reference === previousOutput && transformPrevious ? transformPrevious(color) : color;
     };
   }
 

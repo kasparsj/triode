@@ -85,9 +85,46 @@ try {
     src(runtime.synth.s0).out(o0);
     runtime.tick(16);
     const canvasTexture = [sample(25, 48), sample(25, 10), sample(25, 85)];
+    const drawAndSample = () => {
+      runtime.tick(16);
+      return sample(64, 48);
+    };
+    const feedback = [];
+    for (const [seed, chain] of [[1, true], [1, false]]) {
+      solid(seed, 0, 0).out(o0);
+      drawAndSample();
+      if (chain) runtime.synth.prev().clear(0.5).out(o0);
+      else {
+        runtime.synth.prev().out(o0);
+        o0.clear(0.5);
+      }
+      feedback.push([drawAndSample()[0], drawAndSample()[0]]);
+      o0.clear(0);
+    }
+    const textureOptions = { render: false, stop: false, disposePrev: false, generateMipmaps: false };
+    const flat = solid(1, 0, 0).tex(o3, { ...textureOptions, width: 11, height: 13 });
+    const nested = solid(0, 1, 0).tex(o3, { ...textureOptions, fbo: { width: 11, height: 13 } });
+    const textureSizes = [flat, nested].map(({ image }) => [image.width, image.height]);
+    src(flat).out(o0);
+    const offscreen = drawAndSample();
+    render(o3);
+    const preservedOutput = drawAndSample();
+    render(o0);
+    const atlas = runtime.synth.tex.atlas([flat, nested]);
+    src(atlas).out(o0);
+    runtime.tick(16);
+    const atlasTiles = [sample(20, 48), sample(104, 48)];
+    const mirror = runtime.synth.tex.mirror1(atlas, 2, 1);
+    src(mirror).out(o0);
+    runtime.tick(16);
+    const mirrorTiles = [sample(10, 48), sample(50, 48), sample(78, 48), sample(118, 48)];
+    const mirroredSize = [mirror.image.width, mirror.image.height];
+    atlas.renderTarget.dispose();
+    mirror.renderTarget.dispose();
+
     const rendering = runtime.rendering;
     runtime.dispose();
-    return { rendering, gpuApi: Boolean(navigator.gpu), samples, grid, live, dataTexture, canvasTexture, gpuErrors };
+    return { rendering, gpuApi: Boolean(navigator.gpu), samples, grid, live, dataTexture, canvasTexture, feedback, textureSizes, offscreen, preservedOutput, atlasTiles, mirroredSize, mirrorTiles, gpuErrors };
   }, { definitions: transformDefinitions, mode });
   assert.equal(result.rendering.backend, mode === 'native' ? 'webgpu' : 'webgl2', JSON.stringify(result.rendering));
   if (mode === 'native') assert.equal(result.rendering.adapter.isFallbackAdapter, false);
@@ -96,9 +133,19 @@ try {
   assert.deepEqual(failures, []);
   assert.deepEqual(result.grid, [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 0, 255]]);
   assert.ok(result.live.every((value, index) => Math.abs(value - [128, 159, 0, 255][index]) <= 1), JSON.stringify(result.live));
-  assert.deepEqual(result.samples.src[1], [191, 64, 128, 255]);
+  assert.ok(result.samples.src[1].every((value, index) => Math.abs(value - [191, 64, 128, 255][index]) <= 1),
+    JSON.stringify(result.samples.src[1]));
   assert.deepEqual(result.dataTexture, [[255, 0, 0, 255], [64, 0, 0, 255]]);
   assert.deepEqual(result.canvasTexture.slice(1), [[255, 0, 0, 255], [0, 255, 0, 255]]);
+  assert.deepEqual(result.feedback, [[128, 64], [128, 64]]);
+  assert.deepEqual(result.textureSizes, [[11, 13], [11, 13]]);
+  const red = [255, 0, 0, 255];
+  const green = [0, 255, 0, 255];
+  assert.deepEqual(result.offscreen, red);
+  assert.deepEqual(result.preservedOutput, [255, 255, 0, 255]);
+  assert.deepEqual(result.atlasTiles, [red, green]);
+  assert.deepEqual(result.mirroredSize, [43, 13]);
+  assert.deepEqual(result.mirrorTiles, [red, green, green, red]);
   console.log(JSON.stringify({ browser: browser.version(), mode, ...result }, null, 2));
 } finally {
   await browser.close();

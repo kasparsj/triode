@@ -23,7 +23,8 @@ export class ScenePass {
       renderer.setRenderTarget(target);
       renderer.setScissorTest(false);
       renderer.setClearColor(0, this.clearAlpha);
-      renderer.clear();
+      // WebGL clears depth and stencil together when both flags are set.
+      renderer.clear(true, target.depthBuffer, target.stencilBuffer);
       renderer.render(this.scene, this.camera);
     });
   }

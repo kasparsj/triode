@@ -201,6 +201,10 @@ const resolvePath = (requestPath) => {
 const server = createServer(async (req, res) => {
   try {
     const urlPath = req.url || "/";
+    if (urlPath === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
     if (urlPath.split("?")[0] === smokePath) {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",

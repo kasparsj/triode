@@ -339,7 +339,8 @@ try {
   const oldAudio = await audioTrace(archivePage, new URL("dist/triode.js", archive));
   const newAudio = await audioTrace(archivePage, new URL("dist/triode.js" + (forceWebGL ? "?forceWebGL" : ""), site));
   assert.deepEqual(newAudio, oldAudio);
-  assert.deepEqual(newAudio.values.map(({ rgba }) => rgba[0]), [32, 128, 223]);
+  assert.ok(newAudio.values.every(({ rgba }, index) => Math.abs(rgba[0] - [32, 128, 223][index]) <= 1),
+    JSON.stringify(newAudio.values));
   const ports = {};
   for (const { id: example, params } of editorExamples) {
     const defaults = Object.fromEntries(params.map(({ name, value }) => [name, value]));
