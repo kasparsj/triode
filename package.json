@@ -15,6 +15,10 @@
     "./src/glsl/glsl-functions.js": {
       "import": "./src/glsl/glsl-functions.js",
       "require": "./src/glsl/glsl-functions.js"
+    },
+    "./graph": {
+      "types": "./src/graph/index.d.ts",
+      "import": "./src/graph/index.js"
     }
   },
   "unpkg": "./dist/triode.js",
