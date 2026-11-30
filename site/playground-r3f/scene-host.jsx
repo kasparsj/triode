@@ -128,6 +128,8 @@ export async function createSceneHost(runtime, onError) {
   const waiting = new Set();
   const sourceOwners = new Map();
   const textureOwners = new Map();
+  const cueTargets = new WeakSet();
+  const functionTextures = new WeakMap();
   const functions = new Map();
   let disposed = false;
   let drawingJob = null;
@@ -326,6 +328,18 @@ export async function createSceneHost(runtime, onError) {
     function bindGenerator(name, generate) {
       scope[name] = (...args) => {
         const chain = generate(...args);
+        const trackTextures = (definition, inputs) => {
+          for (const target of functionTextures.get(definition.node) ?? []) job.targets.add(target);
+          for (const input of inputs) {
+            if (input?.isTexture && cueTargets.has(input.renderTarget)) job.targets.add(input.renderTarget);
+          }
+        };
+        trackTextures(chain.steps[0].definition, args);
+        const append = chain.append.bind(chain);
+        chain.append = (definition, inputs) => {
+          trackTextures(definition, inputs);
+          return append(definition, inputs);
+        };
         chain.out = (output, options) => {
           lease.signal.throwIfAborted();
           const prepared = chain._prepareOutput(output, options);
@@ -355,6 +369,7 @@ export async function createSceneHost(runtime, onError) {
             throw new Error('Cue textures render offscreen. Use out() to update an output.');
           }
           const target = output.createFbo({ ...textureOptions, ...fbo });
+          cueTargets.add(target);
           job.targets.add(target);
           const validation = validateDraw(renderer, () => {
             output.renderTexture(chain.toGraph(), {
@@ -418,6 +433,7 @@ export async function createSceneHost(runtime, onError) {
       if (Object.hasOwn(scope, name) && !Object.hasOwn(registry.generators, name)) {
         throw new Error('Reserved cue binding: ' + name);
       }
+      for (const target of functionTextures.get(definition.node) ?? []) job.targets.add(target);
       registry.setFunction({ ...definition });
       job.functions.set(name, definition);
     };
@@ -523,13 +539,13 @@ export async function createSceneHost(runtime, onError) {
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
+    textureOwners.set(job, job.targets);
     function discard() {
       if (job.finished) return;
       job.finished = true;
       job.lifetime.abort();
       job.frame?.dispose();
-      for (const target of job.targets) target.dispose();
-      job.targets.clear();
+      replaceTextureOwners([job]);
       for (const { pending } of job.media.values()) pending.then(disposeMedia, () => {});
       job.media.clear();
       for (const graph of job.graphs.values()) discardGraph(graph);
@@ -574,19 +590,24 @@ export async function createSceneHost(runtime, onError) {
     });
   }
 
+  function replaceTextureOwners(owners, targets) {
+    const retired = new Set();
+    for (const owner of owners) {
+      for (const target of textureOwners.get(owner) ?? []) retired.add(target);
+      if (targets?.size) textureOwners.set(owner, targets);
+      else textureOwners.delete(owner);
+    }
+    const active = new Set([...textureOwners.values()].flatMap(owned => [...owned]));
+    for (const target of retired) if (!active.has(target)) target.dispose();
+  }
+
   function transferTextures(job) {
     const owners = [
       ...job.graphs.keys(), ...job.hooks.keys(),
       ...Array.from(job.functions.keys(), name => 'function:' + name),
     ];
-    const retired = new Set(owners.length ? [] : job.targets);
-    for (const owner of owners) {
-      for (const target of textureOwners.get(owner) ?? []) retired.add(target);
-      if (job.targets.size) textureOwners.set(owner, job.targets);
-      else textureOwners.delete(owner);
-    }
-    const active = new Set([...textureOwners.values()].flatMap(targets => [...targets]));
-    for (const target of retired) if (!active.has(target)) target.dispose();
+    replaceTextureOwners(owners, job.targets);
+    replaceTextureOwners([job]);
   }
 
   function assertCurrent(job) {
@@ -717,6 +738,7 @@ export async function createSceneHost(runtime, onError) {
       sourceOwners.set(slot, resource);
     }
     for (const [name, definition] of job.functions) {
+      functionTextures.set(definition.node, job.targets);
       functions.set(name, definition);
       runtime.generator.setFunction({ ...definition });
     }
@@ -803,8 +825,7 @@ export async function createSceneHost(runtime, onError) {
       applyMedia(slot, null);
     }
     sourceOwners.clear();
-    for (const target of new Set([...textureOwners.values()].flatMap(targets => [...targets]))) target.dispose();
-    textureOwners.clear();
+    replaceTextureOwners([...textureOwners.keys()]);
     mounted.clear();
     committed.clear();
     cameras.clear();

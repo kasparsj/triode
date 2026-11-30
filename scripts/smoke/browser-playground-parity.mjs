@@ -283,9 +283,40 @@ try {
   );
   const lineFirstFrame = compareImages(lineArchive, lineCandidate);
   assert.ok(lineFirstFrame.unionPixels > 0, "first line frame must contain visible pixels");
-  // The same first frame must be present. Line rasterization differs at the edges.
-  assert.ok(lineFirstFrame.visibleRgbError < 1 &&
-    Math.abs(lineFirstFrame.current.image.visible / lineFirstFrame.old.image.visible - 1) < 0.03,
+
+  const [lineWidth, lineHeight] = lineArchive.image.dimensions;
+  const { pixels: oldStroke } = lineArchive;
+  const { pixels: newStroke } = lineCandidate;
+  const lit = (pixels, offset) => Boolean(pixels[offset] || pixels[offset + 1] || pixels[offset + 2]);
+  const nearStroke = (pixels, x, y) => {
+    for (let row = Math.max(y - 1, 0); row <= Math.min(y + 1, lineHeight - 1); row++) {
+      for (let col = Math.max(x - 1, 0); col <= Math.min(x + 1, lineWidth - 1); col++) {
+        if (lit(pixels, 4 * (row * lineWidth + col))) return true;
+      }
+    }
+    return false;
+  };
+  let edgePixels = 0;
+  let unmatchedPixels = 0;
+  let strokeChannelError = 0;
+  for (let y = 0; y < lineHeight; y++) {
+    for (let x = 0; x < lineWidth; x++) {
+      const offset = 4 * (y * lineWidth + x);
+      const oldVisible = lit(oldStroke, offset);
+      const newVisible = lit(newStroke, offset);
+      if (oldVisible !== newVisible) {
+        edgePixels++;
+        if (!nearStroke(oldVisible ? newStroke : oldStroke, x, y)) unmatchedPixels++;
+      } else if (oldVisible) {
+        for (let channel = 0; channel < 3; channel++) {
+          strokeChannelError = Math.max(strokeChannelError, Math.abs(oldStroke[offset + channel] - newStroke[offset + channel]));
+        }
+      }
+    }
+  }
+  Object.assign(lineFirstFrame, { edgePixels, unmatchedPixels, strokeChannelError });
+  // Drivers can cover one adjacent pixel along a line. Shared stroke colors must still agree.
+  assert.ok(unmatchedPixels === 0 && strokeChannelError <= 1 && edgePixels / lineArchive.image.visible < 0.08,
     JSON.stringify(lineFirstFrame));
 
   const lineShorterTrail = await presetSnapshot(

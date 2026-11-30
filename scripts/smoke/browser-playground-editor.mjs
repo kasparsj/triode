@@ -455,6 +455,25 @@ try {
     assert.deepEqual(await directSample(3), [0, 0, 1, 1]);
     assert.equal((await get()).display, "o0");
   }
+  const bakedFunction = [
+    "const bake = solid(0, 1, 0, 1).tex(o3, { width: 11, height: 13 });",
+    "window.bakedTextureRetired = false;",
+    "bake.renderTarget.addEventListener('dispose', () => { window.bakedTextureRetired = true; });",
+    "setFunction({ name: 'bakedSource', type: 'src', inputs: [], node: uv => TSL.texture(bake, uv) });",
+    "bakedSource().out(o0);",
+  ].join("\n");
+  await fullCue(bakedFunction, "Scene committed");
+  await fullCue("bakedSource().out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  await fullCue([
+    "setFunction({ name: 'bakedSource', type: 'src', inputs: [], node: () => TSL.vec4(1, 0, 0, 1) });",
+    "bakedSource().out(o0);",
+  ].join("\n"), "Scene committed");
+  await advanceFrames();
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.bakedTextureRetired), false);
+  await fullCue("solid(0.15, 0.25, 0.5).out(o1); render(o0);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.bakedTextureRetired), true);
   transactions.publicationRollback = { afterReentrant, retainedTexturePixel: await directSample(3) };
 
   await resetGate();
