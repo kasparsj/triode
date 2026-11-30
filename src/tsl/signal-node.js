@@ -84,7 +84,9 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
       const argumentsFor = inputs.map(({ type: argType, value }) => {
         if (value.kind === 'texture') {
           const lookup = sample(value.reference);
-          return () => lookup;
+          return argType === 'sampler2D' || argType === 'sampler2DArray'
+            ? () => lookup
+            : st => convert(lookup(st), argType, 'vec4');
         }
         if (value.kind === 'signal') {
           const nested = build(value.graph);
@@ -103,10 +105,6 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
             assignUniform(node, literal(argType, value, fallback));
           });
           return () => node;
-        }
-        if (value.value?.getTexture || value.value?.isTexture || value.value?.isRenderTarget) {
-          const lookup = sample(value.value);
-          return st => convert(lookup(st), argType, 'vec4');
         }
         if (argType in vector && Array.isArray(value.value) &&
             value.value.some(item => typeof item === 'function' || Array.isArray(item))) {

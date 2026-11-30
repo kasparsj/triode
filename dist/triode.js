@@ -1572,8 +1572,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {boolean} [update=true] - Whether the internal `onChange` callback should be executed or not.
      * @return {Quaternion} A reference to this quaternion.
      */
-    setFromEuler(euler, update = true) {
-      const x2 = euler._x, y = euler._y, z = euler._z, order = euler._order;
+    setFromEuler(euler2, update = true) {
+      const x2 = euler2._x, y = euler2._y, z = euler2._z, order = euler2._order;
       const cos2 = Math.cos;
       const sin2 = Math.sin;
       const c1 = cos2(x2 / 2);
@@ -2255,8 +2255,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {Euler} euler - The Euler angles.
      * @return {Vector3} A reference to this vector.
      */
-    applyEuler(euler) {
-      return this.applyQuaternion(_quaternion$5.setFromEuler(euler));
+    applyEuler(euler2) {
+      return this.applyQuaternion(_quaternion$5.setFromEuler(euler2));
     }
     /**
      * Applies a rotation specified by an axis and an angle to this vector.
@@ -2762,11 +2762,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @return {Vector3} A reference to this vector.
      */
     setFromMatrixScale(m) {
-      const sx = this.setFromMatrixColumn(m, 0).length();
-      const sy = this.setFromMatrixColumn(m, 1).length();
+      const sx2 = this.setFromMatrixColumn(m, 0).length();
+      const sy2 = this.setFromMatrixColumn(m, 1).length();
       const sz = this.setFromMatrixColumn(m, 2).length();
-      this.x = sx;
-      this.y = sy;
+      this.x = sx2;
+      this.y = sy2;
       this.z = sz;
       return this;
     }
@@ -3193,16 +3193,16 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {number} cy - Center y of rotation
      * @return {Matrix3} A reference to this matrix.
      */
-    setUvTransform(tx2, ty, sx, sy, rotation, cx, cy) {
+    setUvTransform(tx2, ty, sx2, sy2, rotation, cx, cy) {
       const c = Math.cos(rotation);
       const s = Math.sin(rotation);
       this.set(
-        sx * c,
-        sx * s,
-        -sx * (c * cx + s * cy) + cx + tx2,
-        -sy * s,
-        sy * c,
-        -sy * (-s * cx + c * cy) + cy + ty,
+        sx2 * c,
+        sx2 * s,
+        -sx2 * (c * cx + s * cy) + cx + tx2,
+        -sy2 * s,
+        sy2 * c,
+        -sy2 * (-s * cx + c * cy) + cy + ty,
         0,
         0,
         1
@@ -3217,9 +3217,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {number} sy - The amount to scale in the Y axis.
      * @return {Matrix3} A reference to this matrix.
      */
-    scale(sx, sy) {
+    scale(sx2, sy2) {
       warnOnce("Matrix3: .scale() is deprecated. Use .makeScale() instead.");
-      this.premultiply(_m3.makeScale(sx, sy));
+      this.premultiply(_m3.makeScale(sx2, sy2));
       return this;
     }
     /**
@@ -4390,7 +4390,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         const xx = (m11 + 1) / 2;
         const yy = (m22 + 1) / 2;
         const zz = (m33 + 1) / 2;
-        const xy = (m12 + m21) / 4;
+        const xy2 = (m12 + m21) / 4;
         const xz = (m13 + m31) / 4;
         const yz = (m23 + m32) / 4;
         if (xx > yy && xx > zz) {
@@ -4400,7 +4400,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
             z = 0.707106781;
           } else {
             x2 = Math.sqrt(xx);
-            y = xy / x2;
+            y = xy2 / x2;
             z = xz / x2;
           }
         } else if (yy > zz) {
@@ -4410,7 +4410,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
             z = 0.707106781;
           } else {
             y = Math.sqrt(yy);
-            x2 = xy / y;
+            x2 = xy2 / y;
             z = yz / y;
           }
         } else {
@@ -5320,13 +5320,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {Euler} euler - The Euler angles.
      * @return {Matrix4} A reference to this matrix.
      */
-    makeRotationFromEuler(euler) {
+    makeRotationFromEuler(euler2) {
       const te = this.elements;
-      const x2 = euler.x, y = euler.y, z = euler.z;
+      const x2 = euler2.x, y = euler2.y, z = euler2.z;
       const a = Math.cos(x2), b = Math.sin(x2);
       const c = Math.cos(y), d = Math.sin(y);
       const e = Math.cos(z), f = Math.sin(z);
-      if (euler.order === "XYZ") {
+      if (euler2.order === "XYZ") {
         const ae = a * e, af = a * f, be = b * e, bf = b * f;
         te[0] = c * e;
         te[4] = -c * f;
@@ -5337,7 +5337,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         te[2] = bf - ae * d;
         te[6] = be + af * d;
         te[10] = a * c;
-      } else if (euler.order === "YXZ") {
+      } else if (euler2.order === "YXZ") {
         const ce = c * e, cf = c * f, de = d * e, df = d * f;
         te[0] = ce + df * b;
         te[4] = de * b - cf;
@@ -5348,7 +5348,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         te[2] = cf * b - de;
         te[6] = df + ce * b;
         te[10] = a * c;
-      } else if (euler.order === "ZXY") {
+      } else if (euler2.order === "ZXY") {
         const ce = c * e, cf = c * f, de = d * e, df = d * f;
         te[0] = ce - df * b;
         te[4] = -a * f;
@@ -5359,7 +5359,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         te[2] = -a * d;
         te[6] = b;
         te[10] = a * c;
-      } else if (euler.order === "ZYX") {
+      } else if (euler2.order === "ZYX") {
         const ae = a * e, af = a * f, be = b * e, bf = b * f;
         te[0] = c * e;
         te[4] = be * d - af;
@@ -5370,7 +5370,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         te[2] = -d;
         te[6] = b * c;
         te[10] = a * c;
-      } else if (euler.order === "YZX") {
+      } else if (euler2.order === "YZX") {
         const ac = a * c, ad = a * d, bc = b * c, bd = b * d;
         te[0] = c * e;
         te[4] = bd - ac * f;
@@ -5381,7 +5381,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         te[2] = -d * e;
         te[6] = ad * f + bc;
         te[10] = ac - bd * f;
-      } else if (euler.order === "XZY") {
+      } else if (euler2.order === "XZY") {
         const ac = a * c, ad = a * d, bc = b * c, bd = b * d;
         te[0] = c * e;
         te[4] = -f;
@@ -5897,13 +5897,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {number} zy - The amount to shear Z by Y.
      * @return {Matrix4} A reference to this matrix.
      */
-    makeShear(xy, xz, yx, yz, zx, zy) {
+    makeShear(xy2, xz, yx, yz, zx, zy) {
       this.set(
         1,
         yx,
         zx,
         0,
-        xy,
+        xy2,
         1,
         zy,
         0,
@@ -5931,17 +5931,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const te = this.elements;
       const x2 = quaternion._x, y = quaternion._y, z = quaternion._z, w = quaternion._w;
       const x22 = x2 + x2, y2 = y + y, z2 = z + z;
-      const xx = x2 * x22, xy = x2 * y2, xz = x2 * z2;
+      const xx = x2 * x22, xy2 = x2 * y2, xz = x2 * z2;
       const yy = y * y2, yz = y * z2, zz = z * z2;
       const wx = w * x22, wy = w * y2, wz = w * z2;
-      const sx = scale2.x, sy = scale2.y, sz = scale2.z;
-      te[0] = (1 - (yy + zz)) * sx;
-      te[1] = (xy + wz) * sx;
-      te[2] = (xz - wy) * sx;
+      const sx2 = scale2.x, sy2 = scale2.y, sz = scale2.z;
+      te[0] = (1 - (yy + zz)) * sx2;
+      te[1] = (xy2 + wz) * sx2;
+      te[2] = (xz - wy) * sx2;
       te[3] = 0;
-      te[4] = (xy - wz) * sy;
-      te[5] = (1 - (xx + zz)) * sy;
-      te[6] = (yz + wx) * sy;
+      te[4] = (xy2 - wz) * sy2;
+      te[5] = (1 - (xx + zz)) * sy2;
+      te[6] = (yz + wx) * sy2;
       te[7] = 0;
       te[8] = (xz + wy) * sz;
       te[9] = (yz - wx) * sz;
@@ -5977,13 +5977,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         quaternion.identity();
         return this;
       }
-      let sx = _v1$7.set(te[0], te[1], te[2]).length();
-      const sy = _v1$7.set(te[4], te[5], te[6]).length();
+      let sx2 = _v1$7.set(te[0], te[1], te[2]).length();
+      const sy2 = _v1$7.set(te[4], te[5], te[6]).length();
       const sz = _v1$7.set(te[8], te[9], te[10]).length();
-      if (det2 < 0) sx = -sx;
+      if (det2 < 0) sx2 = -sx2;
       _m1$2.copy(this);
-      const invSX = 1 / sx;
-      const invSY = 1 / sy;
+      const invSX = 1 / sx2;
+      const invSY = 1 / sy2;
       const invSZ = 1 / sz;
       _m1$2.elements[0] *= invSX;
       _m1$2.elements[1] *= invSX;
@@ -5995,8 +5995,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       _m1$2.elements[9] *= invSZ;
       _m1$2.elements[10] *= invSZ;
       quaternion.setFromRotationMatrix(_m1$2);
-      scale2.x = sx;
-      scale2.y = sy;
+      scale2.x = sx2;
+      scale2.y = sy2;
       scale2.z = sz;
       return this;
     }
@@ -6272,11 +6272,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {Euler} euler - The Euler instance to copy.
      * @return {Euler} A reference to this Euler instance.
      */
-    copy(euler) {
-      this._x = euler._x;
-      this._y = euler._y;
-      this._z = euler._z;
-      this._order = euler._order;
+    copy(euler2) {
+      this._x = euler2._x;
+      this._y = euler2._y;
+      this._z = euler2._z;
+      this._order = euler2._order;
       this._onChangeCallback();
       return this;
     }
@@ -6403,8 +6403,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      * @param {Euler} euler - The Euler instance to test for equality.
      * @return {boolean} Whether this Euler instance is equal with the given one.
      */
-    equals(euler) {
-      return euler._x === this._x && euler._y === this._y && euler._z === this._z && euler._order === this._order;
+    equals(euler2) {
+      return euler2._x === this._x && euler2._y === this._y && euler2._z === this._z && euler2._order === this._order;
     }
     /**
      * Sets this Euler instance's components to values from the given array. The first three
@@ -6737,8 +6737,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      *
      * @param {Euler} euler - The Euler angles.
      */
-    setRotationFromEuler(euler) {
-      this.quaternion.setFromEuler(euler, true);
+    setRotationFromEuler(euler2) {
+      this.quaternion.setFromEuler(euler2, true);
     }
     /**
      * Sets the given rotation represented as rotation matrix to the 3D object.
@@ -12977,10 +12977,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         }
       }
       if (dkz === 0) return null;
-      const sx = dkx / dkz, sy = dky / dkz, sz = 1 / dkz;
-      const ax = akx - sx * akz, ay = aky - sy * akz;
-      const bx = bkx - sx * bkz, by = bky - sy * bkz;
-      const cx = ckx - sx * ckz, cy = cky - sy * ckz;
+      const sx2 = dkx / dkz, sy2 = dky / dkz, sz = 1 / dkz;
+      const ax = akx - sx2 * akz, ay = aky - sy2 * akz;
+      const bx = bkx - sx2 * bkz, by = bky - sy2 * bkz;
+      const cx = ckx - sx2 * ckz, cy = cky - sy2 * ckz;
       const u = cx * by - cy * bx;
       const v = ax * cy - ay * cx;
       const w = bx * ay - by * ax;
@@ -19309,46 +19309,46 @@ ${stackString}`;
     return node;
   }
   addMethodChaining("toStack", Stack);
-  const color$1 = new ConvertType("color");
+  const color$2 = new ConvertType("color");
   const float = new ConvertType("float", cacheMaps.float);
   const int$1 = new ConvertType("int", cacheMaps.ints);
   const uint = new ConvertType("uint", cacheMaps.uint);
   const bool$1 = new ConvertType("bool", cacheMaps.bool);
-  const vec2 = new ConvertType("vec2");
+  const vec2$1 = new ConvertType("vec2");
   const ivec2 = new ConvertType("ivec2");
   const uvec2 = new ConvertType("uvec2");
   const bvec2 = new ConvertType("bvec2");
-  const vec3 = new ConvertType("vec3");
+  const vec3$1 = new ConvertType("vec3");
   const ivec3 = new ConvertType("ivec3");
   const uvec3 = new ConvertType("uvec3");
   const bvec3 = new ConvertType("bvec3");
-  const vec4 = new ConvertType("vec4");
+  const vec4$1 = new ConvertType("vec4");
   const ivec4 = new ConvertType("ivec4");
   const uvec4 = new ConvertType("uvec4");
   const bvec4 = new ConvertType("bvec4");
   const mat2 = new ConvertType("mat2");
   const mat3 = new ConvertType("mat3");
-  const mat4 = new ConvertType("mat4");
-  addMethodChaining("toColor", color$1);
+  const mat4$1 = new ConvertType("mat4");
+  addMethodChaining("toColor", color$2);
   addMethodChaining("toFloat", float);
   addMethodChaining("toInt", int$1);
   addMethodChaining("toUint", uint);
   addMethodChaining("toBool", bool$1);
-  addMethodChaining("toVec2", vec2);
+  addMethodChaining("toVec2", vec2$1);
   addMethodChaining("toIVec2", ivec2);
   addMethodChaining("toUVec2", uvec2);
   addMethodChaining("toBVec2", bvec2);
-  addMethodChaining("toVec3", vec3);
+  addMethodChaining("toVec3", vec3$1);
   addMethodChaining("toIVec3", ivec3);
   addMethodChaining("toUVec3", uvec3);
   addMethodChaining("toBVec3", bvec3);
-  addMethodChaining("toVec4", vec4);
+  addMethodChaining("toVec4", vec4$1);
   addMethodChaining("toIVec4", ivec4);
   addMethodChaining("toUVec4", uvec4);
   addMethodChaining("toBVec4", bvec4);
   addMethodChaining("toMat2", mat2);
   addMethodChaining("toMat3", mat3);
-  addMethodChaining("toMat4", mat4);
+  addMethodChaining("toMat4", mat4$1);
   const element = /* @__PURE__ */ nodeProxy(ArrayElementNode).setParameterLength(2);
   const convert$1 = (node, types2) => new ConvertNode(nodeObject(node), types2);
   addMethodChaining("element", element);
@@ -20267,7 +20267,7 @@ ${stackString}`;
           matrixNode = bNode;
           directionNode = aNode;
         }
-        outputNode = normalize$1(mul$1(matrixNode, vec4(vec3(directionNode), 0)).xyz);
+        outputNode = normalize$1(mul$1(matrixNode, vec4$1(vec3$1(directionNode), 0)).xyz);
       }
       if (outputNode !== null) {
         return outputNode;
@@ -20496,8 +20496,8 @@ ${stackString}`;
   const pow3 = (x2) => mul$1(x2, x2, x2);
   const pow4 = (x2) => mul$1(x2, x2, x2, x2);
   const transformDirection = /* @__PURE__ */ nodeProxyAssignable(MathNode, MathNode.TRANSFORM_DIRECTION).setParameterLength(2);
-  const transformNormalByViewMatrix = (normal2, viewMatrix) => normalize$1(mul$1(viewMatrix, vec4(vec3(normal2), 0)).xyz);
-  const transformNormalByInverseViewMatrix = (normal2, viewMatrix) => normalize$1(vec4(vec3(normal2), 0).mul(viewMatrix).xyz);
+  const transformNormalByViewMatrix = (normal2, viewMatrix) => normalize$1(mul$1(viewMatrix, vec4$1(vec3$1(normal2), 0)).xyz);
+  const transformNormalByInverseViewMatrix = (normal2, viewMatrix) => normalize$1(vec4$1(vec3$1(normal2), 0).mul(viewMatrix).xyz);
   const cbrt = (a) => mul$1(sign(a), pow(abs(a), 1 / 3));
   const lengthSq = (a) => dot(a, a);
   const mix = /* @__PURE__ */ nodeProxyAssignable(MathNode, MathNode.MIX).setParameterLength(3);
@@ -20508,7 +20508,7 @@ ${stackString}`;
   const faceForward = /* @__PURE__ */ nodeProxyAssignable(MathNode, MathNode.FACEFORWARD).setParameterLength(3);
   const rand = /* @__PURE__ */ Fn(([uv2]) => {
     const a = 12.9898, b = 78.233, c = 43758.5453;
-    const dt = dot(uv2.xy, vec2(a, b)), sn = mod(dt, PI);
+    const dt = dot(uv2.xy, vec2$1(a, b)), sn = mod(dt, PI);
     return fract(sin(sn).mul(c));
   }, { uv: "vec2", return: "float" });
   const mixElement = (t, e1, e2) => mix(e1, e2, t);
@@ -21154,16 +21154,16 @@ ${builder.tab}if ( ${nodeSnippet} ) {
         return outputNode;
       }
       if (ColorManagement.getTransfer(source) === SRGBTransfer) {
-        outputNode = vec4(sRGBTransferEOTF(outputNode.rgb), outputNode.a);
+        outputNode = vec4$1(sRGBTransferEOTF(outputNode.rgb), outputNode.a);
       }
       if (ColorManagement.getPrimaries(source) !== ColorManagement.getPrimaries(target)) {
-        outputNode = vec4(
+        outputNode = vec4$1(
           mat3(ColorManagement._getMatrix(new Matrix3(), source, target)).mul(outputNode.rgb),
           outputNode.a
         );
       }
       if (ColorManagement.getTransfer(target) === SRGBTransfer) {
-        outputNode = vec4(sRGBTransferOETF(outputNode.rgb), outputNode.a);
+        outputNode = vec4$1(sRGBTransferOETF(outputNode.rgb), outputNode.a);
       }
       return outputNode;
     }
@@ -21415,7 +21415,7 @@ ${builder.tab}if ( ${nodeSnippet} ) {
       let outputNode = null;
       const toneMappingFn = builder.renderer.library.getToneMappingFunction(toneMapping2);
       if (toneMappingFn !== null) {
-        outputNode = vec4(toneMappingFn(colorNode.rgb, this.exposureNode), colorNode.a);
+        outputNode = vec4$1(toneMappingFn(colorNode.rgb, this.exposureNode), colorNode.a);
       } else {
         error("ToneMappingNode: Unsupported Tone Mapping configuration.", toneMapping2);
         outputNode = colorNode;
@@ -21606,7 +21606,7 @@ ${builder.tab}if ( ${nodeSnippet} ) {
         new BufferAttributeNode(array2, "vec3", 9, 6).setUsage(usage).setInstanced(instanced)
       );
     } else if (type === "mat4" || type === null && array2.itemSize === 16) {
-      return mat4(
+      return mat4$1(
         new BufferAttributeNode(array2, "vec4", 16, 0).setUsage(usage).setInstanced(instanced),
         new BufferAttributeNode(array2, "vec4", 16, 4).setUsage(usage).setInstanced(instanced),
         new BufferAttributeNode(array2, "vec4", 16, 8).setUsage(usage).setInstanced(instanced),
@@ -21934,10 +21934,10 @@ ${builder.flow.code}`;
   const Discard = (conditional) => (conditional ? select(conditional, expression("discard")) : expression("discard")).toStack();
   addMethodChaining("discard", Discard);
   const premultiplyAlpha = /* @__PURE__ */ Fn(([color2]) => {
-    return vec4(color2.rgb.mul(color2.a), color2.a);
+    return vec4$1(color2.rgb.mul(color2.a), color2.a);
   }, { color: "vec4", return: "vec4" });
   const unpremultiplyAlpha = /* @__PURE__ */ Fn(([color2]) => {
-    return color2.a.equal(0).select(vec4(0), vec4(color2.rgb.div(color2.a), color2.a));
+    return color2.a.equal(0).select(vec4$1(0), vec4$1(color2.rgb.div(color2.a), color2.a));
   }, { color: "vec4", return: "vec4" });
   class RenderOutputNode extends Node {
     static get type() {
@@ -21978,7 +21978,7 @@ ${builder.flow.code}`;
     }
     setup({ context: context2 }) {
       let outputNode = this.colorNode || context2.color;
-      outputNode = vec4(outputNode.rgb, outputNode.a.clamp(0, 1));
+      outputNode = vec4$1(outputNode.rgb, outputNode.a.clamp(0, 1));
       if (this.premultipliedAlpha === true) {
         outputNode = unpremultiplyAlpha(outputNode);
       }
@@ -23282,7 +23282,7 @@ ${builder.flow.code}`;
       } else if (scope === ScreenNode.VIEWPORT) {
         output2 = uniform(_viewportVec || (_viewportVec = new Vector4())).setGroup(renderGroup);
       } else {
-        output2 = vec2(screenCoordinate.div(screenSize));
+        output2 = vec2$1(screenCoordinate.div(screenSize));
       }
       let updateType = NodeUpdateType.NONE;
       if (this.scope === ScreenNode.SIZE || this.scope === ScreenNode.VIEWPORT) {
@@ -23457,7 +23457,7 @@ ${builder.flow.code}`;
       cameraViewport2 = cameraArray.element(cameraIndex);
     } else {
       if (_cameraViewportBase === null) {
-        _cameraViewportBase = vec4(0, 0, screenSize.x, screenSize.y).toConst("cameraViewport");
+        _cameraViewportBase = vec4$1(0, 0, screenSize.x, screenSize.y).toConst("cameraViewport");
       }
       cameraViewport2 = _cameraViewportBase;
     }
@@ -23553,7 +23553,7 @@ ${builder.flow.code}`;
   const clipSpace = /* @__PURE__ */ Fn((builder) => {
     if (builder.shaderStage !== "fragment") {
       warnOnce("TSL: `clipSpace` is only available in fragment stage.");
-      return vec4();
+      return vec4$1();
     }
     return builder.context.clipSpace.toVarying("v_clipSpace");
   }).once()();
@@ -23577,7 +23577,7 @@ ${builder.flow.code}`;
   const positionViewDirection = /* @__PURE__ */ Fn((builder) => {
     let output2;
     if (builder.camera.isOrthographicCamera) {
-      output2 = vec3(0, 0, 1);
+      output2 = vec3$1(0, 0, 1);
     } else {
       output2 = positionView.negate().toVarying("v_positionViewDirection").normalize();
     }
@@ -23587,7 +23587,7 @@ ${builder.flow.code}`;
   const equirectUV = /* @__PURE__ */ Fn(([direction = positionWorldDirection]) => {
     const u = direction.z.atan(direction.x).mul(1 / (Math.PI * 2)).add(0.5);
     const v = direction.y.clamp(-1, 1).asin().mul(1 / Math.PI).add(0.5);
-    return vec2(u, v);
+    return vec2$1(u, v);
   });
   const equirectDirection = /* @__PURE__ */ Fn(([uv2 = uv$1()]) => {
     const theta = uv2.x.sub(0.5).mul(Math.PI * 2);
@@ -23596,7 +23596,7 @@ ${builder.flow.code}`;
     const x2 = cosPhi.mul(theta.cos());
     const y = phi.sin();
     const z = cosPhi.mul(theta.sin());
-    return vec3(x2, y, z);
+    return vec3$1(x2, y, z);
   });
   class FrontFacingNode extends Node {
     static get type() {
@@ -23636,7 +23636,7 @@ ${builder.flow.code}`;
   const normalLocal = /* @__PURE__ */ Fn((builder) => {
     if (builder.geometry.hasAttribute("normal") === false) {
       warn('TSL: Vertex attribute "normal" not found on geometry.');
-      return vec3(0, 1, 0);
+      return vec3$1(0, 1, 0);
     }
     return normalGeometry;
   }, "vec3").once()().toVar("normalLocal");
@@ -23693,9 +23693,9 @@ ${builder.flow.code}`;
     return transformedNormal.transformNormalByViewMatrix(cameraViewMatrix);
   });
   const matcapUV = /* @__PURE__ */ Fn(() => {
-    const x2 = vec3(positionViewDirection.z, 0, positionViewDirection.x.negate()).normalize();
+    const x2 = vec3$1(positionViewDirection.z, 0, positionViewDirection.x.negate()).normalize();
     const y = positionViewDirection.cross(x2);
-    return vec2(x2.dot(normalView), y.dot(normalView)).mul(0.495).add(0.5);
+    return vec2$1(x2.dot(normalView), y.dot(normalView)).mul(0.495).add(0.5);
   }).once(["NORMAL", "VERTEX"])().toVar("matcapUV");
   class MaxMipLevelNode extends UniformNode {
     static get type() {
@@ -23741,7 +23741,7 @@ ${builder.flow.code}`;
   }
   const maxMipLevel = /* @__PURE__ */ nodeProxy(MaxMipLevelNode).setParameterLength(1);
   const packNormalToRGB = (node) => nodeObject(node).mul(0.5).add(0.5);
-  const unpackNormal = (xy) => vec3(xy, sqrt(saturate(float(1).sub(dot(xy, xy)))));
+  const unpackNormal = (xy2) => vec3$1(xy2, sqrt(saturate(float(1).sub(dot(xy2, xy2)))));
   class RotateNode extends Node {
     static get type() {
       return "RotateNode";
@@ -23812,16 +23812,16 @@ ${builder.flow.code}`;
       } else {
         const rotation = rotationNode;
         const order = this._order;
-        const rotationXMatrix = mat4(vec4(1, 0, 0, 0), vec4(0, cos(rotation.x), sin(rotation.x), 0), vec4(0, sin(rotation.x).negate(), cos(rotation.x), 0), vec4(0, 0, 0, 1));
-        const rotationYMatrix = mat4(vec4(cos(rotation.y), 0, sin(rotation.y).negate(), 0), vec4(0, 1, 0, 0), vec4(sin(rotation.y), 0, cos(rotation.y), 0), vec4(0, 0, 0, 1));
-        const rotationZMatrix = mat4(vec4(cos(rotation.z), sin(rotation.z), 0, 0), vec4(sin(rotation.z).negate(), cos(rotation.z), 0, 0), vec4(0, 0, 1, 0), vec4(0, 0, 0, 1));
+        const rotationXMatrix = mat4$1(vec4$1(1, 0, 0, 0), vec4$1(0, cos(rotation.x), sin(rotation.x), 0), vec4$1(0, sin(rotation.x).negate(), cos(rotation.x), 0), vec4$1(0, 0, 0, 1));
+        const rotationYMatrix = mat4$1(vec4$1(cos(rotation.y), 0, sin(rotation.y).negate(), 0), vec4$1(0, 1, 0, 0), vec4$1(sin(rotation.y), 0, cos(rotation.y), 0), vec4$1(0, 0, 0, 1));
+        const rotationZMatrix = mat4$1(vec4$1(cos(rotation.z), sin(rotation.z), 0, 0), vec4$1(sin(rotation.z).negate(), cos(rotation.z), 0, 0), vec4$1(0, 0, 1, 0), vec4$1(0, 0, 0, 1));
         const matrixMap = {
           "X": rotationXMatrix,
           "Y": rotationYMatrix,
           "Z": rotationZMatrix
         };
         const matrixChain = matrixMap[order.charAt(0)].mul(matrixMap[order.charAt(1)]).mul(matrixMap[order.charAt(2)]);
-        return matrixChain.mul(vec4(positionNode, 1)).xyz;
+        return matrixChain.mul(vec4$1(positionNode, 1)).xyz;
       }
     }
     serialize(data2) {
@@ -23995,7 +23995,7 @@ ${builder.flow.code}`;
      * @return {Node} The transformed uv node.
      */
     getTransformedUV(uvNode) {
-      return this._getMatrixUniform().mul(vec3(uvNode, 1)).xy;
+      return this._getMatrixUniform().mul(vec3$1(uvNode, 1)).xy;
     }
     /**
      * Transforms the given uv gradient with the linear part of the texture matrix.
@@ -24005,7 +24005,7 @@ ${builder.flow.code}`;
      * @return {Node<vec2>} The transformed gradient.
      */
     _getTransformedGradient(gradientNode) {
-      return this._getMatrixUniform().mul(vec3(gradientNode, 0)).xy;
+      return this._getMatrixUniform().mul(vec3$1(gradientNode, 0)).xy;
     }
     /**
      * Returns the uniform of the texture matrix shared by all nodes of the same base texture node.
@@ -24730,7 +24730,7 @@ ${builder.flow.code}`;
         return refractVector;
       } else {
         error('CubeTextureNode: Mapping "%s" not supported.', texture2.mapping);
-        return vec3(0, 0, 0);
+        return vec3$1(0, 0, 0);
       }
     }
     /**
@@ -24753,7 +24753,7 @@ ${builder.flow.code}`;
     setupUV(builder, uvNode) {
       const texture2 = this.value;
       if (builder.renderer.coordinateSystem === WebGPUCoordinateSystem || !texture2.isRenderTargetTexture && !texture2.isDepthTexture) {
-        uvNode = vec3(uvNode.x.negate(), uvNode.yz);
+        uvNode = vec3$1(uvNode.x.negate(), uvNode.yz);
       }
       return uvNode;
     }
@@ -24999,7 +24999,7 @@ ${builder.flow.code}`;
   const tangentView = /* @__PURE__ */ Fn((builder) => {
     let node;
     if (builder.subBuildFn === "VERTEX" || builder.geometry.hasAttribute("tangent")) {
-      node = modelViewMatrix.mul(vec4(tangentLocal, 0)).xyz.toVarying("v_tangentView").normalize();
+      node = modelViewMatrix.mul(vec4$1(tangentLocal, 0)).xyz.toVarying("v_tangentView").normalize();
     } else {
       node = tangentViewFrame;
     }
@@ -25072,7 +25072,7 @@ ${builder.flow.code}`;
         if (builder.isFlatShading() === true) {
           scale2 = negateOnBackSide(scale2);
         }
-        normalMap2 = vec3(normalMap2.xy.mul(scale2), normalMap2.z);
+        normalMap2 = vec3$1(normalMap2.xy.mul(scale2), normalMap2.z);
       }
       let output2 = null;
       if (normalMapType === ObjectSpaceNormalMap) {
@@ -25090,7 +25090,7 @@ ${builder.flow.code}`;
   const dHdxy_fwd = /* @__PURE__ */ Fn(({ textureNode, bumpScale }) => {
     const sampleTexture = (callback) => textureNode.isolate().context({ getUV: (texNode) => callback(texNode.uvNode || uv$1()), forceUVContext: true });
     const Hll = float(sampleTexture((uvNode) => uvNode));
-    return vec2(
+    return vec2$1(
       float(sampleTexture((uvNode) => uvNode.add(uvNode.dFdx()))).sub(Hll),
       float(sampleTexture((uvNode) => uvNode.add(uvNode.dFdy()))).sub(Hll)
     ).mul(bumpScale);
@@ -25206,7 +25206,7 @@ ${builder.flow.code}`;
       const scope = this.scope;
       let node = null;
       if (scope === MaterialNode.COLOR) {
-        const colorNode = material.color !== void 0 ? this.getColor(scope) : vec3();
+        const colorNode = material.color !== void 0 ? this.getColor(scope) : vec3$1();
         if (material.map && material.map.isTexture === true) {
           node = colorNode.mul(this.getTexture("map"));
         } else {
@@ -25319,7 +25319,7 @@ ${builder.flow.code}`;
         if (material.anisotropyMap && material.anisotropyMap.isTexture === true) {
           const anisotropyPolar = this.getTexture(scope);
           const anisotropyMat = mat2(materialAnisotropyVector.x, materialAnisotropyVector.y, materialAnisotropyVector.y.negate(), materialAnisotropyVector.x);
-          node = anisotropyMat.mul(anisotropyPolar.rg.mul(2).sub(vec2(1)).normalize().mul(anisotropyPolar.b));
+          node = anisotropyMat.mul(anisotropyPolar.rg.mul(2).sub(vec2$1(1)).normalize().mul(anisotropyPolar.b));
         } else {
           node = materialAnisotropyVector;
         }
@@ -25351,7 +25351,7 @@ ${builder.flow.code}`;
         if (material.lightMap) {
           node = this.getTexture(scope).rgb.mul(this.getFloat("lightMapIntensity"));
         } else {
-          node = vec3(0);
+          node = vec3$1(0);
         }
       } else if (scope === MaterialNode.AO) {
         if (material.aoMap) {
@@ -25897,7 +25897,7 @@ ${builder.flow.code}`;
         return storage(attribute2, type, Math.max(attribute2.count, 1)).onObjectUpdate(({ object }) => this.getAttribute(object)).element(index);
       }
       if (type === "mat4") {
-        return mat4(...[0, 4, 8, 12].map((offset) => new ReferenceBufferAttributeNode(this, "vec4", 16, offset)));
+        return mat4$1(...[0, 4, 8, 12].map((offset) => new ReferenceBufferAttributeNode(this, "vec4", 16, offset)));
       } else if (type === "mat3") {
         return mat3(...[0, 3, 6].map((offset) => new ReferenceBufferAttributeNode(this, "vec3", 9, offset)));
       }
@@ -25921,7 +25921,7 @@ ${builder.flow.code}`;
       } else {
         const bufferFn = instanceMatrix.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
         const instanceBuffers = [0, 4, 8, 12].map((offset) => bufferFn(new InterleavedBufferAttribute(instanceMatrix, 4, offset)));
-        instanceMatrixNode = mat4(...instanceBuffers);
+        instanceMatrixNode = mat4$1(...instanceBuffers);
       }
     }
     return instanceMatrixNode;
@@ -26007,7 +26007,7 @@ ${builder.flow.code}`;
         instanceColorNode = storage(colors, "vec3", Math.max(colors.count, 1)).element(instanceIndex);
       } else {
         const bufferFn = colors.usage === DynamicDrawUsage ? instancedDynamicBufferAttribute : instancedBufferAttribute;
-        instanceColorNode = vec3(bufferFn(colors));
+        instanceColorNode = vec3$1(bufferFn(colors));
       }
     }
     let previousInstanceMatrixNode = null;
@@ -26063,7 +26063,7 @@ ${builder.flow.code}`;
     const j = float(id).mul(4).toInt().toConst();
     const x2 = j.mod(size).toConst();
     const y = j.div(size).toConst();
-    return mat4(
+    return mat4$1(
       textureLoad(matricesTexture, ivec2(x2, y)),
       textureLoad(matricesTexture, ivec2(x2.add(1), y)),
       textureLoad(matricesTexture, ivec2(x2.add(2), y)),
@@ -26106,7 +26106,7 @@ ${builder.flow.code}`;
       const previousBatchingMatrixNode = createBatchingMatrixNode(getPreviousMatricesTexture(batchMesh), indirectId);
       positionPrevious.assign(previousBatchingMatrixNode.mul(positionPrevious).xyz);
     }
-    const transformedNormal = normalLocal.div(vec3(bm[0].dot(bm[0]), bm[1].dot(bm[1]), bm[2].dot(bm[2])));
+    const transformedNormal = normalLocal.div(vec3$1(bm[0].dot(bm[0]), bm[1].dot(bm[1]), bm[2].dot(bm[2])));
     const batchingNormal = bm.mul(transformedNormal).xyz;
     normalLocal.assign(batchingNormal);
     if (builder.hasGeometryAttribute("tangent")) {
@@ -26125,7 +26125,7 @@ ${builder.flow.code}`;
         const j = int$1(i).mul(4).toConst();
         const y = j.div(size).toConst();
         const x2 = j.sub(y.mul(size)).toConst();
-        return mat4(
+        return mat4$1(
           boneTexture.load(ivec2(x2, y)),
           boneTexture.load(ivec2(x2.add(1), y)),
           boneTexture.load(ivec2(x2.add(2), y)),
@@ -26262,7 +26262,7 @@ ${builder.flow.code}`;
     if (geometry.morphAttributes.color[0].itemSize === 4) {
       return varying(color2.mul(morphBase).add(morphColorSum));
     }
-    return varying(vec4(color2.rgb.mul(morphBase).add(morphColorSum.rgb), color2.a));
+    return varying(vec4$1(color2.rgb.mul(morphBase).add(morphColorSum.rgb), color2.a));
   });
   function getEntry(geometry) {
     const hasMorphPosition = geometry.morphAttributes.position !== void 0;
@@ -26483,7 +26483,7 @@ ${builder.flow.code}`;
      */
     getContext() {
       const { materialLightings, backdropNode, backdropAlphaNode } = this;
-      const directDiffuse = vec3().toVar("directDiffuse"), directSpecular = vec3().toVar("directSpecular"), indirectDiffuse = vec3().toVar("indirectDiffuse"), indirectSpecular = vec3().toVar("indirectSpecular");
+      const directDiffuse = vec3$1().toVar("directDiffuse"), directSpecular = vec3$1().toVar("directSpecular"), indirectDiffuse = vec3$1().toVar("indirectDiffuse"), indirectSpecular = vec3$1().toVar("indirectSpecular");
       const reflectedLight = {
         directDiffuse,
         directSpecular,
@@ -26491,9 +26491,9 @@ ${builder.flow.code}`;
         indirectSpecular
       };
       const context2 = {
-        radiance: vec3().toVar("radiance"),
-        irradiance: vec3().toVar("irradiance"),
-        iblIrradiance: vec3().toVar("iblIrradiance"),
+        radiance: vec3$1().toVar("radiance"),
+        irradiance: vec3$1().toVar("irradiance"),
+        iblIrradiance: vec3$1().toVar("iblIrradiance"),
         ambientOcclusion: float(1).toVar("ambientOcclusion"),
         reflectedLight,
         materialLightings,
@@ -26554,7 +26554,7 @@ ${builder.flow.code}`;
       const clippingContext = builder.clippingContext;
       const { intersectionPlanes, unionPlanes } = clippingContext;
       this.hardwareClipping = builder.hardwareClipping;
-      this.position = builder.camera.isArrayCamera === true ? cameraWorldMatrix.mul(vec4(positionView, 1)).xyz : positionView;
+      this.position = builder.camera.isArrayCamera === true ? cameraWorldMatrix.mul(vec4$1(positionView, 1)).xyz : positionView;
       if (this.scope === ClippingNode.ALPHA_TO_COVERAGE) {
         return this.setupAlphaToCoverage(intersectionPlanes, unionPlanes);
       } else if (this.scope === ClippingNode.HARDWARE) {
@@ -27302,7 +27302,7 @@ ${builder.flow.code}`;
     return fract(mul$1(1e4, sin(mul$1(17, value.x).add(mul$1(0.1, value.y)))).mul(add(0.1, abs(sin(mul$1(13, value.y).add(value.x))))));
   }, { value: "vec2", return: "float" });
   const hash3D = /* @__PURE__ */ Fn(([value]) => {
-    return hash2D(vec2(hash2D(value.xy), value.z));
+    return hash2D(vec2$1(hash2D(value.xy), value.z));
   }, { value: "vec3", return: "float" });
   const getAlphaHashThreshold = /* @__PURE__ */ Fn(([position]) => {
     const maxDeriv = max(
@@ -27310,18 +27310,18 @@ ${builder.flow.code}`;
       length(dFdy(position.xyz))
     );
     const pixScale = float(1).div(float(ALPHA_HASH_SCALE).mul(maxDeriv)).toVar("pixScale");
-    const pixScales = vec2(
+    const pixScales = vec2$1(
       exp2(floor(log2(pixScale))),
       exp2(ceil(log2(pixScale)))
     );
-    const alpha = vec2(
+    const alpha = vec2$1(
       hash3D(floor(pixScales.x.mul(position.xyz))),
       hash3D(floor(pixScales.y.mul(position.xyz)))
     );
     const lerpFactor = fract(log2(pixScale));
     const x2 = add(mul$1(lerpFactor.oneMinus(), alpha.x), mul$1(lerpFactor, alpha.y));
     const a = min(lerpFactor, lerpFactor.oneMinus());
-    const cases = vec3(
+    const cases = vec3$1(
       x2.mul(x2).div(mul$1(2, a).mul(sub(1, a))),
       x2.sub(mul$1(0.5, a)).div(sub(1, a)),
       sub(1, sub(1, x2).mul(sub(1, x2)).div(mul$1(2, a).mul(sub(1, a))))
@@ -27504,7 +27504,7 @@ ${builder.flow.code}`;
         this.setupVariants(builder);
         const outgoingLightNode = this.setupLighting(builder);
         if (clippingNode !== null) builder.stack.addToStack(clippingNode);
-        const basicOutput = vec4(outgoingLightNode, diffuseColor.a).max(0);
+        const basicOutput = vec4$1(outgoingLightNode, diffuseColor.a).max(0);
         resultNode = this.setupOutput(builder, basicOutput);
         output.assign(resultNode);
         const isCustomOutput = this.outputNode !== null;
@@ -27667,7 +27667,7 @@ ${builder.flow.code}`;
       if (this.maskNode !== null) {
         bool$1(this.maskNode).not().discard();
       }
-      let colorNode = this.colorNode ? vec4(this.colorNode) : materialColor;
+      let colorNode = this.colorNode ? vec4$1(this.colorNode) : materialColor;
       let vertexColorNode = null;
       if (this.vertexColors === true && geometry.hasAttribute("color")) {
         vertexColorNode = vertexColor();
@@ -27679,7 +27679,7 @@ ${builder.flow.code}`;
         vertexColorNode = vertexColorNode !== null ? vertexColorNode.mul(batchColor) : batchColor;
       }
       if (this.vertexColors === true && geometry.morphAttributes.color !== void 0) {
-        vertexColorNode = morphColor(vec4(vertexColorNode !== null ? vertexColorNode : 1));
+        vertexColorNode = morphColor(vec4$1(vertexColorNode !== null ? vertexColorNode : 1));
       }
       if (vertexColorNode !== null) {
         colorNode = colorNode.mul(vertexColorNode);
@@ -27719,7 +27719,7 @@ ${builder.flow.code}`;
      * @return {Node<vec3>} The outgoing light node.
      */
     setupOutgoingLight() {
-      return this.lights === true ? vec3(0) : diffuseColor.rgb;
+      return this.lights === true ? vec3$1(0) : diffuseColor.rgb;
     }
     /**
      * Setups the normal node from the material.
@@ -27727,7 +27727,7 @@ ${builder.flow.code}`;
      * @return {Node<vec3>} The normal node.
      */
     setupNormal() {
-      return this.normalNode ? vec3(this.normalNode) : materialNormal;
+      return this.normalNode ? vec3$1(this.normalNode) : materialNormal;
     }
     /**
      * Setups the environment node from the material.
@@ -27831,10 +27831,10 @@ ${builder.flow.code}`;
         const lightingModel = this.setupLightingModel(builder) || null;
         outgoingLightNode = lightingContext(lightsNode, lightingModel, materialLightings, backdropNode, backdropAlphaNode);
       } else if (backdropNode !== null) {
-        outgoingLightNode = vec3(backdropAlphaNode !== null ? mix(outgoingLightNode, backdropNode, backdropAlphaNode) : backdropNode);
+        outgoingLightNode = vec3$1(backdropAlphaNode !== null ? mix(outgoingLightNode, backdropNode, backdropAlphaNode) : backdropNode);
       }
       if (emissiveNode && emissiveNode.isNode === true || material.emissive && material.emissive.isColor === true) {
-        emissive.assign(vec3(emissiveNode ? emissiveNode : materialEmissive));
+        emissive.assign(vec3$1(emissiveNode ? emissiveNode : materialEmissive));
         outgoingLightNode = outgoingLightNode.add(emissive);
       }
       return outgoingLightNode;
@@ -27850,7 +27850,7 @@ ${builder.flow.code}`;
       const fogNode = builder.fogNode;
       if (fogNode) {
         output.assign(outputNode);
-        outputNode = vec4(fogNode.toVar());
+        outputNode = vec4$1(fogNode.toVar());
       }
       return outputNode;
     }
@@ -28012,7 +28012,7 @@ ${builder.flow.code}`;
     }
   }
   const _geometry = /* @__PURE__ */ new QuadGeometry();
-  const _vertexNode = /* @__PURE__ */ vec4(
+  const _vertexNode = /* @__PURE__ */ vec4$1(
     array([-1, -1, 3]).element(vertexIndex),
     array([3, -1, -1]).element(vertexIndex),
     0,
@@ -28133,13 +28133,13 @@ ${builder.flow.code}`;
     restoreSceneState(scene, state);
   }
   const interleavedGradientNoise = /* @__PURE__ */ Fn(([position]) => {
-    return fract(float(52.9829189).mul(fract(dot(position, vec2(0.06711056, 583715e-8)))));
+    return fract(float(52.9829189).mul(fract(dot(position, vec2$1(0.06711056, 583715e-8)))));
   }, { position: "vec2", return: "float" });
   const vogelDiskSample = /* @__PURE__ */ Fn(([sampleIndex, samplesCount, phi]) => {
     const goldenAngle = float(2.399963229728653);
     const r = sqrt(float(sampleIndex).add(0.5).div(float(samplesCount)));
     const theta = float(sampleIndex).mul(goldenAngle).add(phi);
-    return vec2(cos(theta), sin(theta)).mul(r);
+    return vec2$1(cos(theta), sin(theta)).mul(r);
   }, { sampleIndex: "int", samplesCount: "int", phi: "float", return: "vec2" });
   const bC = 1 / 6;
   const w0 = (a) => mul$1(bC, mul$1(a, mul$1(a, a.negate().add(3)).sub(3)).add(1));
@@ -28158,16 +28158,16 @@ ${builder.flow.code}`;
     return { g0: g0a, g1: g1a, h0: h0a, h1: h1a };
   };
   const bicubic = (textureNode, p0, p3, g0, g1, lod) => {
-    const p1 = vec2(p3.x, p0.y);
-    const p2 = vec2(p0.x, p3.y);
+    const p1 = vec2$1(p3.x, p0.y);
+    const p2 = vec2$1(p0.x, p3.y);
     const a = g0.y.mul(add(g0.x.mul(textureNode.sample(p0).level(lod)), g1.x.mul(textureNode.sample(p1).level(lod))));
     const b = g1.y.mul(add(g0.x.mul(textureNode.sample(p2).level(lod)), g1.x.mul(textureNode.sample(p3).level(lod))));
     return a.add(b);
   };
   const textureBicubicLevel = /* @__PURE__ */ Fn(([textureNode, lodNode]) => {
-    const fLodSize = vec2(textureNode.size(int$1(lodNode)));
-    const cLodSize = vec2(textureNode.size(int$1(lodNode.add(1))));
-    const lodSize = vec4(fLodSize, cLodSize);
+    const fLodSize = vec2$1(textureNode.size(int$1(lodNode)));
+    const cLodSize = vec2$1(textureNode.size(int$1(lodNode.add(1))));
+    const lodSize = vec4$1(fLodSize, cLodSize);
     const lodSizeInv = div(1, lodSize);
     const uvScaled = textureNode.uvNode.xyxy.mul(lodSize).add(0.5);
     const iuv = floor(uvScaled);
@@ -28239,18 +28239,18 @@ ${builder.flow.code}`;
     color2 = ACESOutputMat.mul(color2);
     return color2.clamp();
   }, { color: "vec3", exposure: "float", return: "vec3" });
-  const LINEAR_REC2020_TO_LINEAR_SRGB = /* @__PURE__ */ mat3(vec3(1.6605, -0.1246, -0.0182), vec3(-0.5876, 1.1329, -0.1006), vec3(-0.0728, -83e-4, 1.1187));
-  const LINEAR_SRGB_TO_LINEAR_REC2020 = /* @__PURE__ */ mat3(vec3(0.6274, 0.0691, 0.0164), vec3(0.3293, 0.9195, 0.088), vec3(0.0433, 0.0113, 0.8956));
+  const LINEAR_REC2020_TO_LINEAR_SRGB = /* @__PURE__ */ mat3(vec3$1(1.6605, -0.1246, -0.0182), vec3$1(-0.5876, 1.1329, -0.1006), vec3$1(-0.0728, -83e-4, 1.1187));
+  const LINEAR_SRGB_TO_LINEAR_REC2020 = /* @__PURE__ */ mat3(vec3$1(0.6274, 0.0691, 0.0164), vec3$1(0.3293, 0.9195, 0.088), vec3$1(0.0433, 0.0113, 0.8956));
   const agxDefaultContrastApprox = /* @__PURE__ */ Fn(([x_immutable]) => {
-    const x2 = vec3(x_immutable).toVar();
-    const x22 = vec3(x2.mul(x2)).toVar();
-    const x4 = vec3(x22.mul(x22)).toVar();
+    const x2 = vec3$1(x_immutable).toVar();
+    const x22 = vec3$1(x2.mul(x2)).toVar();
+    const x4 = vec3$1(x22.mul(x22)).toVar();
     return float(15.5).mul(x4.mul(x22)).sub(mul$1(40.14, x4.mul(x2))).add(mul$1(31.96, x4).sub(mul$1(6.868, x22.mul(x2))).add(mul$1(0.4298, x22).add(mul$1(0.1191, x2).sub(232e-5))));
   }, { x: "vec3", return: "vec3" });
   const agxToneMapping = /* @__PURE__ */ Fn(([color2, exposure]) => {
-    const colortone = vec3(color2).toVar();
-    const AgXInsetMatrix = mat3(vec3(0.856627153315983, 0.137318972929847, 0.11189821299995), vec3(0.0951212405381588, 0.761241990602591, 0.0767994186031903), vec3(0.0482516061458583, 0.101439036467562, 0.811302368396859));
-    const AgXOutsetMatrix = mat3(vec3(1.1271005818144368, -0.1413297634984383, -0.14132976349843826), vec3(-0.11060664309660323, 1.157823702216272, -0.11060664309660294), vec3(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405));
+    const colortone = vec3$1(color2).toVar();
+    const AgXInsetMatrix = mat3(vec3$1(0.856627153315983, 0.137318972929847, 0.11189821299995), vec3$1(0.0951212405381588, 0.761241990602591, 0.0767994186031903), vec3$1(0.0482516061458583, 0.101439036467562, 0.811302368396859));
+    const AgXOutsetMatrix = mat3(vec3$1(1.1271005818144368, -0.1413297634984383, -0.14132976349843826), vec3$1(-0.11060664309660323, 1.157823702216272, -0.11060664309660294), vec3$1(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405));
     const AgxMinEv = float(-12.47393);
     const AgxMaxEv = float(4.026069);
     colortone.mulAssign(exposure);
@@ -28262,7 +28262,7 @@ ${builder.flow.code}`;
     colortone.assign(clamp(colortone, 0, 1));
     colortone.assign(agxDefaultContrastApprox(colortone));
     colortone.assign(AgXOutsetMatrix.mul(colortone));
-    colortone.assign(pow(max(vec3(0), colortone), vec3(2.2)));
+    colortone.assign(pow(max(vec3$1(0), colortone), vec3$1(2.2)));
     colortone.assign(LINEAR_REC2020_TO_LINEAR_SRGB.mul(colortone));
     colortone.assign(clamp(colortone, 0, 1));
     return colortone;
@@ -28282,7 +28282,7 @@ ${builder.flow.code}`;
     const newPeak = sub(1, d.mul(d).div(peak.add(d.sub(StartCompression))));
     color2.mulAssign(newPeak.div(peak));
     const g = sub(1, div(1, Desaturation.mul(peak.sub(newPeak)).add(1)));
-    return mix(color2, vec3(newPeak), g);
+    return mix(color2, vec3$1(newPeak), g);
   }, { color: "vec3", exposure: "float", return: "vec3" });
   class CodeNode extends Node {
     static get type() {
@@ -28445,7 +28445,7 @@ ${builder.flow.code}`;
     return density.mul(density, viewZ, viewZ).negate().exp().oneMinus();
   });
   const fog = /* @__PURE__ */ Fn(([color2, factor]) => {
-    return vec4(factor.toFloat().mix(output.rgb, color2.toVec3()), output.a);
+    return vec4$1(factor.toFloat().mix(output.rgb, color2.toVec3()), output.a);
   });
   let uniformsLib;
   function getLightData(light) {
@@ -28484,7 +28484,7 @@ ${builder.flow.code}`;
     const data2 = getLightData(light);
     return data2.viewPosition || (data2.viewPosition = Fn(({ camera: camera2 }) => {
       if (camera2.isArrayCamera && camera2.cameras.length > 0) {
-        return cameraViewMatrix.mul(vec4(lightPosition(light), 1)).xyz;
+        return cameraViewMatrix.mul(vec4$1(lightPosition(light), 1)).xyz;
       }
       return data2.viewPositionUniform || (data2.viewPositionUniform = uniform(new Vector3()).setGroup(renderGroup).onRenderUpdate(({ camera: camera22 }, self2) => {
         self2.value = self2.value || new Vector3();
@@ -28688,9 +28688,9 @@ ${builder.flow.code}`;
         let totalDiffuse2 = directDiffuse.add(indirectDiffuse);
         if (backdrop !== null) {
           if (backdropAlpha !== null) {
-            totalDiffuse2 = vec3(backdropAlpha.mix(totalDiffuse2, backdrop));
+            totalDiffuse2 = vec3$1(backdropAlpha.mix(totalDiffuse2, backdrop));
           } else {
-            totalDiffuse2 = vec3(backdrop);
+            totalDiffuse2 = vec3$1(backdrop);
           }
         }
         totalDiffuseNode.assign(totalDiffuse2);
@@ -28815,7 +28815,7 @@ ${builder.flow.code}`;
     let material = _shadowMaterialLib.get(light);
     if (material === void 0) {
       material = new NodeMaterial();
-      material.colorNode = vec4(0, 0, 0, 1);
+      material.colorNode = vec4$1(0, 0, 0, 1);
       material.isShadowPassMaterial = true;
       material.name = "ShadowMaterial";
       material.blending = NoBlending;
@@ -28933,7 +28933,7 @@ ${builder.flow.code}`;
       return depth2.compare(compare);
     };
     const { mapSize, radius } = getShadowUniforms(shadow2);
-    const texelSize = vec2(1).div(mapSize);
+    const texelSize = vec2$1(1).div(mapSize);
     const radiusScaled = radius.mul(texelSize);
     const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718);
     return add(
@@ -28969,7 +28969,7 @@ ${builder.flow.code}`;
     const uvStart = samples.lessThanEqual(float(1)).select(float(0), float(-1));
     Loop({ start: int$1(0), end: int$1(samples), type: "int", condition: "<" }, ({ i }) => {
       const uvOffset = uvStart.add(float(i).mul(uvStride));
-      let depth2 = shadowPass.sample(add(screenCoordinate.xy, vec2(0, uvOffset).mul(radius)).div(size));
+      let depth2 = shadowPass.sample(add(screenCoordinate.xy, vec2$1(0, uvOffset).mul(radius)).div(size));
       if (shadowPass.value.isArrayTexture) {
         depth2 = depth2.depth(depthLayer);
       }
@@ -28980,7 +28980,7 @@ ${builder.flow.code}`;
     mean.divAssign(samples);
     squaredMean.divAssign(samples);
     const std_dev = sqrt(squaredMean.sub(mean.mul(mean)).max(0));
-    return vec2(mean, std_dev);
+    return vec2$1(mean, std_dev);
   });
   const VSMPassHorizontal = /* @__PURE__ */ Fn(({ samples, radius, size, shadowPass, depthLayer }) => {
     const mean = float(0).toVar("meanHorizontal");
@@ -28989,7 +28989,7 @@ ${builder.flow.code}`;
     const uvStart = samples.lessThanEqual(float(1)).select(float(0), float(-1));
     Loop({ start: int$1(0), end: int$1(samples), type: "int", condition: "<" }, ({ i }) => {
       const uvOffset = uvStart.add(float(i).mul(uvStride));
-      let distribution = shadowPass.sample(add(screenCoordinate.xy, vec2(uvOffset, 0).mul(radius)).div(size));
+      let distribution = shadowPass.sample(add(screenCoordinate.xy, vec2$1(uvOffset, 0).mul(radius)).div(size));
       if (shadowPass.value.isArrayTexture) {
         distribution = distribution.depth(depthLayer);
       }
@@ -28999,7 +28999,7 @@ ${builder.flow.code}`;
     mean.divAssign(samples);
     squaredMean.divAssign(samples);
     const std_dev = sqrt(squaredMean.sub(mean.mul(mean)).max(0));
-    return vec2(mean, std_dev);
+    return vec2$1(mean, std_dev);
   });
   const _shadowFilterLib = [BasicShadowFilter, PCFShadowFilter, null, VSMShadowFilter];
   let _rendererState;
@@ -29067,7 +29067,7 @@ ${builder.flow.code}`;
         const cameraFarLocal = reference("far", "float", shadow2.camera).setGroup(renderGroup);
         coordZ = viewZToLogarithmicDepth(w.negate(), cameraNearLocal, cameraFarLocal);
       }
-      shadowCoord = vec3(
+      shadowCoord = vec3$1(
         shadowCoord.x,
         shadowCoord.y.oneMinus(),
         // follow webgpu standards
@@ -29165,7 +29165,7 @@ ${builder.flow.code}`;
         const highpShadowModelMatrix = uniform("mat4").onObjectUpdate(({ object }, self2) => {
           return self2.value.multiplyMatrices(shadowMatrix.value, object.matrixWorld);
         });
-        shadowPosition = highpShadowModelMatrix.mul(positionLocal).add(shadowMatrix.mul(vec4(shadowNormalBias, 0)));
+        shadowPosition = highpShadowModelMatrix.mul(positionLocal).add(shadowMatrix.mul(vec4$1(shadowNormalBias, 0)));
       }
       const shadowCoord = this.setupShadowCoord(builder, shadowPosition);
       const filterFn = shadow2.filterNode || this.getShadowFilterFn(renderer.shadowMap.type) || null;
@@ -29432,7 +29432,7 @@ ${builder.flow.code}`;
     const bias = reference("bias", "float", shadow2).setGroup(renderGroup);
     const texelSize = radius.div(mapSize.x).toConst();
     const absDir = abs(bd3D);
-    const tangent = normalize$1(cross(bd3D, absDir.x.greaterThan(absDir.z).select(vec3(0, 1, 0), vec3(1, 0, 0)))).toConst();
+    const tangent = normalize$1(cross(bd3D, absDir.x.greaterThan(absDir.z).select(vec3$1(0, 1, 0), vec3$1(1, 0, 0)))).toConst();
     const bitangent = cross(bd3D, tangent).toConst();
     const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718).toConst();
     const getDepth = getPointShadowDepthFn(distance2, near, far, bias, builder.renderer);
@@ -29790,13 +29790,13 @@ ${builder.flow.code}`;
     return float(maxLod).mul(roughness2).mul(float(2).sub(roughness2));
   };
   const sphericalGaussianBlur = /* @__PURE__ */ Fn(({ SAMPLES, sigma, direction, envMap }) => {
-    const outputDirection = vec3(direction).toVar();
-    const up = select(abs(outputDirection.z).lessThan(0.999), vec3(0, 0, 1), vec3(1, 0, 0));
+    const outputDirection = vec3$1(direction).toVar();
+    const up = select(abs(outputDirection.z).lessThan(0.999), vec3$1(0, 0, 1), vec3$1(1, 0, 0));
     const tangent = normalize$1(cross(up, outputDirection)).toVar();
     const bitangent = cross(outputDirection, tangent).toVar();
     const thetaMax = min(sigma.mul(3), Math.PI);
     const truncation = exp$1(thetaMax.mul(thetaMax).mul(-0.5).div(sigma.mul(sigma))).oneMinus().toVar();
-    const color2 = vec3(0).toVar();
+    const color2 = vec3$1(0).toVar();
     const accumWeight = float(0).toVar();
     Loop({ start: int$1(0), end: SAMPLES }, ({ i }) => {
       const stratum = float(i).add(0.5).div(float(SAMPLES));
@@ -29808,7 +29808,7 @@ ${builder.flow.code}`;
       color2.addAssign(envMap.sample(sampleDirection).level(0).rgb.mul(weight));
       accumWeight.addAssign(weight);
     });
-    return vec4(color2.div(accumWeight), 1);
+    return vec4$1(color2.div(accumWeight), 1);
   });
   const radicalInverse_VdC = /* @__PURE__ */ Fn(([bits_immutable]) => {
     const bits = uint(bits_immutable).toVar();
@@ -29820,17 +29820,17 @@ ${builder.flow.code}`;
     return float(bits).mul(23283064365386963e-26);
   });
   const hammersley = /* @__PURE__ */ Fn(([i, N2]) => {
-    return vec2(float(i).div(float(N2)), radicalInverse_VdC(i));
+    return vec2$1(float(i).div(float(N2)), radicalInverse_VdC(i));
   });
   const ggxConvolution = /* @__PURE__ */ Fn(({ roughness: roughness2, lodBias, envMap, direction, GGX_SAMPLES: GGX_SAMPLES2 }) => {
-    const N2 = vec3(direction).toVar();
-    const prefilteredColor = vec3(0).toVar();
+    const N2 = vec3$1(direction).toVar();
+    const prefilteredColor = vec3$1(0).toVar();
     If(roughness2.lessThan(1e-3), () => {
       prefilteredColor.assign(envMap.sample(N2).level(0).rgb);
     }).Else(() => {
       const alpha = roughness2.mul(roughness2).toConst();
       const alpha2 = alpha.mul(alpha).toConst();
-      const up = select(abs(N2.z).lessThan(0.999), vec3(0, 0, 1), vec3(1, 0, 0));
+      const up = select(abs(N2.z).lessThan(0.999), vec3$1(0, 0, 1), vec3$1(1, 0, 0));
       const tangent = normalize$1(cross(up, N2)).toVar();
       const bitangent = cross(N2, tangent).toVar();
       const totalWeight = float(0).toVar();
@@ -29850,20 +29850,20 @@ ${builder.flow.code}`;
       });
       prefilteredColor.divAssign(totalWeight);
     });
-    return vec4(prefilteredColor, 1);
+    return vec4$1(prefilteredColor, 1);
   });
   const ggxIntegration = /* @__PURE__ */ Fn(({ roughness: roughness2, sourceLod, sourceSize, envMap, direction }) => {
-    const N2 = vec3(direction).toVar();
+    const N2 = vec3$1(direction).toVar();
     const alpha = roughness2.mul(roughness2).toConst();
     const alpha2 = alpha.mul(alpha).toConst();
     const texelSize = float(2).div(float(sourceSize)).toConst();
-    const prefilteredColor = vec3(0).toVar();
+    const prefilteredColor = vec3$1(0).toVar();
     const totalWeight = float(0).toVar();
     Loop({ start: int$1(0), end: int$1(3), name: "face" }, ({ face }) => {
       Loop({ start: int$1(0), end: sourceSize, name: "y" }, ({ y }) => {
         Loop({ start: int$1(0), end: sourceSize, name: "x" }, ({ x: x2 }) => {
-          const uv2 = vec2(x2, y).add(0.5).mul(texelSize).sub(1).toConst();
-          const texelDirection = select(face.equal(0), vec3(1, uv2), select(face.equal(1), vec3(uv2.x, 1, uv2.y), vec3(uv2, 1))).toVar();
+          const uv2 = vec2$1(x2, y).add(0.5).mul(texelSize).sub(1).toConst();
+          const texelDirection = select(face.equal(0), vec3$1(1, uv2), select(face.equal(1), vec3$1(uv2.x, 1, uv2.y), vec3$1(uv2, 1))).toVar();
           const invDistance = inverseSqrt(dot(uv2, uv2).add(1)).toConst();
           const NdotL = dot(N2, texelDirection).toVar();
           texelDirection.mulAssign(select(NdotL.lessThan(0), -1, 1));
@@ -29875,7 +29875,7 @@ ${builder.flow.code}`;
         });
       });
     });
-    return vec4(prefilteredColor.div(totalWeight), 1);
+    return vec4$1(prefilteredColor.div(totalWeight), 1);
   });
   class CubeRenderTarget extends RenderTarget {
     /**
@@ -30354,7 +30354,7 @@ ${builder.flow.code}`;
       const dx = direction.dFdx().mul(0.25).toConst();
       const dy = direction.dFdy().mul(0.25).toConst();
       const color2 = uniforms.envMap.sample(equirectUV(direction.sub(dx).sub(dy).normalize())).level(0).rgb.add(uniforms.envMap.sample(equirectUV(direction.add(dx).sub(dy).normalize())).level(0).rgb).add(uniforms.envMap.sample(equirectUV(direction.sub(dx).add(dy).normalize())).level(0).rgb).add(uniforms.envMap.sample(equirectUV(direction.add(dx).add(dy).normalize())).level(0).rgb);
-      return vec4(color2.mul(0.25), 1);
+      return vec4$1(color2.mul(0.25), 1);
     })();
     return _getMaterial("equirect", uniforms, fragmentNode);
   }
@@ -30555,8 +30555,8 @@ ${builder.flow.code}`;
     return div(0.5, gv.add(gl).max(EPSILON));
   }, { alpha: "float", dotNL: "float", dotNV: "float", return: "float" });
   const V_GGX_SmithCorrelated_Anisotropic = /* @__PURE__ */ Fn(({ alphaT: alphaT2, alphaB, dotTV, dotBV, dotTL, dotBL, dotNV, dotNL }) => {
-    const gv = dotNL.mul(vec3(alphaT2.mul(dotTV), alphaB.mul(dotBV), dotNV).length());
-    const gl = dotNV.mul(vec3(alphaT2.mul(dotTL), alphaB.mul(dotBL), dotNL).length());
+    const gv = dotNL.mul(vec3$1(alphaT2.mul(dotTV), alphaB.mul(dotBV), dotNV).length());
+    const gl = dotNV.mul(vec3$1(alphaT2.mul(dotTL), alphaB.mul(dotBL), dotNL).length());
     return div(0.5, gv.add(gl).max(EPSILON));
   }, {
     alphaT: "float",
@@ -30577,7 +30577,7 @@ ${builder.flow.code}`;
   const RECIPROCAL_PI = /* @__PURE__ */ float(1 / Math.PI);
   const D_GGX_Anisotropic = /* @__PURE__ */ Fn(({ alphaT: alphaT2, alphaB, dotNH, dotTH, dotBH }) => {
     const a2 = alphaT2.mul(alphaB);
-    const v = vec3(alphaB.mul(dotTH), alphaT2.mul(dotBH), a2.mul(dotNH));
+    const v = vec3$1(alphaB.mul(dotTH), alphaT2.mul(dotBH), a2.mul(dotNH));
     const v2 = v.dot(v);
     const w22 = a2.div(v2);
     return RECIPROCAL_PI.mul(a2.mul(w22.pow2()));
@@ -31165,7 +31165,7 @@ ${builder.flow.code}`;
       lut.generateMipmaps = false;
       lut.needsUpdate = true;
     }
-    const uv2 = vec2(roughness2, dotNV);
+    const uv2 = vec2$1(roughness2, dotNV);
     return texture(lut, uv2).rg;
   });
   const EnvironmentBRDF = /* @__PURE__ */ Fn((inputs) => {
@@ -31177,14 +31177,14 @@ ${builder.flow.code}`;
     const x2 = dotVH.oneMinus().saturate();
     const x22 = x2.mul(x2);
     const x5 = x2.mul(x22, x22).clamp(0, 0.9999);
-    return f.sub(vec3(f90).mul(x5)).div(x5.oneMinus());
+    return f.sub(vec3$1(f90).mul(x5)).div(x5.oneMinus());
   }, { f: "vec3", f90: "float", dotVH: "float", return: "vec3" });
   const LTC_Uv = /* @__PURE__ */ Fn(({ N: N2, V, roughness: roughness2 }) => {
     const LUT_SIZE = 64;
     const LUT_SCALE = (LUT_SIZE - 1) / LUT_SIZE;
     const LUT_BIAS = 0.5 / LUT_SIZE;
     const dotNV = N2.dot(V).saturate();
-    const uv2 = vec2(roughness2, dotNV.oneMinus().sqrt());
+    const uv2 = vec2$1(roughness2, dotNV.oneMinus().sqrt());
     uv2.assign(uv2.mul(LUT_SCALE).add(LUT_BIAS));
     return uv2;
   }, { N: "vec3", V: "vec3", roughness: "float", return: "vec2" });
@@ -31205,7 +31205,7 @@ ${builder.flow.code}`;
     const v1 = p1.sub(p0).toVar();
     const v2 = p3.sub(p0).toVar();
     const lightNormal = v1.cross(v2);
-    const result = vec3().toVar();
+    const result = vec3$1().toVar();
     If(lightNormal.dot(P.sub(p0)).greaterThanEqual(0), () => {
       const T1 = V.sub(N2.mul(V.dot(N2))).normalize();
       const T2 = N2.cross(T1).negate();
@@ -31214,12 +31214,12 @@ ${builder.flow.code}`;
       const coords1 = mat.mul(p1.sub(P)).normalize().toVar();
       const coords2 = mat.mul(p2.sub(P)).normalize().toVar();
       const coords3 = mat.mul(p3.sub(P)).normalize().toVar();
-      const vectorFormFactor = vec3(0).toVar();
+      const vectorFormFactor = vec3$1(0).toVar();
       vectorFormFactor.addAssign(LTC_EdgeVectorFormFactor({ v1: coords0, v2: coords1 }));
       vectorFormFactor.addAssign(LTC_EdgeVectorFormFactor({ v1: coords1, v2: coords2 }));
       vectorFormFactor.addAssign(LTC_EdgeVectorFormFactor({ v1: coords2, v2: coords3 }));
       vectorFormFactor.addAssign(LTC_EdgeVectorFormFactor({ v1: coords3, v2: coords0 }));
-      result.assign(vec3(LTC_ClippedSphereFormFactor({ f: vectorFormFactor })));
+      result.assign(vec3$1(LTC_ClippedSphereFormFactor({ f: vectorFormFactor })));
     });
     return result;
   }, {
@@ -31345,15 +31345,15 @@ ${builder.flow.code}`;
     const numer = d1343.mul(d4321).sub(d1321.mul(d4343));
     const mua = numer.div(denom).clamp();
     const mub = d1343.add(d4321.mul(mua)).div(d4343).clamp();
-    return vec2(mua, mub);
+    return vec2$1(mua, mub);
   }, { p1: "vec3", p2: "vec3", p3: "vec3", p4: "vec3", return: "vec2" });
   Fn(({ material }) => {
     const useDash = material._useDash;
     const useWorldUnits = material._useWorldUnits;
     const instanceStart = attribute("instanceStart");
     const instanceEnd = attribute("instanceEnd");
-    const start = vec4(modelViewMatrix.mul(vec4(instanceStart, 1))).toVar("start");
-    const end = vec4(modelViewMatrix.mul(vec4(instanceEnd, 1))).toVar("end");
+    const start = vec4$1(modelViewMatrix.mul(vec4$1(instanceStart, 1))).toVar("start");
+    const end = vec4$1(modelViewMatrix.mul(vec4$1(instanceEnd, 1))).toVar("end");
     let distanceStart, distanceEnd;
     if (useDash) {
       distanceStart = float(attribute("instanceDistanceStart")).toVar("distanceStart");
@@ -31368,13 +31368,13 @@ ${builder.flow.code}`;
     If(perspective, () => {
       If(start.z.lessThan(0).and(end.z.greaterThan(0)), () => {
         const alpha = trimSegmentAlpha({ start, end });
-        end.assign(vec4(mix(start.xyz, end.xyz, alpha), end.w));
+        end.assign(vec4$1(mix(start.xyz, end.xyz, alpha), end.w));
         if (useDash) {
           distanceEnd.assign(mix(distanceStart, distanceEnd, alpha));
         }
       }).ElseIf(end.z.lessThan(0).and(start.z.greaterThanEqual(0)), () => {
         const alpha = trimSegmentAlpha({ start: end, end: start });
-        start.assign(vec4(mix(end.xyz, start.xyz, alpha), start.w));
+        start.assign(vec4$1(mix(end.xyz, start.xyz, alpha), start.w));
         if (useDash) {
           distanceStart.assign(mix(distanceEnd, distanceStart, alpha));
         }
@@ -31394,30 +31394,30 @@ ${builder.flow.code}`;
     const dir = ndcEnd.xy.sub(ndcStart.xy).toVar();
     dir.x.assign(dir.x.mul(aspect2));
     dir.assign(dir.normalize());
-    const clip = vec4().toVar();
+    const clip = vec4$1().toVar();
     if (useWorldUnits) {
       const worldDir = end.xyz.sub(start.xyz).normalize();
-      const tmpFwd = perspective.select(mix(start.xyz, end.xyz, 0.5).normalize(), vec3(0, 0, -1));
+      const tmpFwd = perspective.select(mix(start.xyz, end.xyz, 0.5).normalize(), vec3$1(0, 0, -1));
       const worldUp = worldDir.cross(tmpFwd).normalize();
       const worldFwd = worldDir.cross(worldUp);
       worldPos.assign(positionGeometry.y.lessThan(0.5).select(start, end));
       const hw = materialLineWidth.mul(0.5);
-      worldPos.addAssign(vec4(positionGeometry.x.lessThan(0).select(worldUp.mul(hw), worldUp.mul(hw).negate()), 0));
+      worldPos.addAssign(vec4$1(positionGeometry.x.lessThan(0).select(worldUp.mul(hw), worldUp.mul(hw).negate()), 0));
       if (!useDash) {
-        worldPos.addAssign(vec4(positionGeometry.y.lessThan(0.5).select(worldDir.mul(hw).negate(), worldDir.mul(hw)), 0));
-        worldPos.addAssign(vec4(worldFwd.mul(hw), 0));
+        worldPos.addAssign(vec4$1(positionGeometry.y.lessThan(0.5).select(worldDir.mul(hw).negate(), worldDir.mul(hw)), 0));
+        worldPos.addAssign(vec4$1(worldFwd.mul(hw), 0));
         If(positionGeometry.y.greaterThan(1).or(positionGeometry.y.lessThan(0)), () => {
-          worldPos.subAssign(vec4(worldFwd.mul(2).mul(hw), 0));
+          worldPos.subAssign(vec4$1(worldFwd.mul(2).mul(hw), 0));
         });
       }
       clip.assign(cameraProjectionMatrix.mul(worldPos));
-      const clipPose = vec3().toVar();
+      const clipPose = vec3$1().toVar();
       clipPose.assign(positionGeometry.y.lessThan(0.5).select(ndcStart, ndcEnd));
       If(clip.w.greaterThan(0), () => {
         clip.z.assign(clipPose.z.mul(clip.w));
       });
     } else {
-      const offset = vec2(dir.y, dir.x.negate()).toVar("offset");
+      const offset = vec2$1(dir.y, dir.x.negate()).toVar("offset");
       dir.x.assign(dir.x.div(aspect2));
       offset.x.assign(offset.x.div(aspect2));
       offset.assign(positionGeometry.x.lessThan(0).select(offset.negate(), offset));
@@ -31430,7 +31430,7 @@ ${builder.flow.code}`;
       offset.assign(offset.div(viewport.w.div(screenDPR)));
       clip.assign(positionGeometry.y.lessThan(0.5).select(clipStart, clipEnd));
       offset.assign(offset.mul(clip.w));
-      clip.assign(clip.add(vec4(offset, 0, 0)));
+      clip.assign(clip.add(vec4$1(offset, 0, 0)));
     }
     return clip;
   })();
@@ -31458,7 +31458,7 @@ ${builder.flow.code}`;
       }).Else(() => {
         const rayEnd = worldPos.xyz.normalize().mul(1e5);
         const lineDir = worldEnd.sub(worldStart);
-        const params = closestLineToLine({ p1: worldStart, p2: worldEnd, p3: vec3(0, 0, 0), p4: rayEnd });
+        const params = closestLineToLine({ p1: worldStart, p2: worldEnd, p3: vec3$1(0, 0, 0), p4: rayEnd });
         const p1 = worldStart.add(lineDir.mul(params.x));
         const p2 = rayEnd.mul(params.y);
         const delta = p1.sub(p2);
@@ -31515,7 +31515,7 @@ ${builder.flow.code}`;
      */
     setupDiffuseColor() {
       const opacityNode = this.opacityNode ? float(this.opacityNode) : materialOpacity;
-      diffuseColor.assign(colorSpaceToWorking(vec4(packNormalToRGB(normalView), opacityNode), SRGBColorSpace));
+      diffuseColor.assign(colorSpaceToWorking(vec4$1(packNormalToRGB(normalView), opacityNode), SRGBColorSpace));
     }
   }
   const _cache$1 = /* @__PURE__ */ new WeakMap();
@@ -31710,11 +31710,11 @@ ${builder.flow.code}`;
       const ambientOcclusion2 = context2.ambientOcclusion;
       const reflectedLight = context2.reflectedLight;
       const irradianceLightMap = context2.irradianceLightMap;
-      reflectedLight.indirectDiffuse.assign(vec4(0));
+      reflectedLight.indirectDiffuse.assign(vec4$1(0));
       if (irradianceLightMap) {
         reflectedLight.indirectDiffuse.addAssign(irradianceLightMap);
       } else {
-        reflectedLight.indirectDiffuse.addAssign(vec4(1, 1, 1, 0));
+        reflectedLight.indirectDiffuse.addAssign(vec4$1(1, 1, 1, 0));
       }
       reflectedLight.indirectDiffuse.mulAssign(ambientOcclusion2);
       reflectedLight.indirectDiffuse.mulAssign(diffuseColor.rgb);
@@ -31953,8 +31953,8 @@ ${builder.flow.code}`;
     }
   }
   const getVolumeTransmissionRay = /* @__PURE__ */ Fn(([n, v, thickness2, ior2, modelMatrix]) => {
-    const refractionVector = vec3(refract(v.negate(), normalize$1(n), div(1, ior2)));
-    const modelScale = vec3(
+    const refractionVector = vec3$1(refract(v.negate(), normalize$1(n), div(1, ior2)));
+    const modelScale = vec3$1(
       length(modelMatrix[0].xyz),
       length(modelMatrix[1].xyz),
       length(modelMatrix[2].xyz)
@@ -31985,24 +31985,24 @@ ${builder.flow.code}`;
       const transmittance = exp$1(attenuationCoefficient.negate().mul(transmissionDistance));
       return transmittance;
     });
-    return vec3(1);
+    return vec3$1(1);
   }, { transmissionDistance: "float", attenuationColor: "vec3", attenuationDistance: "float", return: "vec3" });
   const getIBLVolumeRefraction = /* @__PURE__ */ Fn(([n, v, roughness2, diffuseColor2, specularColor2, specularF902, position, modelMatrix, viewMatrix, projMatrix, ior2, thickness2, attenuationColor2, attenuationDistance2, dispersion2]) => {
     let transmittedLight, transmittance;
     if (dispersion2) {
-      transmittedLight = vec4().toVar();
-      transmittance = vec3().toVar();
+      transmittedLight = vec4$1().toVar();
+      transmittance = vec3$1().toVar();
       const halfSpread = ior2.sub(1).mul(dispersion2.mul(0.025));
-      const iors = vec3(ior2.sub(halfSpread), ior2, ior2.add(halfSpread));
+      const iors = vec3$1(ior2.sub(halfSpread), ior2, ior2.add(halfSpread));
       Loop({ start: 0, end: 3 }, ({ i }) => {
         const ior3 = iors.element(i);
         const transmissionRay = getVolumeTransmissionRay(n, v, thickness2, ior3, modelMatrix);
         const refractedRayExit = position.add(transmissionRay);
-        const ndcPos = projMatrix.mul(viewMatrix.mul(vec4(refractedRayExit, 1)));
-        const refractionCoords = vec2(ndcPos.xy.div(ndcPos.w)).toVar();
+        const ndcPos = projMatrix.mul(viewMatrix.mul(vec4$1(refractedRayExit, 1)));
+        const refractionCoords = vec2$1(ndcPos.xy.div(ndcPos.w)).toVar();
         refractionCoords.addAssign(1);
         refractionCoords.divAssign(2);
-        refractionCoords.assign(vec2(refractionCoords.x, refractionCoords.y.oneMinus()));
+        refractionCoords.assign(vec2$1(refractionCoords.x, refractionCoords.y.oneMinus()));
         const transmissionSample = getTransmissionSample(refractionCoords, roughness2, ior3);
         transmittedLight.element(i).assign(transmissionSample.element(i));
         transmittedLight.a.addAssign(transmissionSample.a);
@@ -32012,17 +32012,17 @@ ${builder.flow.code}`;
     } else {
       const transmissionRay = getVolumeTransmissionRay(n, v, thickness2, ior2, modelMatrix);
       const refractedRayExit = position.add(transmissionRay);
-      const ndcPos = projMatrix.mul(viewMatrix.mul(vec4(refractedRayExit, 1)));
-      const refractionCoords = vec2(ndcPos.xy.div(ndcPos.w)).toVar();
+      const ndcPos = projMatrix.mul(viewMatrix.mul(vec4$1(refractedRayExit, 1)));
+      const refractionCoords = vec2$1(ndcPos.xy.div(ndcPos.w)).toVar();
       refractionCoords.addAssign(1);
       refractionCoords.divAssign(2);
-      refractionCoords.assign(vec2(refractionCoords.x, refractionCoords.y.oneMinus()));
+      refractionCoords.assign(vec2$1(refractionCoords.x, refractionCoords.y.oneMinus()));
       transmittedLight = getTransmissionSample(refractionCoords, roughness2, ior2);
       transmittance = diffuseColor2.mul(volumeAttenuation(length(transmissionRay), attenuationColor2, attenuationDistance2));
     }
     const attenuatedColor = transmittance.rgb.mul(transmittedLight.rgb);
     const dotNV = n.dot(v).clamp();
-    const F = vec3(EnvironmentBRDF({
+    const F = vec3$1(EnvironmentBRDF({
       // n, v, specularColor, specularF90, roughness
       dotNV,
       specularColor: specularColor2,
@@ -32030,7 +32030,7 @@ ${builder.flow.code}`;
       roughness: roughness2
     }));
     const transmittanceFactor = transmittance.r.add(transmittance.g, transmittance.b).div(3);
-    return vec4(F.oneMinus().mul(attenuatedColor), transmittedLight.a.oneMinus().mul(transmittanceFactor).oneMinus());
+    return vec4$1(F.oneMinus().mul(attenuatedColor), transmittedLight.a.oneMinus().mul(transmittanceFactor).oneMinus());
   });
   const XYZ_TO_REC709 = /* @__PURE__ */ mat3(
     3.2404542,
@@ -32045,20 +32045,20 @@ ${builder.flow.code}`;
   );
   const Fresnel0ToIor = (fresnel0) => {
     const sqrtF0 = fresnel0.sqrt();
-    return vec3(1).add(sqrtF0).div(vec3(1).sub(sqrtF0));
+    return vec3$1(1).add(sqrtF0).div(vec3$1(1).sub(sqrtF0));
   };
   const IorToFresnel0 = (transmittedIor, incidentIor) => {
     return transmittedIor.sub(incidentIor).div(transmittedIor.add(incidentIor)).pow2();
   };
   const evalSensitivity = (OPD, shift) => {
     const phase = OPD.mul(2 * Math.PI * 1e-9);
-    const val = vec3(54856e-17, 44201e-17, 52481e-17);
-    const pos = vec3(1681e3, 1795300, 2208400);
-    const VAR = vec3(43278e5, 93046e5, 66121e5);
+    const val = vec3$1(54856e-17, 44201e-17, 52481e-17);
+    const pos = vec3$1(1681e3, 1795300, 2208400);
+    const VAR = vec3$1(43278e5, 93046e5, 66121e5);
     const x2 = float(9747e-17 * Math.sqrt(2 * Math.PI * 45282e5)).mul(phase.mul(2239900).add(shift.x).cos()).mul(phase.pow2().mul(-45282e5).exp());
-    let xyz = val.mul(VAR.mul(2 * Math.PI).sqrt()).mul(pos.mul(phase).add(shift).cos()).mul(phase.pow2().negate().mul(VAR).exp());
-    xyz = vec3(xyz.x.add(x2), xyz.y, xyz.z).div(10685e-11);
-    const rgb2 = XYZ_TO_REC709.mul(xyz);
+    let xyz2 = val.mul(VAR.mul(2 * Math.PI).sqrt()).mul(pos.mul(phase).add(shift).cos()).mul(phase.pow2().negate().mul(VAR).exp());
+    xyz2 = vec3$1(xyz2.x.add(x2), xyz2.y, xyz2.z).div(10685e-11);
+    const rgb2 = XYZ_TO_REC709.mul(xyz2);
     return rgb2;
   };
   const evalIridescence = /* @__PURE__ */ Fn(({ outsideIOR, eta2, cosTheta1, thinFilmThickness, baseF0 }) => {
@@ -32066,7 +32066,7 @@ ${builder.flow.code}`;
     const sinTheta2Sq = outsideIOR.div(iridescenceIOR2).pow2().mul(cosTheta1.pow2().oneMinus());
     const cosTheta2Sq = sinTheta2Sq.oneMinus();
     If(cosTheta2Sq.lessThan(0), () => {
-      return vec3(1);
+      return vec3$1(1);
     });
     const cosTheta2 = cosTheta2Sq.sqrt();
     const R0 = IorToFresnel0(iridescenceIOR2, outsideIOR);
@@ -32077,16 +32077,16 @@ ${builder.flow.code}`;
     const baseIOR = Fresnel0ToIor(baseF0.clamp(0, 0.9999));
     const R1 = IorToFresnel0(baseIOR, iridescenceIOR2.toVec3());
     const R23 = F_Schlick({ f0: R1, f90: 1, dotVH: cosTheta2 });
-    const phi23 = vec3(
+    const phi23 = vec3$1(
       baseIOR.x.lessThan(iridescenceIOR2).select(Math.PI, 0),
       baseIOR.y.lessThan(iridescenceIOR2).select(Math.PI, 0),
       baseIOR.z.lessThan(iridescenceIOR2).select(Math.PI, 0)
     );
     const OPD = iridescenceIOR2.mul(thinFilmThickness, cosTheta2, 2);
-    const phi = vec3(phi21).add(phi23);
+    const phi = vec3$1(phi21).add(phi23);
     const R123 = R12.mul(R23).clamp(1e-5, 0.9999);
     const r123 = R123.sqrt();
-    const Rs = T121.pow2().mul(R23).div(vec3(1).sub(R123));
+    const Rs = T121.pow2().mul(R23).div(vec3$1(1).sub(R123));
     const C0 = R12.add(Rs);
     const I = C0.toVar();
     const Cm = Rs.sub(T121).toVar();
@@ -32095,7 +32095,7 @@ ${builder.flow.code}`;
       const Sm = evalSensitivity(float(m).mul(OPD), float(m).mul(phi)).mul(2);
       I.addAssign(Cm.mul(Sm));
     });
-    return I.max(vec3(0));
+    return I.max(vec3$1(0));
   }, {
     outsideIOR: "float",
     eta2: "float",
@@ -32113,7 +32113,7 @@ ${builder.flow.code}`;
     const DG = a.mul(dotNV).add(b).exp();
     return DG.saturate();
   }, { normal: "vec3", viewDir: "vec3", roughness: "float", return: "float" });
-  const clearcoatF0 = vec3(0.04);
+  const clearcoatF0 = vec3$1(0.04);
   const clearcoatF90 = float(1);
   class PhysicalLightingModel extends LightingModel {
     /**
@@ -32160,13 +32160,13 @@ ${builder.flow.code}`;
      */
     start(builder) {
       if (this.clearcoat === true) {
-        this.clearcoatRadiance = vec3().toVar("clearcoatRadiance");
-        this.clearcoatSpecularDirect = vec3().toVar("clearcoatSpecularDirect");
-        this.clearcoatSpecularIndirect = vec3().toVar("clearcoatSpecularIndirect");
+        this.clearcoatRadiance = vec3$1().toVar("clearcoatRadiance");
+        this.clearcoatSpecularDirect = vec3$1().toVar("clearcoatSpecularDirect");
+        this.clearcoatSpecularIndirect = vec3$1().toVar("clearcoatSpecularIndirect");
       }
       if (this.sheen === true) {
-        this.sheenSpecularDirect = vec3().toVar("sheenSpecularDirect");
-        this.sheenSpecularIndirect = vec3().toVar("sheenSpecularIndirect");
+        this.sheenSpecularDirect = vec3$1().toVar("sheenSpecularDirect");
+        this.sheenSpecularIndirect = vec3$1().toVar("sheenSpecularIndirect");
       }
       if (this.iridescence === true) {
         const dotNVi = normalView.dot(positionViewDirection).clamp();
@@ -32222,8 +32222,8 @@ ${builder.flow.code}`;
       this.dfg = DFGLUT({ roughness, dotNV }).toConst("dfg");
       const Ess = this.dfg.x.add(this.dfg.y);
       this.multiScatteringCompensation = specularColorBlended.mul(Ess.reciprocal().sub(1)).add(1).toConst("multiScatteringCompensation");
-      this.singleScatteringDielectric = vec3().toVar("singleScatteringDielectric");
-      this.multiScatteringDielectric = vec3().toVar("multiScatteringDielectric");
+      this.singleScatteringDielectric = vec3$1().toVar("singleScatteringDielectric");
+      this.multiScatteringDielectric = vec3$1().toVar("multiScatteringDielectric");
       this.computeMultiscattering(this.singleScatteringDielectric, this.multiScatteringDielectric, specularF90, specularColor, this.iridescenceF0Dielectric);
       if (this.diffuseRoughness === true) {
         this.eonDirectionalAlbedo = EON_DirectionalAlbedo({ diffuseColor: diffuseColor.rgb, roughness: diffuseRoughness, dotNV });
@@ -32301,9 +32301,9 @@ ${builder.flow.code}`;
       const t1 = ltc_1.sample(uv2).toVar();
       const t2 = ltc_2.sample(uv2).toVar();
       const mInv = mat3(
-        vec3(t1.x, 0, t1.y),
-        vec3(0, 1, 0),
-        vec3(t1.z, 0, t1.w)
+        vec3$1(t1.x, 0, t1.y),
+        vec3$1(0, 1, 0),
+        vec3$1(t1.z, 0, t1.w)
       ).toVar();
       const fresnel = specularColorBlended.mul(t2.x).add(specularF90.sub(specularColorBlended).mul(t2.y)).toVar();
       reflectedLight.directSpecular.addAssign(lightColor.mul(fresnel).mul(LTC_Evaluate({ N: N2, V, P, mInv, p0, p1, p2, p3 })));
@@ -32314,9 +32314,9 @@ ${builder.flow.code}`;
         const t1Clearcoat = ltc_1.sample(uvClearcoat);
         const t2Clearcoat = ltc_2.sample(uvClearcoat);
         const mInvClearcoat = mat3(
-          vec3(t1Clearcoat.x, 0, t1Clearcoat.y),
-          vec3(0, 1, 0),
-          vec3(t1Clearcoat.z, 0, t1Clearcoat.w)
+          vec3$1(t1Clearcoat.x, 0, t1Clearcoat.y),
+          vec3$1(0, 1, 0),
+          vec3$1(t1Clearcoat.z, 0, t1Clearcoat.w)
         );
         const fresnelClearcoat = clearcoatF0.mul(t2Clearcoat.x).add(clearcoatF90.sub(clearcoatF0).mul(t2Clearcoat.y));
         this.clearcoatSpecularDirect.addAssign(lightColor.mul(fresnelClearcoat).mul(LTC_Evaluate({ N: Ncc, V, P, mInv: mInvClearcoat, p0, p1, p2, p3 })));
@@ -32381,8 +32381,8 @@ ${builder.flow.code}`;
       }
       const singleScatteringDielectric = this.singleScatteringDielectric;
       const multiScatteringDielectric = this.multiScatteringDielectric;
-      const singleScatteringMetallic = vec3().toVar("singleScatteringMetallic");
-      const multiScatteringMetallic = vec3().toVar("multiScatteringMetallic");
+      const singleScatteringMetallic = vec3$1().toVar("singleScatteringMetallic");
+      const multiScatteringMetallic = vec3$1().toVar("multiScatteringMetallic");
       this.computeMultiscattering(singleScatteringMetallic, multiScatteringMetallic, specularF90, diffuseColor.rgb, this.iridescenceF0Metallic);
       const singleScattering = mix(singleScatteringDielectric, singleScatteringMetallic, metalness);
       const multiScattering = mix(multiScatteringDielectric, multiScatteringMetallic, metalness);
@@ -32617,8 +32617,8 @@ ${builder.flow.code}`;
      * Setups the specular related node variables.
      */
     setupSpecular() {
-      const specularColorNode = mix(vec3(0.04), diffuseColor.rgb, metalness);
-      specularColor.assign(vec3(0.04));
+      const specularColorNode = mix(vec3$1(0.04), diffuseColor.rgb, metalness);
+      specularColor.assign(vec3$1(0.04));
       specularColorBlended.assign(specularColorNode);
       specularF90.assign(1);
     }
@@ -32749,10 +32749,10 @@ ${builder.flow.code}`;
      */
     setupSpecular() {
       const iorNode = this.iorNode ? float(this.iorNode) : materialIOR;
-      const specularColorNode = this.specularColorNode ? vec3(this.specularColorNode) : materialSpecularColor;
+      const specularColorNode = this.specularColorNode ? vec3$1(this.specularColorNode) : materialSpecularColor;
       const specularIntensityNode = this.specularIntensityNode ? float(this.specularIntensityNode) : materialSpecularIntensity;
       ior.assign(iorNode);
-      specularColor.assign(min(pow2(ior.sub(1).div(ior.add(1))).mul(specularColorNode), vec3(1)).mul(specularIntensityNode));
+      specularColor.assign(min(pow2(ior.sub(1).div(ior.add(1))).mul(specularColorNode), vec3$1(1)).mul(specularIntensityNode));
       specularColorBlended.assign(mix(specularColor, diffuseColor.rgb, metalness));
       specularF90.assign(mix(specularIntensityNode, 1, metalness));
     }
@@ -32782,7 +32782,7 @@ ${builder.flow.code}`;
         clearcoatRoughness.assign(getRoughness({ roughness: clearcoatRoughnessNode }));
       }
       if (this.useSheen) {
-        const sheenNode = this.sheenNode ? vec3(this.sheenNode) : materialSheen;
+        const sheenNode = this.sheenNode ? vec3$1(this.sheenNode) : materialSheen;
         const sheenRoughnessNode = this.sheenRoughnessNode ? float(this.sheenRoughnessNode) : materialSheenRoughness;
         sheen.assign(sheenNode);
         sheenRoughness.assign(sheenRoughnessNode);
@@ -32800,12 +32800,12 @@ ${builder.flow.code}`;
         iridescenceThickness.assign(iridescenceThicknessNode);
       }
       if (this.useAnisotropy) {
-        const anisotropyV = (this.anisotropyNode ? vec2(this.anisotropyNode) : materialAnisotropy).toVar();
+        const anisotropyV = (this.anisotropyNode ? vec2$1(this.anisotropyNode) : materialAnisotropy).toVar();
         anisotropy.assign(anisotropyV.length());
         If(anisotropy.equal(0), () => {
-          anisotropyV.assign(vec2(1, 0));
+          anisotropyV.assign(vec2$1(1, 0));
         }).Else(() => {
-          anisotropyV.divAssign(vec2(anisotropy));
+          anisotropyV.divAssign(vec2$1(anisotropy));
           anisotropy.assign(anisotropy.saturate());
         });
         alphaT.assign(anisotropy.pow2().mix(roughness.pow2(), 1));
@@ -32816,7 +32816,7 @@ ${builder.flow.code}`;
         const transmissionNode = this.transmissionNode ? float(this.transmissionNode) : materialTransmission;
         const thicknessNode = this.thicknessNode ? float(this.thicknessNode) : materialThickness;
         const attenuationDistanceNode = this.attenuationDistanceNode ? float(this.attenuationDistanceNode) : materialAttenuationDistance;
-        const attenuationColorNode = this.attenuationColorNode ? vec3(this.attenuationColorNode) : materialAttenuationColor;
+        const attenuationColorNode = this.attenuationColorNode ? vec3$1(this.attenuationColorNode) : materialAttenuationColor;
         transmission.assign(transmissionNode);
         thickness.assign(thicknessNode);
         attenuationDistance.assign(attenuationDistanceNode);
@@ -32833,7 +32833,7 @@ ${builder.flow.code}`;
      * @return {Node<vec3>} The clearcoat normal.
      */
     setupClearcoatNormal() {
-      return this.clearcoatNormalNode ? vec3(this.clearcoatNormalNode) : materialClearcoatNormal;
+      return this.clearcoatNormalNode ? vec3$1(this.clearcoatNormalNode) : materialClearcoatNormal;
     }
     setup(builder) {
       builder.context.setupClearcoatNormal = () => subBuild(this.setupClearcoatNormal(builder), "NORMAL", "vec3");
@@ -32842,13 +32842,13 @@ ${builder.flow.code}`;
   }
   const getGradientIrradiance = /* @__PURE__ */ Fn(({ normal, lightDirection, builder }) => {
     const dotNL = normal.dot(lightDirection);
-    const coord = vec2(dotNL.mul(0.5).add(0.5), 0);
+    const coord = vec2$1(dotNL.mul(0.5).add(0.5), 0);
     if (builder.material.gradientMap) {
       const gradientMap = materialReference("gradientMap", "texture").context({ getUV: () => coord });
-      return vec3(gradientMap.r);
+      return vec3$1(gradientMap.r);
     } else {
       const fw = coord.fwidth().mul(0.5);
-      return mix(vec3(0.7), vec3(1), smoothstep(float(0.7).sub(fw.x), float(0.7).add(fw.x), coord.x));
+      return mix(vec3$1(0.7), vec3$1(1), smoothstep(float(0.7).sub(fw.x), float(0.7).add(fw.x), coord.x));
     }
   });
   class ToonLightingModel extends LightingModel {
@@ -32928,7 +32928,7 @@ ${builder.flow.code}`;
       if (builder.material.matcap) {
         matcapColor = materialReference("matcap", "texture").context({ getUV: () => uv2 });
       } else {
-        matcapColor = vec3(mix(0.2, 0.8, uv2.y));
+        matcapColor = vec3$1(mix(0.2, 0.8, uv2.y));
       }
       diffuseColor.rgb.mulAssign(matcapColor.rgb);
     }
@@ -32964,10 +32964,10 @@ ${builder.flow.code}`;
     setupPositionView(builder) {
       const { object, camera: camera2 } = builder;
       const { positionNode, rotationNode, scaleNode, sizeAttenuation } = this;
-      const mvPosition = modelViewMatrix.mul(vec3(positionNode || 0));
-      let scale2 = vec2(modelWorldMatrix[0].xyz.length(), modelWorldMatrix[1].xyz.length());
+      const mvPosition = modelViewMatrix.mul(vec3$1(positionNode || 0));
+      let scale2 = vec2$1(modelWorldMatrix[0].xyz.length(), modelWorldMatrix[1].xyz.length());
       if (scaleNode !== null) {
-        scale2 = scale2.mul(vec2(scaleNode));
+        scale2 = scale2.mul(vec2$1(scaleNode));
       }
       if (camera2.isOrthographicCamera !== true && sizeAttenuation === false) {
         scale2 = scale2.mul(mvPosition.z.negate());
@@ -32980,7 +32980,7 @@ ${builder.flow.code}`;
       alignedPosition = alignedPosition.mul(scale2);
       const rotation = float(rotationNode || materialRotation);
       const rotatedPosition = rotate$1(alignedPosition, rotation);
-      return vec4(mvPosition.xy.add(rotatedPosition), mvPosition.zw);
+      return vec4$1(mvPosition.xy.add(rotatedPosition), mvPosition.zw);
     }
     /**
      * Whether to use size attenuation or not.
@@ -33018,7 +33018,7 @@ ${builder.flow.code}`;
     }
     setupPositionView() {
       const { positionNode } = this;
-      return modelViewMatrix.mul(vec3(positionNode || positionLocal)).xyz;
+      return modelViewMatrix.mul(vec3$1(positionNode || positionLocal)).xyz;
     }
     setupVertexSprite(builder) {
       const { material, camera: camera2 } = builder;
@@ -33027,13 +33027,13 @@ ${builder.flow.code}`;
       if (material.isNodeMaterial !== true) {
         return mvp;
       }
-      let pointSize = sizeNode !== null ? vec2(sizeNode) : materialPointSize;
+      let pointSize = sizeNode !== null ? vec2$1(sizeNode) : materialPointSize;
       pointSize = pointSize.mul(screenDPR);
       if (camera2.isOrthographicCamera !== true && sizeAttenuation === true) {
         pointSize = pointSize.mul(scale.div(positionView.z.negate()));
       }
       if (scaleNode && scaleNode.isNode) {
-        pointSize = pointSize.mul(vec2(scaleNode));
+        pointSize = pointSize.mul(vec2$1(scaleNode));
       }
       let offset = positionGeometry.xy;
       if (rotationNode && rotationNode.isNode) {
@@ -33043,7 +33043,7 @@ ${builder.flow.code}`;
       offset = offset.mul(pointSize);
       offset = offset.div(viewportSize.div(2));
       offset = offset.mul(mvp.w);
-      mvp = mvp.add(vec4(offset, 0, 0));
+      mvp = mvp.add(vec4$1(offset, 0, 0));
       return mvp;
     }
     setupVertex(builder) {
@@ -35995,7 +35995,7 @@ ${builder.flow.code}`;
             backgroundMesh.material.dispose();
             backgroundMesh.geometry.dispose();
           };
-          const backgroundMeshNode = vec4(backgroundNode).mul(backgroundIntensity).context({
+          const backgroundMeshNode = vec4$1(backgroundNode).mul(backgroundIntensity).context({
             // @TODO: Add Texture2D support using node context
             getUV: () => backgroundRotation.mul(normalWorldGeometry),
             getTextureLevel: () => backgroundBlurriness
@@ -36003,8 +36003,8 @@ ${builder.flow.code}`;
           const isOrtho = cameraProjectionMatrix.element(3).element(3).equal(1);
           const orthoScale = div(1, cameraProjectionMatrix.element(1).element(1)).mul(3);
           const modifiedPosition = isOrtho.select(positionLocal.mul(orthoScale), positionLocal);
-          const viewPosition = modelViewMatrix.mul(vec4(modifiedPosition, 0));
-          let viewProj = cameraProjectionMatrix.mul(vec4(viewPosition.xyz, 1));
+          const viewPosition = modelViewMatrix.mul(vec4$1(modifiedPosition, 0));
+          let viewProj = cameraProjectionMatrix.mul(vec4$1(viewPosition.xyz, 1));
           viewProj = viewProj.setZ(viewProj.w);
           const nodeMaterial = new NodeMaterial();
           nodeMaterial.name = "Background.material";
@@ -36024,7 +36024,7 @@ ${builder.flow.code}`;
         }
         const backgroundCacheKey = backgroundNode.getCacheKey();
         if (sceneData.backgroundCacheKey !== backgroundCacheKey) {
-          sceneData.backgroundMeshNode.node = vec4(backgroundNode).mul(backgroundIntensity);
+          sceneData.backgroundMeshNode.node = vec4$1(backgroundNode).mul(backgroundIntensity);
           sceneData.backgroundMeshNode.needsUpdate = true;
           backgroundMesh.material.needsUpdate = true;
           sceneData.backgroundCacheKey = backgroundCacheKey;
@@ -39317,10 +39317,10 @@ ${builder.flow.code}`;
       if (iesMap && iesMap.isTexture === true) {
         const lightCoord = this.getLightCoord(builder).sub(0.5);
         this._iesTextureNode = texture(iesMap);
-        const texelInset = float(0.5).div(vec2(textureSize(this._iesTextureNode)));
+        const texelInset = float(0.5).div(vec2$1(textureSize(this._iesTextureNode)));
         const twistAngle = remap$1(atan(lightCoord.y, lightCoord.x), -Math.PI, Math.PI).add(texelInset.y);
         const tiltAngle = remap$1(angleCosine.acos(), 0, Math.PI, texelInset.x, float(1).sub(texelInset.x));
-        spotAttenuation = this._iesTextureNode.sample(vec2(tiltAngle, twistAngle)).level(0).r;
+        spotAttenuation = this._iesTextureNode.sample(vec2$1(tiltAngle, twistAngle)).level(0).r;
       } else {
         spotAttenuation = super.getSpotAttenuation(builder, angleCosine);
       }
@@ -39404,7 +39404,7 @@ ${builder.flow.code}`;
       const spotLightCoord = lightShadowMatrix(this.light).mul(builder.context.positionWorld || positionWorld);
       If(spotLightCoord.w.greaterThan(0), () => {
         const projectionUV = spotLightCoord.xyz.div(spotLightCoord.w);
-        const boxDist = sdBox(projectionUV.xy.sub(vec2(0.5)), vec2(0.5));
+        const boxDist = sdBox(projectionUV.xy.sub(vec2$1(0.5)), vec2$1(0.5));
         const angleFactor = div(-1, sub(1, acos(penumbraCos)).sub(1));
         attenuation.assign(saturate(boxDist.mul(-2).mul(angleFactor)));
       });
@@ -39453,8 +39453,8 @@ ${builder.flow.code}`;
       }
       const { colorNode, light } = this;
       const lightPosition2 = lightViewPosition(light);
-      const halfWidth = cameraViewMatrix.mul(vec4(this.halfWidth, 0)).xyz;
-      const halfHeight = cameraViewMatrix.mul(vec4(this.halfHeight, 0)).xyz;
+      const halfWidth = cameraViewMatrix.mul(vec4$1(this.halfWidth, 0)).xyz;
+      const halfHeight = cameraViewMatrix.mul(vec4$1(this.halfHeight, 0)).xyz;
       return {
         lightColor: colorNode,
         lightPosition: lightPosition2,
@@ -44145,7 +44145,7 @@ Reason: ${info.reason}`;
               warnOnce("Renderer: `shadowMap.transmitted` needs to be set to `true` when using `material.castShadowNode`.");
             }
           } else {
-            shadowRGB = vec3(0);
+            shadowRGB = vec3$1(0);
             shadowAlpha = float(1);
           }
           if (hasMap) {
@@ -44154,7 +44154,7 @@ Reason: ${info.reason}`;
           if (hasColorNode) {
             shadowAlpha = shadowAlpha.mul(material.colorNode.a);
           }
-          colorNode = vec4(shadowRGB, shadowAlpha);
+          colorNode = vec4$1(shadowRGB, shadowAlpha);
           if (hasMaskNode) {
             const maskNode = material.maskShadowNode || material.maskNode;
             colorNode = Fn(([color2]) => {
@@ -60198,6 +60198,90 @@ var<${access}> ${name} : ${structName};`;
   LightProbe.registerNode(LightProbeNode);
   IESSpotLight.registerNode(IESSpotLightNode);
   ProjectorLight.registerNode(ProjectorLightNode);
+  const specs = [
+    ["noise", "src", [["scale", 10], ["offset", 0.1]]],
+    ["snoise", "src", [["scale", 10], ["offset", 0, "vec3"]]],
+    ["pnoise", "src", [["scale", 10], ["offset", 0, "vec3"], ["rep", 1, "vec4"], ["uv", 1]]],
+    ["wnoise", "src", [["size", 10], ["offset", 0, "vec2"]]],
+    ["cnoise", "src", [["size", 10], ["offset", 0, "vec2"]]],
+    ["fbm", "src", [["scale", 10], ["offset", 0, "vec3"], ["octaves", 6, "int"]]],
+    ["voronoi", "src", [["scale", 5], ["speed", 0.3], ["blending", 0.3]]],
+    ["osc", "src", [["frequency", 60], ["sync", 0.1], ["offset", 0]]],
+    ["shape", "src", [["sides", 3], ["radius", 0.3], ["smoothing", 0.01]]],
+    ["gradient", "src", [["speed", 0]]],
+    ["src", "src", [["tex", null, "sampler2D"]]],
+    ["solid", "src", [["r", 0], ["g", 0], ["b", 0], ["a", 1]]],
+    ["solid2", "src", [["rg", 0, "vec2"], ["b", 0], ["a", 1]]],
+    ["solid3", "src", [["rgb", 0, "vec3"], ["a", 1]]],
+    ["hex", "src", [["rgb", 0, "int"], ["a", 1]]],
+    ["rotate", "coord", [["angle", 10], ["speed", 0]]],
+    ["rotateDeg", "coord", [["angle", 10], ["speed", 0]]],
+    ["rotateRad", "coord", [["angle", 0.174533], ["speed", 0]]],
+    ["scale", "coord", [["amount", 1.5], ["xMult", 1], ["yMult", 1], ["offsetX", 0.5], ["offsetY", 0.5]]],
+    ["pixelate", "coord", [["pixelX", 20], ["pixelY", 20]]],
+    ["posterize", "color", [["bins", 3], ["gamma", 0.6]]],
+    ["shift", "color", [["r", 0.5], ["g", 0], ["b", 0], ["a", 0]]],
+    ["repeat", "coord", [["repeatX", 3], ["repeatY", 3], ["offsetX", 0], ["offsetY", 0]]],
+    ["modulateRepeat", "combineCoord", [["repeatX", 3], ["repeatY", 3], ["offsetX", 0.5], ["offsetY", 0.5]]],
+    ["repeatX", "coord", [["reps", 3], ["offset", 0]]],
+    ["modulateRepeatX", "combineCoord", [["reps", 3], ["offset", 0.5]]],
+    ["repeatY", "coord", [["reps", 3], ["offset", 0]]],
+    ["modulateRepeatY", "combineCoord", [["reps", 3], ["offset", 0.5]]],
+    ["kaleid", "coord", [["nSides", 4]]],
+    ["modulateKaleid", "combineCoord", [["nSides", 4]]],
+    ["scroll", "coord", [["scrollX", 0.5], ["scrollY", 0.5], ["speedX", 0], ["speedY", 0]]],
+    ["scrollX", "coord", [["scrollX", 0.5], ["speed", 0]]],
+    ["modulateScrollX", "combineCoord", [["scrollX", 0.5], ["speed", 0]]],
+    ["scrollY", "coord", [["scrollY", 0.5], ["speed", 0]]],
+    ["modulateScrollY", "combineCoord", [["scrollY", 0.5], ["speed", 0]]],
+    ["add", "combine", [["amount", 1]]],
+    ["sub", "combine", [["amount", 1]]],
+    ["layer", "combine", []],
+    ["blend", "combine", [["amount", 0.5]]],
+    ["mult", "combine", [["amount", 1]]],
+    ["diff", "combine", []],
+    ["modulate", "combineCoord", [["amount", 0.1]]],
+    ["modulateScale", "combineCoord", [["multiple", 1], ["offset", 1]]],
+    ["modulatePixelate", "combineCoord", [["multiple", 10], ["offset", 3]]],
+    ["modulateRotate", "combineCoord", [["multiple", 1], ["offset", 0]]],
+    ["modulateHue", "combineCoord", [["amount", 1]]],
+    ["invert", "color", [["amount", 1]]],
+    ["contrast", "color", [["amount", 1.6]]],
+    ["brightness", "color", [["amount", 0.4]]],
+    ["mask", "combine", []],
+    ["luma", "color", [["threshold", 0.5], ["tolerance", 0.1]]],
+    ["thresh", "color", [["threshold", 0.5], ["tolerance", 0.04]]],
+    ["color", "color", [["r", 1], ["g", 1], ["b", 1], ["a", 1]]],
+    ["saturate", "color", [["amount", 2]]],
+    ["hue", "color", [["hue", 0.4]]],
+    ["colorama", "color", [["amount", 5e-3]]],
+    ["prev", "src", []],
+    ["sum", "color", [["scale", 1, "vec4"]]],
+    ["r", "color", [["scale", 1], ["offset", 0]]],
+    ["g", "color", [["scale", 1], ["offset", 0]]],
+    ["b", "color", [["scale", 1], ["offset", 0]]],
+    ["a", "color", [["scale", 1], ["offset", 0]]],
+    ["map", "genType", [["start1", [0, 0, 0, 0], "vec4"], ["stop1", [1, 1, 1, 1], "vec4"], ["start2", 0, "vec4"], ["stop2", 1, "vec4"]], [["start1", [0, 0], "vec2"], ["stop1", [1, 1], "vec2"], ["start2", 0, "vec2"], ["stop2", 1, "vec2"]]],
+    ["sin", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
+    ["cos", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
+    ["tan", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
+    ["atan", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
+    ["pow", "genType", [["power", 2, "vec3"]], [["power", 2, "vec2"]]]
+  ];
+  const toInputs = (specs2) => specs2.map(([name, value, type = "float"]) => ({ name, type, default: value }));
+  const combineInput = { name: "color", type: "vec4", default: [0, 0, 0, 0] };
+  function withCombineOperand(type, inputs) {
+    if (type !== "combine" && type !== "combineCoord") return inputs;
+    const first = inputs[0];
+    if ((first == null ? void 0 : first.type) === "vec4" && (first.name === "color" || first.name === "signal")) return inputs;
+    return [{ ...combineInput, default: [...combineInput.default] }, ...inputs];
+  }
+  const transformDefinitions = specs.map(([name, type, inputSpecs, coordSpecs]) => ({
+    name,
+    type,
+    inputs: withCombineOperand(type, toInputs(inputSpecs)),
+    ...coordSpecs && { coordInputs: toInputs(coordSpecs) }
+  }));
   const signalGraphVersion = 1;
   class Signal {
     constructor(definition, args, factory) {
@@ -60306,8 +60390,12 @@ var<${access}> ${name} : ${structName};`;
   }
   function encodeInput(factory, input, value, fallback, active) {
     if (value instanceof Signal) return { kind: "signal", graph: buildGraph(value, active) };
-    if (input.type === "sampler2D" || input.type === "sampler2DArray") {
+    if (input.type === "sampler2D" || input.type === "sampler2DArray" || typeof (value == null ? void 0 : value.setGraph) === "function" || typeof (value == null ? void 0 : value.getTexture) === "function" || (value == null ? void 0 : value.isTexture) || (value == null ? void 0 : value.isRenderTarget)) {
       return { kind: "texture", reference: factory.textureReference(value) };
+    }
+    if (input.type.startsWith("vec") && value !== null && typeof value === "object" && !Array.isArray(value) && !ArrayBuffer.isView(value) && typeof value.toArray !== "function") {
+      const reference2 = factory.textureReference(value);
+      if (reference2 != null) return { kind: "texture", reference: reference2 };
     }
     if (typeof value === "function") return { kind: "dynamic", evaluate: value, fallback };
     if (Array.isArray(value) && input.type === "float") {
@@ -60340,7 +60428,7 @@ var<${access}> ${name} : ${structName};`;
       if (typeof name !== "string" || !/^[a-zA-Z_$][\w$]*$/.test(name) || name in Signal.prototype || !["src", "coord", "color", "combine", "combineCoord", "genType"].includes(type)) {
         throw new TypeError(`Invalid signal transform: ${name}`);
       }
-      const entry = { ...definition, inputs };
+      const entry = { ...definition, inputs: withCombineOperand(type, inputs) };
       registry.set(name, entry);
       const startsChain = ["src", "coord", "genType"].includes(type);
       if (startsChain) generators[name] = (...args) => new Chain(entry, args, factory);
@@ -60359,27 +60447,27 @@ var<${access}> ${name} : ${structName};`;
     for (const definition of definitions) setFunction(definition);
     return factory;
   }
-  const vector = { vec2, vec3, vec4 };
+  const vector = { vec2: vec2$1, vec3: vec3$1, vec4: vec4$1 };
   const Vector = { vec2: Vector2, vec3: Vector3, vec4: Vector4 };
   function convert(node, type, actual = type, alpha = 0) {
     var _a;
     if (type === "int") return int$1(actual === "int" || actual === "float" ? node : node.x);
     if (type === "float") return float(actual === "float" ? node : node.x);
     if (type === "vec4") {
-      if (actual === "float") return vec4(node, 0, 0, alpha);
-      if (actual === "vec2") return vec4(node, 0, alpha);
-      if (actual === "vec3") return vec4(node, alpha);
+      if (actual === "float") return vec4$1(node, 0, 0, alpha);
+      if (actual === "vec2") return vec4$1(node, 0, alpha);
+      if (actual === "vec3") return vec4$1(node, alpha);
     }
-    if (type === "vec3" && actual === "vec2") return vec3(node, 0);
+    if (type === "vec3" && actual === "vec2") return vec3$1(node, 0);
     return ((_a = vector[type]) == null ? void 0 : _a.call(vector, node)) ?? node;
   }
   function asColor({ node, type }) {
     return convert(node, "vec4", type, 1);
   }
   function samplerColor(node, format) {
-    if (format === RedFormat || format === RedIntegerFormat) return vec4(node.x, 0, 0, 1);
-    if (format === RGFormat || format === RGIntegerFormat) return vec4(node.xy, 0, 1);
-    if (format === RGBFormat) return vec4(node.xyz, 1);
+    if (format === RedFormat || format === RedIntegerFormat) return vec4$1(node.x, 0, 0, 1);
+    if (format === RGFormat || format === RGIntegerFormat) return vec4$1(node.xy, 0, 1);
+    if (format === RGBFormat) return vec4$1(node.xyz, 1);
     return node;
   }
   function literal(type, value, fallback) {
@@ -60415,7 +60503,7 @@ var<${access}> ${name} : ${structName};`;
       const base = textureNodes.get(reference2);
       const { format, isRenderTargetTexture, isFramebufferTexture } = base.value;
       return (st) => {
-        const uv2 = vec2(st.x, isRenderTargetTexture || isFramebufferTexture ? st.y.oneMinus() : st.y);
+        const uv2 = vec2$1(st.x, isRenderTargetTexture || isFramebufferTexture ? st.y.oneMinus() : st.y);
         const color2 = samplerColor(base.sample(uv2), format);
         return reference2 === previousOutput && transformPrevious ? transformPrevious(color2) : color2;
       };
@@ -60433,10 +60521,9 @@ var<${access}> ${name} : ${structName};`;
         const previous2 = expression3;
         const previousType = resultType;
         const argumentsFor = inputs.map(({ type: argType, value }) => {
-          var _a2, _b, _c;
           if (value.kind === "texture") {
             const lookup = sample(value.reference);
-            return () => lookup;
+            return argType === "sampler2D" || argType === "sampler2DArray" ? () => lookup : (st) => convert(lookup(st), argType, "vec4");
           }
           if (value.kind === "signal") {
             const nested = build(value.graph);
@@ -60456,10 +60543,6 @@ var<${access}> ${name} : ${structName};`;
               assignUniform(node3, literal(argType, value2, fallback));
             });
             return () => node3;
-          }
-          if (((_a2 = value.value) == null ? void 0 : _a2.getTexture) || ((_b = value.value) == null ? void 0 : _b.isTexture) || ((_c = value.value) == null ? void 0 : _c.isRenderTarget)) {
-            const lookup = sample(value.value);
-            return (st) => convert(lookup(st), argType, "vec4");
           }
           if (argType in vector && Array.isArray(value.value) && value.value.some((item) => typeof item === "function" || Array.isArray(item))) {
             const components = value.value.map((item) => Array.isArray(item) ? ArrayUtils.getValue(item) : item);
@@ -60558,14 +60641,14 @@ var<${access}> ${name} : ${structName};`;
   }
   const emptyTexture = new DataTexture(new Uint8Array(4), 1, 1);
   emptyTexture.needsUpdate = true;
-  const signalUv = () => vec2(uv$1().x, uv$1().y.oneMinus());
+  const signalUv = () => vec2$1(uv$1().x, uv$1().y.oneMinus());
   function createQuad(node) {
     const material = new NodeMaterial();
     material.depthTest = false;
     material.depthWrite = false;
     material.blending = NoBlending;
     material.toneMapped = false;
-    material.fragmentNode = vec4(node);
+    material.fragmentNode = vec4$1(node);
     const mesh = new QuadMesh(material);
     return {
       draw(renderer, target) {
@@ -61170,7 +61253,7 @@ var<${access}> ${name} : ${structName};`;
   const arr$1 = (len) => {
     return Array.from({ length: len }, num);
   };
-  const color = () => {
+  const color$1 = () => {
     return new Color(num(), num(), num());
   };
   const rnd = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
@@ -61183,7 +61266,7 @@ var<${access}> ${name} : ${structName};`;
     cacheGaussMinMax,
     cacheNum,
     choice,
-    color,
+    color: color$1,
     exp,
     gauss,
     gaussMinMax,
@@ -61582,7 +61665,7 @@ var<${access}> ${name} : ${structName};`;
     return { amount: uniform(amount), color: uniform(new Color(color2)) };
   }
   function fadeSample(sample, { amount, color: color2 }) {
-    return mix(sample, vec4(color2, 1), amount.lessThan(1).select(amount.max(0), 0));
+    return mix(sample, vec4$1(color2, 1), amount.lessThan(1).select(amount.max(0), 0));
   }
   function createFadePass(outputFade, graphFade) {
     const previous = texture(emptyTexture, uv$1()).setUpdateMatrix(false);
@@ -62288,6 +62371,60 @@ var<${access}> ${name} : ${structName};`;
     create,
     setAttributes
   }, Symbol.toStringTag, { value: "Module" }));
+  const color = (...args) => new Color(...args);
+  const vec2 = (x2, y) => {
+    x2 || (x2 = 0);
+    if (x2.isVector2) return x2.clone();
+    Array.isArray(x2) && (y = x2[1], x2 = x2[0]);
+    return new Vector2(x2, typeof y === "undefined" ? x2 : y);
+  };
+  const vec3 = (x2, y, z) => {
+    x2 || (x2 = 0);
+    if (x2.isVector3) return x2.clone();
+    Array.isArray(x2) && (z = x2[2], y = x2[1], x2 = x2[0]);
+    return new Vector3(x2, typeof y === "undefined" ? y = x2 : y, typeof z === "undefined" ? y : z);
+  };
+  const vec4 = (x2, y, z, w) => {
+    if (x2.isVector4) return x2.clone();
+    Array.isArray(x2) && (w = x2[3], z = x2[2], y = x2[1], x2 = x2[0]);
+    return new Vector4(x2, typeof y === "undefined" ? y = x2 : y, typeof z === "undefined" ? z = y : z, typeof w === "undefined" ? z : w);
+  };
+  const box3 = (min2, max2) => new Box3(min2, max2);
+  const quat = (...args) => new Quaternion(...args);
+  const mat4 = (...args) => new Matrix4(...args);
+  const euler = (x2 = 0, y = 0, z = 0, order = Euler.DEFAULT_ORDER) => new Euler(x2, y, z, order);
+  const sx = (x2, w = window.innerWidth) => x2 / w * 2;
+  const sy = (y, h = window.innerHeight) => y / h * 2;
+  const xy = (x2, y, w = window.innerWidth, h = window.innerHeight) => {
+    if (x2.isVector2) {
+      y = x2.y;
+      x2 = x2.x;
+    }
+    return vec2(-1 + x2 / w * 2, 1 - y / h * 2);
+  };
+  const xyz = (x2, y, z, w = window.innerWidth, h = window.innerHeight) => {
+    if (x2.isVector3) {
+      z = x2.z;
+      y = x2.y;
+      x2 = x2.x;
+    }
+    return vec3(-1 + x2 / w * 2, 1 - y / h * 2, z);
+  };
+  const threeGlobals = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
+    __proto__: null,
+    box3,
+    color,
+    euler,
+    mat4,
+    quat,
+    sx,
+    sy,
+    vec2,
+    vec3,
+    vec4,
+    xy,
+    xyz
+  }, Symbol.toStringTag, { value: "Module" }));
   const globalWarnings = /* @__PURE__ */ new Set();
   const getRuntimeWarnings = (runtime) => {
     if (runtime && runtime._deprecationWarnings instanceof Set) {
@@ -62624,94 +62761,13 @@ var<${access}> ${name} : ${structName};`;
       this.boundGlobalProps.clear();
     }
   }
-  const specs = [
-    ["noise", "src", [["scale", 10], ["offset", 0.1]]],
-    ["snoise", "src", [["scale", 10], ["offset", 0, "vec3"]]],
-    ["pnoise", "src", [["scale", 10], ["offset", 0, "vec3"], ["rep", 1, "vec4"], ["uv", 1]]],
-    ["wnoise", "src", [["size", 10], ["offset", 0, "vec2"]]],
-    ["cnoise", "src", [["size", 10], ["offset", 0, "vec2"]]],
-    ["fbm", "src", [["scale", 10], ["offset", 0, "vec3"], ["octaves", 6, "int"]]],
-    ["voronoi", "src", [["scale", 5], ["speed", 0.3], ["blending", 0.3]]],
-    ["osc", "src", [["frequency", 60], ["sync", 0.1], ["offset", 0]]],
-    ["shape", "src", [["sides", 3], ["radius", 0.3], ["smoothing", 0.01]]],
-    ["gradient", "src", [["speed", 0]]],
-    ["src", "src", [["tex", null, "sampler2D"]]],
-    ["solid", "src", [["r", 0], ["g", 0], ["b", 0], ["a", 1]]],
-    ["solid2", "src", [["rg", 0, "vec2"], ["b", 0], ["a", 1]]],
-    ["solid3", "src", [["rgb", 0, "vec3"], ["a", 1]]],
-    ["hex", "src", [["rgb", 0, "int"], ["a", 1]]],
-    ["rotate", "coord", [["angle", 10], ["speed", 0]]],
-    ["rotateDeg", "coord", [["angle", 10], ["speed", 0]]],
-    ["rotateRad", "coord", [["angle", 0.174533], ["speed", 0]]],
-    ["scale", "coord", [["amount", 1.5], ["xMult", 1], ["yMult", 1], ["offsetX", 0.5], ["offsetY", 0.5]]],
-    ["pixelate", "coord", [["pixelX", 20], ["pixelY", 20]]],
-    ["posterize", "color", [["bins", 3], ["gamma", 0.6]]],
-    ["shift", "color", [["r", 0.5], ["g", 0], ["b", 0], ["a", 0]]],
-    ["repeat", "coord", [["repeatX", 3], ["repeatY", 3], ["offsetX", 0], ["offsetY", 0]]],
-    ["modulateRepeat", "combineCoord", [["repeatX", 3], ["repeatY", 3], ["offsetX", 0.5], ["offsetY", 0.5]]],
-    ["repeatX", "coord", [["reps", 3], ["offset", 0]]],
-    ["modulateRepeatX", "combineCoord", [["reps", 3], ["offset", 0.5]]],
-    ["repeatY", "coord", [["reps", 3], ["offset", 0]]],
-    ["modulateRepeatY", "combineCoord", [["reps", 3], ["offset", 0.5]]],
-    ["kaleid", "coord", [["nSides", 4]]],
-    ["modulateKaleid", "combineCoord", [["nSides", 4]]],
-    ["scroll", "coord", [["scrollX", 0.5], ["scrollY", 0.5], ["speedX", 0], ["speedY", 0]]],
-    ["scrollX", "coord", [["scrollX", 0.5], ["speed", 0]]],
-    ["modulateScrollX", "combineCoord", [["scrollX", 0.5], ["speed", 0]]],
-    ["scrollY", "coord", [["scrollY", 0.5], ["speed", 0]]],
-    ["modulateScrollY", "combineCoord", [["scrollY", 0.5], ["speed", 0]]],
-    ["add", "combine", [["amount", 1]]],
-    ["sub", "combine", [["amount", 1]]],
-    ["layer", "combine", []],
-    ["blend", "combine", [["amount", 0.5]]],
-    ["mult", "combine", [["amount", 1]]],
-    ["diff", "combine", []],
-    ["modulate", "combineCoord", [["amount", 0.1]]],
-    ["modulateScale", "combineCoord", [["multiple", 1], ["offset", 1]]],
-    ["modulatePixelate", "combineCoord", [["multiple", 10], ["offset", 3]]],
-    ["modulateRotate", "combineCoord", [["multiple", 1], ["offset", 0]]],
-    ["modulateHue", "combineCoord", [["amount", 1]]],
-    ["invert", "color", [["amount", 1]]],
-    ["contrast", "color", [["amount", 1.6]]],
-    ["brightness", "color", [["amount", 0.4]]],
-    ["mask", "combine", []],
-    ["luma", "color", [["threshold", 0.5], ["tolerance", 0.1]]],
-    ["thresh", "color", [["threshold", 0.5], ["tolerance", 0.04]]],
-    ["color", "color", [["r", 1], ["g", 1], ["b", 1], ["a", 1]]],
-    ["saturate", "color", [["amount", 2]]],
-    ["hue", "color", [["hue", 0.4]]],
-    ["colorama", "color", [["amount", 5e-3]]],
-    ["prev", "src", []],
-    ["sum", "color", [["scale", 1, "vec4"]]],
-    ["r", "color", [["scale", 1], ["offset", 0]]],
-    ["g", "color", [["scale", 1], ["offset", 0]]],
-    ["b", "color", [["scale", 1], ["offset", 0]]],
-    ["a", "color", [["scale", 1], ["offset", 0]]],
-    ["map", "genType", [["start1", [0, 0, 0, 0], "vec4"], ["stop1", [1, 1, 1, 1], "vec4"], ["start2", 0, "vec4"], ["stop2", 1, "vec4"]], [["start1", [0, 0], "vec2"], ["stop1", [1, 1], "vec2"], ["start2", 0, "vec2"], ["stop2", 1, "vec2"]]],
-    ["sin", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
-    ["cos", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
-    ["tan", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
-    ["atan", "genType", [["freq", 1, "vec3"], ["amp", 1, "vec3"]], [["freq", 1, "vec2"], ["amp", 0.5, "vec2"]]],
-    ["pow", "genType", [["power", 2, "vec3"]], [["power", 2, "vec2"]]]
-  ];
-  const toInputs = (specs2) => specs2.map(([name, value, type = "float"]) => ({ name, type, default: value }));
-  const combineInput = { name: "color", type: "vec4", default: [0, 0, 0, 0] };
-  const transformDefinitions = specs.map(([name, type, inputSpecs, coordSpecs]) => ({
-    name,
-    type,
-    inputs: [
-      ...["combine", "combineCoord"].includes(type) ? [combineInput] : [],
-      ...toInputs(inputSpecs)
-    ],
-    ...coordSpecs && { coordInputs: toInputs(coordSpecs) }
-  }));
   const positiveMod = (value, period) => value.sub(floor(value.div(period)).mul(period));
   const permute = (x2) => positiveMod(x2.mul(34).add(1).mul(x2), 289);
   const inverseRoot = (v) => v.mul(-0.85373472095314).add(1.79284291400159);
   const lengthSquared = (v) => dot(v, v);
   const simplex = Fn(([v]) => {
-    const i = floor(v.add(dot(v, vec3(1 / 3)))).toVar();
-    const x0 = v.sub(i).add(dot(i, vec3(1 / 6))).toVar();
+    const i = floor(v.add(dot(v, vec3$1(1 / 3)))).toVar();
+    const x0 = v.sub(i).add(dot(i, vec3$1(1 / 6))).toVar();
     const g = step(x0.yzx, x0).toVar();
     const l = g.oneMinus().toVar();
     const i1 = min(g, l.zxy).toVar();
@@ -62720,34 +62776,34 @@ var<${access}> ${name} : ${structName};`;
     const x2 = x0.sub(i2).add(1 / 3).toVar();
     const x3 = x0.sub(0.5).toVar();
     i.assign(positiveMod(i, 289));
-    const p = permute(permute(permute(vec4(0, i1.z, i2.z, 1).add(i.z)).add(vec4(0, i1.y, i2.y, 1), i.y)).add(vec4(0, i1.x, i2.x, 1), i.x)).toVar();
-    const ns = vec3(2, 0.5, 1).mul(1 / 7).sub(vec3(0, 1, 0));
+    const p = permute(permute(permute(vec4$1(0, i1.z, i2.z, 1).add(i.z)).add(vec4$1(0, i1.y, i2.y, 1), i.y)).add(vec4$1(0, i1.x, i2.x, 1), i.x)).toVar();
+    const ns = vec3$1(2, 0.5, 1).mul(1 / 7).sub(vec3$1(0, 1, 0));
     const j = p.sub(floor(p.mul(ns.z).mul(ns.z)).mul(49)).toVar();
     const ix = floor(j.mul(ns.z)).toVar();
     const iy = floor(j.sub(ix.mul(7))).toVar();
     const x4 = ix.mul(ns.x).add(ns.y).toVar();
     const y = iy.mul(ns.x).add(ns.y).toVar();
     const h = abs(x4).add(abs(y)).oneMinus().toVar();
-    const b0 = vec4(x4.xy, y.xy).toVar();
-    const b1 = vec4(x4.zw, y.zw).toVar();
-    const sh = step(h, vec4(0)).negate().toVar();
+    const b0 = vec4$1(x4.xy, y.xy).toVar();
+    const b1 = vec4$1(x4.zw, y.zw).toVar();
+    const sh = step(h, vec4$1(0)).negate().toVar();
     const a0 = b0.xzyw.add(floor(b0).mul(2).add(1).xzyw.mul(sh.xxyy)).toVar();
     const a1 = b1.xzyw.add(floor(b1).mul(2).add(1).xzyw.mul(sh.zzww)).toVar();
-    const p0 = vec3(a0.xy, h.x).toVar();
-    const p1 = vec3(a0.zw, h.y).toVar();
-    const p2 = vec3(a1.xy, h.z).toVar();
-    const p3 = vec3(a1.zw, h.w).toVar();
-    const norm = inverseRoot(vec4(lengthSquared(p0), lengthSquared(p1), lengthSquared(p2), lengthSquared(p3)));
-    const m = max(vec4(lengthSquared(x0), lengthSquared(x1), lengthSquared(x2), lengthSquared(x3)).negate().add(0.6), 0).toVar();
+    const p0 = vec3$1(a0.xy, h.x).toVar();
+    const p1 = vec3$1(a0.zw, h.y).toVar();
+    const p2 = vec3$1(a1.xy, h.z).toVar();
+    const p3 = vec3$1(a1.zw, h.w).toVar();
+    const norm = inverseRoot(vec4$1(lengthSquared(p0), lengthSquared(p1), lengthSquared(p2), lengthSquared(p3)));
+    const m = max(vec4$1(lengthSquared(x0), lengthSquared(x1), lengthSquared(x2), lengthSquared(x3)).negate().add(0.6), 0).toVar();
     m.mulAssign(m);
-    return dot(m.mul(m), vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)).mul(norm)).mul(42);
+    return dot(m.mul(m), vec4$1(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)).mul(norm)).mul(42);
   }).setLayout({ name: "triodeSimplex", type: "float", inputs: [{ name: "v", type: "vec3" }] });
   function perlinGradient(index) {
     const nx = index.mul(1 / 7);
     const y = fract(floor(nx).mul(1 / 7)).sub(0.5).toVar();
     const x2 = fract(nx).toVar();
     const z = abs(x2).add(abs(y)).negate().add(0.5).toVar();
-    const mask = step(z, vec4(0));
+    const mask = step(z, vec4$1(0));
     return [
       x2.sub(mask.mul(step(0, x2).sub(0.5))),
       y.sub(mask.mul(step(0, y).sub(0.5))),
@@ -62758,16 +62814,16 @@ var<${access}> ${name} : ${structName};`;
     const i0 = positiveMod(positiveMod(floor(p), period), 289).toVar();
     const i1 = positiveMod(positiveMod(positiveMod(floor(p), period).add(1), period), 289).toVar();
     const f = fract(p).toVar();
-    const ix = vec4(i0.x, i1.x, i0.x, i1.x);
-    const iy = vec4(i0.yy, i1.yy);
+    const ix = vec4$1(i0.x, i1.x, i0.x, i1.x);
+    const iy = vec4$1(i0.yy, i1.yy);
     const ixy = permute(permute(ix).add(iy)).toVar();
     const plane = (zIndex, zOffset) => {
       const [x2, y, z] = perlinGradient(permute(ixy.add(zIndex)).toVar());
       const corner = (channel2, dx, dy) => {
-        const g = vec3(x2[channel2], y[channel2], z[channel2]).toVar();
-        return dot(g, f.sub(vec3(dx, dy, zOffset))).mul(inverseRoot(lengthSquared(g)));
+        const g = vec3$1(x2[channel2], y[channel2], z[channel2]).toVar();
+        return dot(g, f.sub(vec3$1(dx, dy, zOffset))).mul(inverseRoot(lengthSquared(g)));
       };
-      return vec4(corner("x", 0, 0), corner("y", 1, 0), corner("z", 0, 1), corner("w", 1, 1));
+      return vec4$1(corner("x", 0, 0), corner("y", 1, 0), corner("z", 0, 1), corner("w", 1, 1));
     };
     const fade2 = f.mul(f, f).mul(f.mul(f.mul(6).sub(15)).add(10));
     const nz = mix(plane(i0.z, 0), plane(i1.z, 1), fade2.z).toVar();
@@ -62779,7 +62835,7 @@ var<${access}> ${name} : ${structName};`;
     const value = float(0).toVar();
     const amp = float(0.5).toVar();
     Loop({ start: 0, end: min(octaves, int$1(100)), type: "int" }, () => {
-      value.addAssign(amp.mul(simplex(vec3(uv2.add(offset.xy), offset.z).mul(scale2))));
+      value.addAssign(amp.mul(simplex(vec3$1(uv2.add(offset.xy), offset.z).mul(scale2))));
       uv2.mulAssign(2);
       amp.mulAssign(0.5);
     });
@@ -62795,12 +62851,12 @@ var<${access}> ${name} : ${structName};`;
     const tile = floor(uv2).toVar();
     const cell = fract(uv2).toVar();
     const nearest = float(10).toVar();
-    const chosen = vec2(0).toVar();
+    const chosen = vec2$1(0).toVar();
     Loop({ start: int$1(-1), end: int$1(2), type: "int", name: "j" }, ({ j }) => {
       Loop({ start: int$1(-1), end: int$1(2), type: "int", name: "i" }, ({ i }) => {
-        const neighbor = vec2(float(i), float(j)).toVar();
+        const neighbor = vec2$1(float(i), float(j)).toVar();
         const p = tile.add(neighbor).toVar();
-        const hash = fract(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))).sin().mul(43758.5453));
+        const hash = fract(vec2$1(dot(p, vec2$1(127.1, 311.7)), dot(p, vec2$1(269.5, 183.3))).sin().mul(43758.5453));
         const point = time.mul(speed).add(hash.mul(6.2831)).sin().mul(0.5).add(0.5).toVar();
         const distance2 = neighbor.add(point).sub(cell).length().toVar();
         If(distance2.lessThan(nearest), () => {
@@ -62809,7 +62865,7 @@ var<${access}> ${name} : ${structName};`;
         });
       });
     });
-    return dot(chosen, vec2(0.3, 0.6)).mul(nearest.mul(blending).oneMinus());
+    return dot(chosen, vec2$1(0.3, 0.6)).mul(nearest.mul(blending).oneMinus());
   }).setLayout({ name: "triodeVoronoi", type: "float", inputs: [
     { name: "st", type: "vec2" },
     { name: "scale", type: "float" },
@@ -62817,8 +62873,8 @@ var<${access}> ${name} : ${structName};`;
     { name: "blending", type: "float" },
     { name: "time", type: "float" }
   ] });
-  const opaque = (gray) => vec4(vec3(gray), 1);
-  const luminance = (c) => dot(c, vec3(0.2125, 0.7154, 0.0721));
+  const opaque = (gray) => vec4$1(vec3$1(gray), 1);
+  const luminance = (c) => dot(c, vec3$1(0.2125, 0.7154, 0.0721));
   const threshold = (c, level, tolerance) => {
     const band = tolerance.add(1e-7);
     return smoothstep(level.sub(band), level.add(band), luminance(c.rgb));
@@ -62827,133 +62883,133 @@ var<${access}> ${name} : ${structName};`;
     const p = st.sub(0.5);
     const s = angle.sin();
     const c = angle.cos();
-    return vec2(c.mul(p.x).add(s.mul(p.y)), c.mul(p.y).sub(s.mul(p.x))).add(0.5);
+    return vec2$1(c.mul(p.x).add(s.mul(p.y)), c.mul(p.y).sub(s.mul(p.x))).add(0.5);
   }
   function kaleid(st, sides, extra = 0) {
     const p = st.sub(0.5);
     const sector = float(6.2832).div(sides);
     const a = abs(positiveMod(atan(p.y, p.x), sector).sub(sector.div(2)));
-    return vec2(a.cos(), a.sin()).mul(p.length().add(extra));
+    return vec2$1(a.cos(), a.sin()).mul(p.length().add(extra));
   }
   const pixelate = (st, cells2) => floor(st.mul(cells2)).add(0.5).div(cells2);
   const stripe = (v) => step(1, positiveMod(v, 2));
-  const white = (cell, offset) => fract(positiveMod(dot(cell, offset.add(vec2(12.9898, 78.233))), Math.PI).sin().mul(43758.5453));
+  const white = (cell, offset) => fract(positiveMod(dot(cell, offset.add(vec2$1(12.9898, 78.233))), Math.PI).sin().mul(43758.5453));
   const cells = (st, size, resolution) => floor(st.mul(resolution).div(size));
   const remap = (v, from, to, start, end) => v.sub(from).div(to.sub(from)).mul(end.sub(start)).add(start);
   const trig = (op, period) => ({
     coord: (st, freq, amp) => st.mul(period, freq)[op]().mul(amp),
-    color: (c, freq, amp) => vec4(c.rgb.mul(period, freq)[op]().mul(amp), c.a)
+    color: (c, freq, amp) => vec4$1(c.rgb.mul(period, freq)[op]().mul(amp), c.a)
   });
   function hsv(c) {
-    const p = mix(vec4(c.bg, -1, 2 / 3), vec4(c.gb, 0, -1 / 3), step(c.b, c.g));
-    const q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    const p = mix(vec4$1(c.bg, -1, 2 / 3), vec4$1(c.gb, 0, -1 / 3), step(c.b, c.g));
+    const q = mix(vec4$1(p.xyw, c.r), vec4$1(c.r, p.yzx), step(p.x, c.r));
     const d = q.x.sub(min(q.w, q.y));
-    return vec3(abs(q.z.add(q.w.sub(q.y).div(d.mul(6).add(1e-10)))), d.div(q.x.add(1e-10)), q.x);
+    return vec3$1(abs(q.z.add(q.w.sub(q.y).div(d.mul(6).add(1e-10)))), d.div(q.x.add(1e-10)), q.x);
   }
   function rgb(c) {
-    const p = abs(fract(c.xxx.add(vec3(1, 2 / 3, 1 / 3))).mul(6).sub(3));
-    return mix(vec3(1), p.sub(1).clamp(0, 1), c.y).mul(c.z);
+    const p = abs(fract(c.xxx.add(vec3$1(1, 2 / 3, 1 / 3))).mul(6).sub(3));
+    return mix(vec3$1(1), p.sub(1).clamp(0, 1), c.y).mul(c.z);
   }
   const degrees = (st, angle, speed, { time }) => rotate(st, angle.mul(Math.PI / 180).add(speed.mul(time)));
-  const channel = (key) => (c, scale2, offset) => vec4(c[key].mul(scale2).add(offset));
+  const channel = (key) => (c, scale2, offset) => vec4$1(c[key].mul(scale2).add(offset));
   const nodes = {
-    noise: (st, scale2, offset, { time }) => opaque(simplex(vec3(st.mul(scale2), offset.mul(time)))),
-    snoise: (st, scale2, offset) => opaque(simplex(vec3(st.add(offset.xy), offset.z).mul(scale2))),
+    noise: (st, scale2, offset, { time }) => opaque(simplex(vec3$1(st.mul(scale2), offset.mul(time)))),
+    snoise: (st, scale2, offset) => opaque(simplex(vec3$1(st.add(offset.xy), offset.z).mul(scale2))),
     pnoise: (st, scale2, offset, repeats, periodicity) => {
-      const sample = vec3(st.add(offset.xy), offset.z).mul(scale2);
+      const sample = vec3$1(st.add(offset.xy), offset.z).mul(scale2);
       return opaque(perlin(sample, repeats.rgb.add(sample.mul(periodicity))));
     },
     wnoise: (st, size, offset, { resolution }) => opaque(white(cells(st, size, resolution), offset)),
     cnoise: (st, size, offset, { resolution }) => {
       const cell = cells(st, size, resolution);
-      return vec4(white(cell, offset), white(cell.add(vec2(0.123, 0.567)), offset), white(cell.add(vec2(0.543, 0.905)), offset), 1);
+      return vec4$1(white(cell, offset), white(cell.add(vec2$1(0.123, 0.567)), offset), white(cell.add(vec2$1(0.543, 0.905)), offset), 1);
     },
     fbm: (st, scale2, offset, octaves) => opaque(fbm(st, scale2, offset, octaves)),
     voronoi: (st, scale2, speed, blending, { time }) => opaque(voronoi(st, scale2, speed, blending, time)),
     osc: (st, frequency, sync, offset, { time }) => {
       const phase = st.x.add(time.mul(sync)).mul(frequency);
-      return vec4(vec3(phase.sub(offset), phase, phase.add(offset)).sin().mul(0.5).add(0.5), 1);
+      return vec4$1(vec3$1(phase.sub(offset), phase, phase.add(offset)).sin().mul(0.5).add(0.5), 1);
     },
     shape: (st, sides, radius, smoothing) => {
       const p = st.mul(2).sub(1);
       const angle = atan(p.x, p.y).add(3.1416);
       const sector = float(6.2832).div(sides);
       const distance2 = floor(angle.div(sector).add(0.5)).mul(sector).sub(angle).cos().mul(p.length());
-      return vec4(smoothstep(radius, radius.add(smoothing, 1e-7), distance2).oneMinus());
+      return vec4$1(smoothstep(radius, radius.add(smoothing, 1e-7), distance2).oneMinus());
     },
-    gradient: (st, speed, { time }) => vec4(st, time.mul(speed).sin(), 1),
+    gradient: (st, speed, { time }) => vec4$1(st, time.mul(speed).sin(), 1),
     src: (st, sample) => sample(fract(st)),
-    solid: (_, r, g, b, a) => vec4(r, g, b, a),
-    solid2: (_, rg, b, a) => vec4(rg, b, a),
-    solid3: (_, rgb2, a) => vec4(rgb2, a),
-    hex: (_, rgb2, a) => vec4(vec3(float(rgb2.shiftRight(16).bitAnd(255)), float(rgb2.shiftRight(8).bitAnd(255)), float(rgb2.bitAnd(255))).div(255), a),
+    solid: (_, r, g, b, a) => vec4$1(r, g, b, a),
+    solid2: (_, rg, b, a) => vec4$1(rg, b, a),
+    solid3: (_, rgb2, a) => vec4$1(rgb2, a),
+    hex: (_, rgb2, a) => vec4$1(vec3$1(float(rgb2.shiftRight(16).bitAnd(255)), float(rgb2.shiftRight(8).bitAnd(255)), float(rgb2.bitAnd(255))).div(255), a),
     rotate: degrees,
     rotateDeg: degrees,
     rotateRad: (st, angle, speed, { time }) => rotate(st, angle.add(speed.mul(time))),
     scale: (st, amount, x2, y, ox, oy) => {
-      const center = vec2(ox, oy);
-      return st.sub(center).div(vec2(x2, y).mul(amount)).add(center);
+      const center = vec2$1(ox, oy);
+      return st.sub(center).div(vec2$1(x2, y).mul(amount)).add(center);
     },
-    pixelate: (st, x2, y) => pixelate(st, vec2(x2, y)),
-    posterize: (c, bins, gamma) => vec4(floor(c.rgb.pow(gamma).mul(bins)).div(bins).pow(gamma.reciprocal()), c.a),
-    shift: (c, r, g, b, a) => c.add(fract(vec4(r, g, b, a))),
+    pixelate: (st, x2, y) => pixelate(st, vec2$1(x2, y)),
+    posterize: (c, bins, gamma) => vec4$1(floor(c.rgb.pow(gamma).mul(bins)).div(bins).pow(gamma.reciprocal()), c.a),
+    shift: (c, r, g, b, a) => c.add(fract(vec4$1(r, g, b, a))),
     repeat(st, x2, y, ox, oy) {
-      const p = st.mul(vec2(x2, y));
+      const p = st.mul(vec2$1(x2, y));
       const px = p.x.add(stripe(p.y).mul(ox));
-      return fract(vec2(px, p.y.add(stripe(px).mul(oy))));
+      return fract(vec2$1(px, p.y.add(stripe(px).mul(oy))));
     },
     modulateRepeat(st, signal, x2, y, ox, oy) {
-      const p = st.mul(vec2(x2, y));
+      const p = st.mul(vec2$1(x2, y));
       const px = p.x.add(stripe(p.y), signal.r.mul(ox));
-      return fract(vec2(px, p.y.add(stripe(px), signal.g.mul(oy))));
+      return fract(vec2$1(px, p.y.add(stripe(px), signal.g.mul(oy))));
     },
     repeatX: (st, reps, offset) => {
       const x2 = st.x.mul(reps);
-      return fract(vec2(x2, st.y.add(stripe(x2).mul(offset))));
+      return fract(vec2$1(x2, st.y.add(stripe(x2).mul(offset))));
     },
     repeatY: (st, reps, offset) => {
       const y = st.y.mul(reps);
-      return fract(vec2(st.x.add(stripe(y).mul(offset)), y));
+      return fract(vec2$1(st.x.add(stripe(y).mul(offset)), y));
     },
     modulateRepeatX: (st, c, reps, offset) => {
       const x2 = st.x.mul(reps);
-      return fract(vec2(x2, st.y.add(stripe(x2), c.r.mul(offset))));
+      return fract(vec2$1(x2, st.y.add(stripe(x2), c.r.mul(offset))));
     },
-    modulateRepeatY: (st, c, reps, offset) => fract(vec2(st.x.mul(reps).add(stripe(st.y), c.r.mul(offset)), st.y)),
+    modulateRepeatY: (st, c, reps, offset) => fract(vec2$1(st.x.mul(reps).add(stripe(st.y), c.r.mul(offset)), st.y)),
     kaleid: (st, sides) => kaleid(st, sides),
     modulateKaleid: (st, c, sides) => kaleid(st, sides, c.r),
-    scroll: (st, x2, y, sx, sy, { time }) => fract(st.add(vec2(x2, y), vec2(sx, sy).mul(time))),
-    scrollX: (st, x2, speed, { time }) => fract(st.add(vec2(x2.add(time.mul(speed)), 0))),
-    scrollY: (st, y, speed, { time }) => fract(st.add(vec2(0, y.add(time.mul(speed))))),
-    modulateScrollX: (st, c, x2, speed, { time }) => fract(st.add(vec2(x2.mul(c.r).add(time.mul(speed)), 0))),
-    modulateScrollY: (st, c, y, speed, { time }) => fract(st.add(vec2(0, y.mul(c.r).add(time.mul(speed))))),
+    scroll: (st, x2, y, sx2, sy2, { time }) => fract(st.add(vec2$1(x2, y), vec2$1(sx2, sy2).mul(time))),
+    scrollX: (st, x2, speed, { time }) => fract(st.add(vec2$1(x2.add(time.mul(speed)), 0))),
+    scrollY: (st, y, speed, { time }) => fract(st.add(vec2$1(0, y.add(time.mul(speed))))),
+    modulateScrollX: (st, c, x2, speed, { time }) => fract(st.add(vec2$1(x2.mul(c.r).add(time.mul(speed)), 0))),
+    modulateScrollY: (st, c, y, speed, { time }) => fract(st.add(vec2$1(0, y.mul(c.r).add(time.mul(speed))))),
     add: (a, b, amount) => mix(a, a.add(b), amount),
     sub: (a, b, amount) => mix(a, a.sub(b), amount),
-    layer: (a, b) => vec4(mix(a.rgb, b.rgb, b.a), a.a.add(b.a).clamp(0, 1)),
+    layer: (a, b) => vec4$1(mix(a.rgb, b.rgb, b.a), a.a.add(b.a).clamp(0, 1)),
     blend: (a, b, amount) => mix(a, b, amount),
     mult: (a, b, amount) => mix(a, a.mul(b), amount),
-    diff: (a, b) => vec4(abs(a.rgb.sub(b.rgb)), max(a.a, b.a)),
+    diff: (a, b) => vec4$1(abs(a.rgb.sub(b.rgb)), max(a.a, b.a)),
     modulate: (st, c, amount) => st.add(c.xy.mul(amount)),
     modulateScale: (st, c, multiple, offset) => st.sub(0.5).div(c.rg.mul(multiple).add(offset)).add(0.5),
     modulatePixelate: (st, c, multiple, offset) => pixelate(st, c.xy.mul(multiple).add(offset)),
     modulateRotate: (st, c, multiple, offset) => rotate(st, c.x.mul(multiple).add(offset)),
-    modulateHue: (st, c, amount, { resolution }) => st.add(vec2(c.g.sub(c.r), c.b.sub(c.g)).mul(amount).div(resolution)),
-    invert: (c, amount) => vec4(mix(c.rgb, c.rgb.oneMinus(), amount), c.a),
-    contrast: (c, amount) => vec4(c.rgb.sub(0.5).mul(amount).add(0.5), c.a),
-    brightness: (c, amount) => vec4(c.rgb.add(amount), c.a),
+    modulateHue: (st, c, amount, { resolution }) => st.add(vec2$1(c.g.sub(c.r), c.b.sub(c.g)).mul(amount).div(resolution)),
+    invert: (c, amount) => vec4$1(mix(c.rgb, c.rgb.oneMinus(), amount), c.a),
+    contrast: (c, amount) => vec4$1(c.rgb.sub(0.5).mul(amount).add(0.5), c.a),
+    brightness: (c, amount) => vec4$1(c.rgb.add(amount), c.a),
     mask: (a, b) => a.mul(luminance(b.rgb)),
     luma: (c, level, tolerance) => {
       const alpha = threshold(c, level, tolerance);
-      return vec4(c.rgb.mul(alpha), alpha);
+      return vec4$1(c.rgb.mul(alpha), alpha);
     },
-    thresh: (c, level, tolerance) => vec4(vec3(threshold(c, level, tolerance)), c.a),
+    thresh: (c, level, tolerance) => vec4$1(vec3$1(threshold(c, level, tolerance)), c.a),
     color: (c, r, g, b, a) => {
-      const tint = vec4(r, g, b, a);
-      return mix(c.oneMinus().mul(abs(tint)), c.mul(tint), step(vec4(0), tint));
+      const tint = vec4$1(r, g, b, a);
+      return mix(c.oneMinus().mul(abs(tint)), c.mul(tint), step(vec4$1(0), tint));
     },
-    saturate: (c, amount) => vec4(mix(vec3(luminance(c.rgb)), c.rgb, amount), c.a),
-    hue: (c, hue) => vec4(rgb(hsv(c.rgb).add(vec3(hue, 0, 0))), c.a),
-    colorama: (c, amount) => vec4(fract(rgb(hsv(c.rgb).add(amount))), c.a),
+    saturate: (c, amount) => vec4$1(mix(vec3$1(luminance(c.rgb)), c.rgb, amount), c.a),
+    hue: (c, hue) => vec4$1(rgb(hsv(c.rgb).add(vec3$1(hue, 0, 0))), c.a),
+    colorama: (c, amount) => vec4$1(fract(rgb(hsv(c.rgb).add(amount))), c.a),
     prev: (st, { previous }) => previous(fract(st)),
     sum: (c, scale2) => dot(c, scale2),
     r: channel("r"),
@@ -62965,7 +63021,7 @@ var<${access}> ${name} : ${structName};`;
     cos: trig("cos", 2 * Math.PI),
     tan: trig("tan", Math.PI),
     atan: trig("atan", Math.PI),
-    pow: { coord: (st, exponent) => st.pow(exponent), color: (c, exponent) => vec4(c.rgb.pow(exponent), c.a) }
+    pow: { coord: (st, exponent) => st.pow(exponent), color: (c, exponent) => vec4$1(c.rgb.pow(exponent), c.a) }
   };
   const tslTransforms = transformDefinitions.map((definition) => ({ ...definition, node: nodes[definition.name] }));
   function getDefaultExportFromCjs(x2) {
@@ -63967,6 +64023,7 @@ var<${access}> ${name} : ${structName};`;
       this.presentation = this.adapters.createPresentation();
       this._initOutputs(numOutputs);
       this._initSources(numSources);
+      Object.assign(this.synth, threeGlobals);
       this._generateTransforms();
       setRuntime(this, { active: true });
       this.synth.screencap = () => {

@@ -74,12 +74,16 @@ const specs = [
 const toInputs = specs => specs.map(([name, value, type = 'float']) => ({name, type, default: value}));
 const combineInput = { name: 'color', type: 'vec4', default: [0, 0, 0, 0] };
 
+export function withCombineOperand(type, inputs) {
+  if (type !== 'combine' && type !== 'combineCoord') return inputs;
+  const first = inputs[0];
+  if (first?.type === 'vec4' && (first.name === 'color' || first.name === 'signal')) return inputs;
+  return [{ ...combineInput, default: [...combineInput.default] }, ...inputs];
+}
+
 export const transformDefinitions = specs.map(([name, type, inputSpecs, coordSpecs]) => ({
   name,
   type,
-  inputs: [
-    ...(['combine', 'combineCoord'].includes(type) ? [combineInput] : []),
-    ...toInputs(inputSpecs),
-  ],
+  inputs: withCombineOperand(type, toInputs(inputSpecs)),
   ...(coordSpecs && { coordInputs: toInputs(coordSpecs) }),
 }));

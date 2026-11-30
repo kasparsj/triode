@@ -162,7 +162,7 @@ const smokeHtml = `<!doctype html>
               return result;
             })(),
           });
-          esm.synth.solid(1, 0, 0).packageColor().out(esm.o[0]);
+          esm.synth.solid3(esm.synth.vec3(1, 0, 0)).packageColor().out(esm.o[0]);
           esm.tick(16);
           const pixel = document.createElement('canvas').getContext('2d');
           pixel.drawImage(esm.canvas, 0, 0);

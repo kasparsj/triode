@@ -48,7 +48,7 @@
     "test:coverage": "vitest run --coverage",
     "test:ci": "vitest run --coverage --reporter=default",
     "test:smoke:canvas": "node ./scripts/smoke/canvas-smoke.mjs",
-    "test:smoke:module": "node ./scripts/smoke/module-load-smoke.mjs",
+    "test:smoke:module": "node ./scripts/smoke/module-load-smoke.mjs && node ./scripts/smoke/packed-graph-types-smoke.mjs",
     "test:smoke:regression": "node ./scripts/smoke/regression-smoke.mjs",
     "test:smoke:examples": "node ./scripts/smoke/examples-integrity-smoke.mjs",
     "test:smoke:browser:chromium": "node ./scripts/smoke/browser-smoke.mjs --browser=chromium",

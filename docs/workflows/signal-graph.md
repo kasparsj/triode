@@ -2,14 +2,19 @@
 
 Import `createSignalFactory` and `transformDefinitions` from `triode/graph` to build Triode chains in Node or a browser. This entry point uses JavaScript only. The rendering host owns textures, clock, frame order and shader emission.
 
-```js
-import { createSignalFactory, transformDefinitions } from 'triode/graph';
+```ts
+import { createSignalFactory, transformDefinitions, type SignalGraph } from 'triode/graph';
 
-let graph;
-const o0 = { id: 'o0', setGraph: candidate => { graph = candidate; } };
+let graph: SignalGraph<string | null> | undefined;
+const o0 = {
+  id: 'o0',
+  setGraph(candidate: SignalGraph<string | null>) {
+    graph = candidate;
+  },
+};
 const { generators: { osc, src } } = createSignalFactory(transformDefinitions, {
   defaultOutput: o0,
-  textureReference: slot => slot?.id ?? null,
+  textureReference: slot => slot === o0 ? o0.id : null,
 });
 osc(8).blend(src(o0), 0.85).out(o0);
 ```
@@ -24,6 +29,6 @@ Each graph has `version: 1`, an ordered `operations` array and an optional final
 | `dynamic` | Call `evaluate(frame)` at draw time and apply `fallback` when needed. |
 | `sequence` | Resolve `values` at the current time and BPM using `settings` and `fallback`. |
 
-`toGraph()` snapshots chain structure and literal arrays. It preserves live functions and texture references. Use stable identifiers to store graphs in JSON. Hosts that call external shaders need to supply their own bindings for live functions and easing callbacks.
+`toGraph()` snapshots chain structure and literal arrays. It preserves live functions and texture references. Pass a `textureReference` adapter that returns stable identifiers to store graphs in JSON. A direct output operand such as `blend(o0)` and the texture inside `blend(src(o0))` both use that adapter. Hosts that call external shaders need to supply their own bindings for live functions and easing callbacks.
 
 Apply coordinate operations to the input coordinates of the preceding chain. Apply color operations to the preceding color. Apply combine operations to both signals at the same coordinates. For feedback, resolve a reference to the active destination against its prior frame. The host decides when other outputs have drawn their next frame.

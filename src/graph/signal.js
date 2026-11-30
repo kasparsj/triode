@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { withCombineOperand } from './definitions.js';
 
 export const signalGraphVersion = 1;
 
@@ -126,8 +127,15 @@ function buildGraph(signal, active) {
 
 function encodeInput(factory, input, value, fallback, active) {
   if (value instanceof Signal) return { kind: 'signal', graph: buildGraph(value, active) };
-  if (input.type === 'sampler2D' || input.type === 'sampler2DArray') {
+  if (input.type === 'sampler2D' || input.type === 'sampler2DArray' ||
+      typeof value?.setGraph === 'function' || typeof value?.getTexture === 'function' ||
+      value?.isTexture || value?.isRenderTarget) {
     return { kind: 'texture', reference: factory.textureReference(value) };
+  }
+  if (input.type.startsWith('vec') && value !== null && typeof value === 'object' &&
+      !Array.isArray(value) && !ArrayBuffer.isView(value) && typeof value.toArray !== 'function') {
+    const reference = factory.textureReference(value);
+    if (reference != null) return { kind: 'texture', reference };
   }
   if (typeof value === 'function') return { kind: 'dynamic', evaluate: value, fallback };
   if (Array.isArray(value) && input.type === 'float') {
@@ -161,7 +169,7 @@ export function createSignalFactory(definitions, {
         !['src', 'coord', 'color', 'combine', 'combineCoord', 'genType'].includes(type)) {
       throw new TypeError(`Invalid signal transform: ${name}`);
     }
-    const entry = { ...definition, inputs };
+    const entry = { ...definition, inputs: withCombineOperand(type, inputs) };
     registry.set(name, entry);
     const startsChain = ['src', 'coord', 'genType'].includes(type);
     if (startsChain) generators[name] = (...args) => new Chain(entry, args, factory);

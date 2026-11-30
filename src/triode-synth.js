@@ -331,6 +331,7 @@ class TriodeRenderer {
     this.presentation = this.adapters.createPresentation();
     this._initOutputs(numOutputs);
     this._initSources(numSources);
+    Object.assign(this.synth, threeGlobals);
     this._generateTransforms();
     setRuntime(this, { active: true });
 

@@ -56,3 +56,51 @@ it('exposes the built-in graph and positional output routing through the package
   expect(factory.generators.sin().toGraph().operations[0]).toMatchObject({ type: 'coord' });
   expect(factory.generators.solid().sin().toGraph().operations[1]).toMatchObject({ type: 'color' });
 });
+
+
+describe('public transform operands', () => {
+  it('normalizes both custom combine forms without moving their declared parameters', async () => {
+    const { createSignalFactory, transformDefinitions } = await import('triode/graph');
+    const factory = createSignalFactory(transformDefinitions);
+    const amount = { name: 'amount', type: 'float', default: 0.5 };
+    const coordinate = { name: 'warpBy', type: 'combineCoord', inputs: [amount] };
+    const combine = { name: 'addBy', type: 'combine', inputs: [amount] };
+    factory.setFunction(combine);
+    factory.setFunction(coordinate);
+    const { solid } = factory.generators;
+    const graph = solid(0).warpBy(solid(1)).addBy(solid(1), 0.75).toGraph();
+    expect(graph.operations.slice(1).map(({ type, inputs }) => [
+      type, inputs.map(({ name, value }) => [name, value.kind, value.value]),
+    ])).toEqual([
+      ['combineCoord', [['color', 'signal', undefined], ['amount', 'constant', 0.5]]],
+      ['combine', [['color', 'signal', undefined], ['amount', 'constant', 0.75]]],
+    ]);
+    expect(combine.inputs).toEqual([amount]);
+    const recreated = createSignalFactory([...factory.registry.values()]);
+    expect(recreated.generators.solid().addBy(recreated.generators.solid(), 0.25).toGraph()
+      .operations[1].inputs.map(input => input.name)).toEqual(['color', 'amount']);
+    expect(solid().blend(solid()).toGraph().operations[1].inputs.map(input => input.name))
+      .toEqual(['color', 'amount']);
+  });
+
+  it('routes direct and nested circular host outputs through the public reference adapter', async () => {
+    const { createSignalFactory, transformDefinitions } = await import('triode/graph');
+    const output = { id: 'feedback', setGraph() {}, other: null };
+    const opaque = { id: 'auxiliary', other: output };
+    output.other = opaque;
+    const adapter = (slot: unknown) => slot === output ? output.id : slot === opaque ? opaque.id : null;
+    const { generators: { osc, src } } = createSignalFactory(transformDefinitions, { textureReference: adapter });
+    const direct = osc().blend(output).modulate(opaque).toGraph();
+    const nested = osc().blend(src(output)).modulate(src(opaque)).toGraph();
+    expect(direct.operations.slice(1).map(op => op.inputs[0].value)).toEqual([
+      { kind: 'texture', reference: 'feedback' },
+      { kind: 'texture', reference: 'auxiliary' },
+    ]);
+    expect(nested.operations.slice(1).map(op => op.inputs[0].value.graph.operations[0].inputs[0].value))
+      .toEqual(direct.operations.slice(1).map(op => op.inputs[0].value));
+    expect(JSON.parse(JSON.stringify(direct))).toEqual(direct);
+    expect(JSON.parse(JSON.stringify(nested))).toEqual(nested);
+    expect(osc().blend([1, 0, 0, 1]).toGraph().operations[1].inputs[0].value)
+      .toEqual({ kind: 'constant', value: [1, 0, 0, 1] });
+  });
+});

@@ -89,6 +89,32 @@ try {
       runtime.tick(16);
       return sample(64, 48);
     };
+    const amount = { name: 'amount', type: 'float', default: 0.5 };
+    runtime.synth.setFunction({
+      name: 'customCombine', type: 'combine', inputs: [amount],
+      node: (first, second, factor, { time }) => first.add(second.mul(factor)).add(time.mul(0)),
+    });
+    runtime.synth.setFunction({
+      name: 'customCoord', type: 'combineCoord', inputs: [amount],
+      node: (coordinates, second, factor, { resolution }) => coordinates.add(second.xy.mul(factor)).add(resolution.mul(0)),
+    });
+    solid(0.5, 0, 0).out(o1);
+    drawAndSample();
+    solid(0, 0.25, 0).customCombine(o1).out(o0);
+    const directCombine = drawAndSample();
+    solid(0, 0.25, 0).customCombine(src(o1)).out(o0);
+    const nestedCombine = drawAndSample();
+    runtime.synth.gradient().customCoord(o1).out(o0);
+    const directCoordinates = drawAndSample();
+    runtime.synth.gradient().customCoord(src(o1)).out(o0);
+    const nestedCoordinates = drawAndSample();
+    runtime.synth.gradient().scrollX(0.25).out(o0);
+    const expectedCoordinates = drawAndSample();
+    const extensionPixels = { directCombine, nestedCombine, directCoordinates, nestedCoordinates, expectedCoordinates };
+    const helpers = ['color', 'vec2', 'vec3', 'vec4', 'box3', 'quat', 'mat4', 'euler', 'sx', 'sy', 'xy', 'xyz'];
+    const missingHelpers = helpers.filter(name => typeof runtime.synth[name] !== 'function');
+    runtime.synth.solid3(runtime.synth.vec3(0.75, 0.25, 0.5)).out(o0);
+    const vectorPixel = drawAndSample();
     const feedback = [];
     for (const [seed, chain] of [[1, true], [1, false]]) {
       solid(seed, 0, 0).out(o0);
@@ -124,7 +150,7 @@ try {
 
     const rendering = runtime.rendering;
     runtime.dispose();
-    return { rendering, gpuApi: Boolean(navigator.gpu), samples, grid, live, dataTexture, canvasTexture, feedback, textureSizes, offscreen, preservedOutput, atlasTiles, mirroredSize, mirrorTiles, gpuErrors };
+    return { rendering, gpuApi: Boolean(navigator.gpu), samples, grid, live, dataTexture, canvasTexture, feedback, textureSizes, offscreen, preservedOutput, atlasTiles, mirroredSize, mirrorTiles, extensionPixels, missingHelpers, vectorPixel, gpuErrors };
   }, { definitions: transformDefinitions, mode });
   assert.equal(result.rendering.backend, mode === 'native' ? 'webgpu' : 'webgl2', JSON.stringify(result.rendering));
   if (mode === 'native') assert.equal(result.rendering.adapter.isFallbackAdapter, false);
@@ -147,6 +173,14 @@ try {
   assert.deepEqual(result.atlasTiles, [red, green]);
   assert.deepEqual(result.mirroredSize, [43, 13]);
   assert.deepEqual(result.mirrorTiles, [red, green, green, red]);
+  const { directCombine, nestedCombine, directCoordinates, nestedCoordinates, expectedCoordinates } = result.extensionPixels;
+  assert.deepEqual(directCombine, [64, 64, 0, 255]);
+  assert.deepEqual(nestedCombine, directCombine);
+  assert.deepEqual(directCoordinates, expectedCoordinates);
+  assert.deepEqual(nestedCoordinates, expectedCoordinates);
+  assert.deepEqual(result.missingHelpers, []);
+  assert.ok(result.vectorPixel.every((value, index) => Math.abs(value - [191, 64, 128, 255][index]) <= 1),
+    JSON.stringify(result.vectorPixel));
   console.log(JSON.stringify({ browser: browser.version(), mode, ...result }, null, 2));
 } finally {
   await browser.close();

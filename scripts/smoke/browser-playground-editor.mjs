@@ -772,6 +772,8 @@ cueBlue().out(o1);`, "Scene committed");
       window.releaseShutdownMedia = () => resolve(stream);
     });
   });
+  await fullCue("solid3(vec3(0, 1, 0)).out(o0); render(o0);", "Scene committed");
+  assert.deepEqual(await page.evaluate(() => window.sampleTriodeOutput(0)), [0, 1, 0, 1]);
   await fullCue("s0.initCam(); solid(1).out(o0);");
   await page.waitForFunction(() => Boolean(window.releaseShutdownMedia));
   await page.getByRole("button", { name: "Shutdown" }).click();

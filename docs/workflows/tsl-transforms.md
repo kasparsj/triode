@@ -14,7 +14,9 @@ setFunction({
 osc(8, 0.1, 0.5).redGain(() => 0.6).out(o0);
 ```
 
-A source callback receives UV coordinates first and returns a color. A coordinate callback receives UV coordinates and returns a pair. A color callback receives the current color. Combine callbacks receive both colors; coordinate-combine callbacks receive UV coordinates and the second signal's color. Texture inputs pass a sampling callback for the supplied reference. Use the same callback for both rendering backends.
+A source callback receives UV coordinates first and returns a color. A coordinate callback receives UV coordinates and returns a pair. A color callback receives the current color. Combine callbacks receive both colors; coordinate-combine callbacks receive UV coordinates and the second signal's color. Declare only additional parameters in `inputs` for `combine` and `combineCoord`. Triode inserts the second color before those parameters. A leading `vec4` named `color` or `signal` marks an explicitly declared operand. Texture inputs pass a sampling callback for the supplied reference. Use the same callback for both rendering backends.
+
+Use the CPU-side color, vector, matrix and coordinate helpers on `triode.synth` for sketch values such as `solid3(vec3(1, 0, 0))`. The Playground also exposes them directly in the cue scope. Import shader nodes from `three/tsl` when authoring a node callback.
 
 In the Playground, `tex()` and `texture()` create offscreen textures for use by that cue. Use `out()` to change a live output.
 
