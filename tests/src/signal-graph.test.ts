@@ -98,9 +98,22 @@ describe('public transform operands', () => {
     ]);
     expect(nested.operations.slice(1).map(op => op.inputs[0].value.graph.operations[0].inputs[0].value))
       .toEqual(direct.operations.slice(1).map(op => op.inputs[0].value));
+    const directScalar = osc(opaque).toGraph();
+    const nestedScalar = osc(src(opaque)).toGraph();
+    expect(directScalar.operations[0].inputs[0].value).toEqual({ kind: 'texture', reference: 'auxiliary' });
+    expect(nestedScalar.operations[0].inputs[0].value.graph.operations[0].inputs[0].value)
+      .toEqual(directScalar.operations[0].inputs[0].value);
+    expect(JSON.parse(JSON.stringify(directScalar))).toEqual(directScalar);
     expect(JSON.parse(JSON.stringify(direct))).toEqual(direct);
     expect(JSON.parse(JSON.stringify(nested))).toEqual(nested);
     expect(osc().blend([1, 0, 0, 1]).toGraph().operations[1].inputs[0].value)
       .toEqual({ kind: 'constant', value: [1, 0, 0, 1] });
+    const literal = { 0: 1, 1: 0.25, 2: 0.5 };
+    const native = createSignalFactory(transformDefinitions);
+    expect(native.generators.solid3(literal).toGraph().operations[0].inputs[0].value)
+      .toEqual({ kind: 'constant', value: literal });
+    const passThrough = createSignalFactory(transformDefinitions, { textureReference: value => value });
+    expect(passThrough.generators.solid3(literal).toGraph().operations[0].inputs[0].value)
+      .toEqual({ kind: 'constant', value: literal });
   });
 });

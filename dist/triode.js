@@ -60283,6 +60283,7 @@ var<${access}> ${name} : ${structName};`;
     ...coordSpecs && { coordInputs: toInputs(coordSpecs) }
   }));
   const signalGraphVersion = 1;
+  const identityTextureReference = (value) => value;
   class Signal {
     constructor(definition, args, factory) {
       this.factory = factory;
@@ -60393,9 +60394,9 @@ var<${access}> ${name} : ${structName};`;
     if (input.type === "sampler2D" || input.type === "sampler2DArray" || typeof (value == null ? void 0 : value.setGraph) === "function" || typeof (value == null ? void 0 : value.getTexture) === "function" || (value == null ? void 0 : value.isTexture) || (value == null ? void 0 : value.isRenderTarget)) {
       return { kind: "texture", reference: factory.textureReference(value) };
     }
-    if (input.type.startsWith("vec") && value !== null && typeof value === "object" && !Array.isArray(value) && !ArrayBuffer.isView(value) && typeof value.toArray !== "function") {
+    if (factory.textureReference !== identityTextureReference && value !== null && typeof value === "object" && !Array.isArray(value) && !ArrayBuffer.isView(value) && typeof value.toArray !== "function") {
       const reference2 = factory.textureReference(value);
-      if (reference2 != null) return { kind: "texture", reference: reference2 };
+      if (reference2 != null && reference2 !== value) return { kind: "texture", reference: reference2 };
     }
     if (typeof value === "function") return { kind: "dynamic", evaluate: value, fallback };
     if (Array.isArray(value) && input.type === "float") {
@@ -60412,7 +60413,7 @@ var<${access}> ${name} : ${structName};`;
   }
   function createSignalFactory(definitions, {
     defaultOutput,
-    textureReference = (value) => value,
+    textureReference = identityTextureReference,
     changeListener = () => {
     },
     onTransform = () => {

@@ -2,6 +2,7 @@
 import { withCombineOperand } from './definitions.js';
 
 export const signalGraphVersion = 1;
+const identityTextureReference = value => value;
 
 export class Signal {
   constructor(definition, args, factory) {
@@ -132,10 +133,10 @@ function encodeInput(factory, input, value, fallback, active) {
       value?.isTexture || value?.isRenderTarget) {
     return { kind: 'texture', reference: factory.textureReference(value) };
   }
-  if (input.type.startsWith('vec') && value !== null && typeof value === 'object' &&
+  if (factory.textureReference !== identityTextureReference && value !== null && typeof value === 'object' &&
       !Array.isArray(value) && !ArrayBuffer.isView(value) && typeof value.toArray !== 'function') {
     const reference = factory.textureReference(value);
-    if (reference != null) return { kind: 'texture', reference };
+    if (reference != null && reference !== value) return { kind: 'texture', reference };
   }
   if (typeof value === 'function') return { kind: 'dynamic', evaluate: value, fallback };
   if (Array.isArray(value) && input.type === 'float') {
@@ -153,7 +154,7 @@ function encodeInput(factory, input, value, fallback, active) {
 
 export function createSignalFactory(definitions, {
   defaultOutput,
-  textureReference = value => value,
+  textureReference = identityTextureReference,
   changeListener = () => {},
   onTransform = () => {},
 } = {}) {
