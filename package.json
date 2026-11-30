@@ -9,12 +9,7 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "import": "./src/package-entry.js",
-      "require": "./dist/triode.js"
-    },
-    "./src/glsl/glsl-functions.js": {
-      "import": "./src/glsl/glsl-functions.js",
-      "require": "./src/glsl/glsl-functions.js"
+      "import": "./src/package-entry.js"
     },
     "./graph": {
       "types": "./src/graph/index.d.ts",
@@ -94,9 +89,7 @@
   "homepage": "https://github.com/kasparsj/triode#readme",
   "dependencies": {
     "gl-mat4": "^1.2.0",
-    "glsl-film-grain": "^1.0.4",
     "meyda": "^5.6.3",
-    "raf-loop": "^1.1.3",
     "three": "0.187.0"
   },
   "devDependencies": {
@@ -104,7 +97,6 @@
     "@types/node": "^25.3.0",
     "@vitest/coverage-v8": "^4.0.18",
     "eslint": "^10.0.1",
-    "glslify": "^7.1.1",
     "jsdom": "^28.1.0",
     "playwright": "1.65.1",
     "prettier": "^3.5.3",

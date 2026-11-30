@@ -1,7 +1,7 @@
 import Triode from "../src/triode-synth.js";
 
-function init() {
-  const triode = new Triode({ detectAudio: false, makeGlobal: true });
+async function init() {
+  const triode = await Triode.create({ detectAudio: false, makeGlobal: true });
   window.triodeSynth = triode;
   window.hydraSynth = triode;
 

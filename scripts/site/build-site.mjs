@@ -13,6 +13,16 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..", "..");
 const outDir = path.resolve(rootDir, process.env.SITE_OUT_DIR || "site-dist");
 const githubRepoUrl = "https://github.com/kasparsj/triode";
+const glslArchive = {
+  revision: "9c9603c79159d315a487dbcfda5f6b5a09d194e4",
+  playground: "playground/index.html",
+  sha256: {
+    "dist/triode.js": "5fa95c83d100ea82006d7a3d92ba9116e07b62edd4bbdc23f2d5536407654dbc",
+    "playground/index.html": "b0aec6dac3fcaa31096385d1a707cdc0ec6637e4deade9fe79cb4c92d241a55e",
+    "playground/assets/index-BQsy6b9s.css": "3d3b48cf1b823788f81805e35e089f13964034b8fbabc9cdd32dd25526d03b2e",
+    "playground/assets/index-DUAtpNpm.js": "d8b54ea3620b3cd0374680bff3c60e500c667d6dab8e9b3c6263ac6ea3453089",
+  },
+};
 
 const readPackageVersion = () => {
   try {
@@ -202,6 +212,18 @@ const docPages = [
     source: "docs/workflows/livecoding.md",
     output: "docs/workflows/livecoding.html",
     label: "Livecoding Workflow",
+    group: "workflow",
+  },
+  {
+    source: "docs/workflows/tsl-transforms.md",
+    output: "docs/workflows/tsl-transforms.html",
+    label: "Custom TSL transforms",
+    group: "workflow",
+  },
+  {
+    source: "docs/workflows/signal-graph.md",
+    output: "docs/workflows/signal-graph.html",
+    label: "2D signal graph",
     group: "workflow",
   },
   {
@@ -1126,7 +1148,7 @@ const renderExamplePages = async (exampleSources, outputBySource) => {
   }
 };
 
-const copyStaticAssets = async (archive) => {
+const copyStaticAssets = async (archive, glslSource) => {
   await fs.mkdir(path.join(outDir, "assets"), { recursive: true });
   await fs.copyFile(
     path.join(rootDir, "site/static/site.css"),
@@ -1162,10 +1184,14 @@ const copyStaticAssets = async (archive) => {
       rollupOptions: { input: path.join(rootDir, "site/playground-r3f/index.html") },
     },
   });
-  await addPlaygroundProvenance(playgroundDir);
+  await addPlaygroundProvenance(playgroundDir, Boolean(glslSource));
+  if (glslSource) {
+    await fs.cp(glslSource, path.join(outDir, "glsl-playground"), { recursive: true });
+    await writeText("glsl-playground/archive-manifest.json", JSON.stringify(glslArchive, null, 2) + "\n");
+  }
 };
 
-const addPlaygroundProvenance = async (directory) => {
+const addPlaygroundProvenance = async (directory, hasGlslArchive) => {
   const playgroundIndexPath = path.join(directory, "index.html");
   const playgroundHtml = await fs.readFile(playgroundIndexPath, "utf8");
   const withSourceHref = playgroundHtml.replace(
@@ -1176,7 +1202,11 @@ const addPlaygroundProvenance = async (directory) => {
     /(<span id="source-code-version">)[^<]*(<\/span>)/,
     `$1(AGPL-3.0-only, ${buildMetadata.displayLabel})$2`,
   );
-  await fs.writeFile(playgroundIndexPath, withSourceVersion, "utf8");
+  const html = hasGlslArchive ? withSourceVersion : withSourceVersion.replace(
+    /(<a id="glsl-archive-link" href=")[^"]+(">)[^<]+/,
+    "$1../docs/playground.html#locally-pinned-glsl-playground$2GLSL archive setup",
+  );
+  await fs.writeFile(playgroundIndexPath, html, "utf8");
 };
 
 const writeNotFoundPage = async () => {
@@ -1196,11 +1226,27 @@ const writeNotFoundPage = async () => {
   await writeText("404.html", html);
 };
 
+const verifyArchive = async (filename, expected) => {
+  const file = path.join(rootDir, "site/archives", filename);
+  const sha = createHash("sha256").update(await fs.readFile(file)).digest("hex");
+  if (sha !== expected) throw new Error("Playground archive checksum mismatch for " + filename);
+  return file;
+};
+
 const build = async () => {
-  const archive = path.join(rootDir, "site/archives/legacy-d8a4d2c-site.tar.gz");
-  const sha = createHash("sha256").update(await fs.readFile(archive)).digest("hex");
-  if (sha !== "01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164") {
-    throw new Error("Legacy Playground archive must match the documented d8a4d2c artifact");
+  const archive = await verifyArchive(
+    "legacy-d8a4d2c-site.tar.gz", "01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164",
+  );
+  const glslSource = process.env.TRIODE_GLSL_ARCHIVE_DIR
+    ? await fs.realpath(process.env.TRIODE_GLSL_ARCHIVE_DIR) : undefined;
+  if (glslSource) {
+    if (glslSource === outDir || glslSource.startsWith(outDir + path.sep)) {
+      throw new Error("Keep the local GLSL archive outside the generated site");
+    }
+    for (const [relative, expected] of Object.entries(glslArchive.sha256)) {
+      const digest = createHash("sha256").update(await fs.readFile(path.join(glslSource, relative))).digest("hex");
+      if (digest !== expected) throw new Error("Pinned GLSL archive checksum mismatch for " + relative);
+    }
   }
   await fs.rm(outDir, { recursive: true, force: true });
   await fs.mkdir(outDir, { recursive: true });
@@ -1208,7 +1254,7 @@ const build = async () => {
   const exampleSources = await collectExampleSources();
   const exampleOutputBySource = createExampleOutputMap(exampleSources);
 
-  await copyStaticAssets(archive);
+  await copyStaticAssets(archive, glslSource);
   const searchEntries = await buildDocPages(exampleOutputBySource);
   await writeText(
     "docs/search-index.json",

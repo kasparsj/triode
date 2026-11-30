@@ -6,7 +6,7 @@ import { chromium, firefox } from "playwright";
 
 const browserName = process.argv.includes("--firefox") ? "firefox" : "chromium";
 const browser = await (browserName === "firefox" ? firefox : chromium).launch(
-  browserName === "chromium" ? { channel: "chrome" } : {},
+  browserName === "chromium" ? { channel: "chrome" } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } },
 );
 const page = await browser.newPage({ viewport: { width: 1280, height: 980 } });
 const url = process.env.TRIODE_PLAYGROUND_URL ?? "http://127.0.0.1:8773/playground/";
@@ -16,19 +16,21 @@ await page.addInitScript(() => {
   window.observeTriodePlayground = (runtime, host) => {
     let frame = 0;
     const tick = runtime.tick.bind(runtime);
-    const { renderer, canvas, synth, o } = runtime;
-    const gl = renderer.getContext();
-    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const { canvas, synth, o } = runtime;
+    const rendering = runtime.rendering;
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 1;
+    const context = sample.getContext('2d', { willReadFrequently: true });
+    context.globalCompositeOperation = 'copy';
     let samples;
     const published = new Map();
     runtime.tick = (dt) => {
       tick(dt);
       frame++;
       samples = [0.12, 0.5].map((fraction) => {
-        const pixel = new Uint8Array(4);
-        gl.readPixels(Math.round(canvas.width * fraction), Math.round(canvas.height * fraction), 1, 1,
-          gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-        return [...pixel];
+        context.drawImage(canvas, Math.round(canvas.width * fraction), Math.round(canvas.height * (1 - fraction)),
+          1, 1, 0, 0, 1, 1);
+        return Array.from(context.getImageData(0, 0, 1, 1).data);
       });
     };
     window.rehearsalState = () => {
@@ -36,8 +38,8 @@ await page.addInitScript(() => {
         frame, time: synth.time, samples,
         size: [canvas.width, canvas.height], display: runtime.output.label,
         scene: host.inspect(synth.o2),
-        targets: o.map(({ composer }) => [composer.renderTarget1.texture.uuid, composer.renderTarget2.texture.uuid]),
-        renderer: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
+        targets: o.map(({ history }) => [history.read.texture.uuid, history.write.texture.uuid].sort()),
+        renderer: rendering,
       };
     };
     const run = host.run;

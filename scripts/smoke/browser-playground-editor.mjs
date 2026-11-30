@@ -23,7 +23,7 @@ function observePlayground() {
   const originalGetContext = window.HTMLCanvasElement.prototype.getContext;
   window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
     const context = originalGetContext.call(this, kind, ...args);
-    if (context && this.id === "playground-canvas" && /webgl/.test(kind)) canvasContexts.add(context);
+    if (context && this.id === "playground-canvas" && /webgl|webgpu/.test(kind)) canvasContexts.add(context);
     return context;
   };
   const watched = /^(resize|keydown|keyup|wheel|click|mouse(down|up|move)|pointer(down|up|move|cancel)|webglcontext(lost|restored))$/;
@@ -58,58 +58,54 @@ function observePlayground() {
   window.observeTriodePlayground = (runtime, host, scheduled, { DataUtils, Mesh }) => {
     const { synth, renderer, canvas } = runtime;
     const { o1, o2 } = synth;
-    const gl = renderer.getContext();
-    const debugRenderer = gl.getExtension("WEBGL_debug_renderer_info");
+    const rendering = runtime.rendering;
     let frame = 0;
     let capture, pulseFrame;
+    const canvasSample = document.createElement('canvas');
+    canvasSample.width = canvasSample.height = 1;
+    const sampleContext = canvasSample.getContext('2d', { willReadFrequently: true });
 
-    function sampleOutput(output) {
-      if (gl.isContextLost()) return null;
-      const target = output.composer.readBuffer;
-      const previous = renderer.getRenderTarget();
-      renderer.setRenderTarget(target);
-      try {
-        const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
-        const pixel = type === gl.FLOAT ? new Float32Array(4)
-          : type === gl.HALF_FLOAT ? new Uint16Array(4)
-            : new Uint8Array(4);
-        gl.readPixels(Math.floor(target.width / 2), Math.floor(target.height / 2), 1, 1, gl.RGBA, type, pixel);
-        return type === gl.HALF_FLOAT ? Array.from(pixel, DataUtils.fromHalfFloat) : [...pixel];
-      } finally {
-        renderer.setRenderTarget(previous);
-      }
+    async function sampleOutput(output) {
+      if (runtime._disposed) return null;
+      const target = output.history.read;
+      const pixels = await renderer.readRenderTargetPixelsAsync(target,
+        Math.floor(target.width / 2), Math.floor(target.height / 2), 1, 1);
+      return Array.from(pixels.subarray(0, 4), DataUtils.fromHalfFloat);
     }
     function inspect() {
       return {
         ...host.inspect(o2),
         frame,
         time: synth.time,
-        gpu: gl.getParameter(debugRenderer ? debugRenderer.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
-        textureIds: runtime.o.map(({ composer }) => [composer.renderTarget1.texture.uuid, composer.renderTarget2.texture.uuid]),
+        gpu: rendering.adapter, backend: rendering.backend,
+        textureIds: runtime.o.map(({ history }) => [history.read.texture.uuid, history.write.texture.uuid].sort()),
         readIds: runtime.o.map((output) => output.getTexture().uuid),
         display: runtime.isRenderingAll ? 'all' : runtime.output.label,
         stageSize: [canvas.width, canvas.height],
-        outputSizes: runtime.o.map(({ composer }) => [composer.readBuffer.width, composer.readBuffer.height]),
-        projectionAspect: runtime.o[2].composer.passes[0]?.camera?.aspect,
+        outputSizes: runtime.o.map(({ history }) => [history.read.width, history.read.height]),
+        projectionAspect: runtime.o[2].passes[0]?.camera?.aspect,
         pendingFrame: scheduled() != null,
         pendingAppFrames: pendingFrames.size,
         webglContexts: canvasContexts.size,
         stageCanvases: document.querySelectorAll("#stage-frame canvas").length,
-        contextLost: gl.isContextLost(),
-        scenePixel: sampleOutput(o2),
+        contextLost: runtime._disposed || runtime._lost || false,
         otherScene: host.inspect(synth.o3),
-        patternPixel: sampleOutput(o1),
         speed: synth.speed,
         mediaIds: runtime.s.map((slot) => slot.tex?.uuid),
-        passes: runtime.o.map((slot) => slot.composer.passes.length),
+        passes: runtime.o.map(slot => slot.passes.length),
         listeners: bindings.filter(({ target }) => target === canvas || target === document || target === window).length,
         listenerNames: bindings.filter(({ target }) => target === canvas || target === document || target === window)
           .map(({ target, name }) => [target === canvas ? "canvas" : target === document ? "document" : "window", name]),
-        rendererResources: { ...renderer.info.memory, programs: renderer.info.programs.length },
+        rendererResources: Object.fromEntries(['geometries', 'textures', 'programs'].map(key => [key, renderer.info.memory[key]])),
       };
     }
 
     window.inspectTriodePreview = inspect;
+    window.sampleTriodePreview = async () => {
+      const state = inspect();
+      const [patternPixel, scenePixel] = await Promise.all([sampleOutput(o1), sampleOutput(o2)]);
+      return { ...state, scenePixel, patternPixel };
+    };
     window.recordTriodePreview = () => { capture = []; };
     window.scheduleTriodePulse = () => {
       pulseFrame = frame + 4;
@@ -118,7 +114,7 @@ function observePlayground() {
     window.readTriodePreview = () => {
       const frames = capture;
       capture = undefined;
-      return frames;
+      return Promise.all(frames ?? []);
     };
 
     for (const slot of runtime.o) {
@@ -128,8 +124,8 @@ function observePlayground() {
         return outputTick(...args);
       };
     }
-    const present = runtime.composer.render.bind(runtime.composer);
-    runtime.composer.render = (...args) => {
+    const present = runtime.presentation.draw.bind(runtime.presentation);
+    runtime.presentation.draw = (...args) => {
       if (window.frameProbe) window.frameProbe.presents++;
       return present(...args);
     };
@@ -147,9 +143,13 @@ function observePlayground() {
         window.frameProbe.logs.push({ frame, delta, time: synth.time, passes, calls, presents });
       }
       if (!capture) return;
-      const pixel = new Uint8Array(4);
-      gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-      capture.push({ ...inspect(), targets: runtime.o.map(sampleOutput), presented: [...pixel] });
+      sampleContext.globalCompositeOperation = 'copy';
+      sampleContext.drawImage(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, 0, 0, 1, 1);
+      const presented = Array.from(sampleContext.getImageData(0, 0, 1, 1).data);
+      const state = inspect();
+      capture.push(Promise.all(runtime.o.map(sampleOutput)).then(targets => ({
+        ...state, scenePixel: targets[2], patternPixel: targets[1], targets, presented,
+      })));
       if (capture.length > 300) capture.shift();
     };
   };
@@ -162,7 +162,9 @@ const launcher = browserName === "firefox" ? firefox : chromium;
 const browser = await launcher.launch({
   headless: !process.argv.includes("--headed"),
   timeout: 15000,
-  ...(browserName === "chromium" ? { channel: "chrome" } : {}),
+  ...(browserName === "chromium" ? { channel: "chrome" } : {
+    firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true },
+  }),
 });
 const page = await browser.newPage({ viewport: { width: 1000, height: 780 } });
 await page.addInitScript(observePlayground);
@@ -174,7 +176,7 @@ try {
   assert.equal(response.status(), 200);
   const editor = page.getByLabel("Scene cue");
   const build = await page.locator('script[type="module"]').getAttribute("src");
-  const get = () => page.evaluate(() => window.inspectTriodePreview());
+  const get = () => page.evaluate(() => window.sampleTriodePreview());
   const awaitStatus = (expected) => page.waitForFunction(
     (text) => document.querySelector("output").textContent.includes(text),
     expected, { timeout: 8000 },
@@ -232,7 +234,7 @@ try {
   await run("JSX mount", original.replace("function Spin() {", "function Spin() { throw new Error('bad JSX render');"),
     "JSX: bad JSX render", true);
   await run("Invalid shader", original.replace(starterMaterial,
-    '<shaderMaterial fragmentShader="bad glsl;" />'), "Shader:", true);
+    '<nodeMaterial fragmentNode={TSL.expression("triode_undefined_value", "vec4")} />'), "Shader:", true);
 
   const firstDraw = original.replace("const cube", "let draws = 0;\nconst cube")
     .replace("<mesh ref={cube}>",
@@ -625,7 +627,7 @@ src(s0).out(o1);`, "Scene committed");
   editorIntegration.media = { withCanvasMedia, rejectedMedia, superseded: await get(), released: true };
 
   await fullCue(`setFunction({name: 'cueBlue', type: 'src', inputs: [],
-glsl: 'return vec4(0.0, 0.0, 1.0, 1.0);'});
+node: () => TSL.vec4(0, 0, 1, 1)});
 cueBlue().out(o1);`, "Scene committed");
   assert.deepEqual((await get()).patternPixel, [0, 0, 1, 1]);
   await fullCue("cueBlue().out(o1);", "Scene committed");

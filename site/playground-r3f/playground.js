@@ -15,7 +15,7 @@ const evaluate = new AsyncFunction("scope", "source", "with (scope) { return eva
 const listeners = new AbortController();
 const listen = (target, type, handler) =>
   target.addEventListener(type, handler, { signal: listeners.signal });
-let host, frameRequest, previousFrame, resizeObserver;
+let host, previousFrame, resizeObserver;
 let revision = 0;
 let invocation = 0;
 
@@ -32,6 +32,8 @@ const els = {
   resetButton: document.getElementById("reset-btn"),
   copyLinkButton: document.getElementById("copy-link-btn"),
   legacyLink: document.getElementById("legacy-link"),
+  glslArchiveLink: document.getElementById("glsl-archive-link"),
+  retryButton: document.getElementById("retry-renderer-btn"),
   status: document.getElementById("status"),
   shareStatus: document.getElementById("share-status"),
   controls: document.getElementById("controls"),
@@ -40,6 +42,7 @@ const els = {
   error: document.getElementById("error"),
 };
 const archiveUrl = new URL(els.legacyLink.href);
+const glslArchiveUrl = new URL(els.glslArchiveLink.href);
 
 const state = {
   runtime: null,
@@ -196,9 +199,10 @@ const syncShareUrl = ({ replace = true } = {}) => {
 };
 
 const syncArchiveLink = () => {
-  if (els.legacyLink.hidden) return;
-  archiveUrl.search = buildShareUrl().search;
+  const { search } = buildShareUrl();
+  archiveUrl.search = glslArchiveUrl.search = search;
   els.legacyLink.href = archiveUrl.href;
+  els.glslArchiveLink.href = glslArchiveUrl.href;
 };
 
 const queueShareSync = () => {
@@ -332,6 +336,7 @@ function report(cause, range, source, initiatingRevision) {
 }
 
 async function runSketch(gesture) {
+  if (!host || state.runtime._lost) return;
   const source = els.code.value;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
   if (!range || !source.slice(...range).trim()) return;
@@ -356,21 +361,19 @@ async function runSketch(gesture) {
 function tick(now) {
   state.runtime.tick(previousFrame === undefined ? 16 : now - previousFrame);
   previousFrame = now;
-  frameRequest = requestAnimationFrame(tick);
 }
 
 async function shutdown() {
   invocation++;
   listeners.abort();
-  resizeObserver.disconnect();
+  resizeObserver?.disconnect();
   clearTimeout(state.shareDebounceId);
   clearTimeout(state.shareStatusTimeoutId);
-  cancelAnimationFrame(frameRequest);
-  frameRequest = null;
+  await state.runtime?.renderer.setAnimationLoop(null);
   for (const control of document.querySelectorAll("button, select, textarea, #controls input")) {
     control.disabled = true;
   }
-  await host.shutdown();
+  await host?.shutdown();
   setStatus("Shut down");
 }
 
@@ -384,16 +387,6 @@ async function initialize() {
     els.exampleSelect.append(group);
   }
 
-  const [width, height] = canvasSize();
-  Object.assign(els.canvas, { width, height });
-  state.runtime = new Triode({
-    canvas: els.canvas, width, height, detectAudio: false, makeGlobal: false, autoLoop: false,
-    onError: (error) => report(error),
-  });
-  host = await createSceneHost(state.runtime, report);
-  resizeObserver = new ResizeObserver(() => host.resize(...canvasSize()));
-  resizeObserver.observe(document.querySelector("#stage-frame"));
-  listen(window, "resize", () => host.resize(...canvasSize()));
   listen(window, "pagehide", (event) => { if (!event.persisted) void shutdown(); });
   listen(els.exampleSelect, "change", (event) => loadExample(event.target.value));
   listen(els.runButton, "click", () => runSketch("block"));
@@ -413,6 +406,7 @@ async function initialize() {
     runSketch(gesture);
   });
   listen(document.querySelector("#clear-scene-btn"), "click", async () => {
+    if (!host || state.runtime._lost) return;
     const output = document.querySelector("#scene-output").value;
     const attempt = ++invocation;
     try {
@@ -426,10 +420,37 @@ async function initialize() {
     }
   });
   listen(document.querySelector("#shutdown-btn"), "click", shutdown);
-  window.observeTriodePlayground?.(state.runtime, host, () => frameRequest, { DataUtils, Mesh });
-  frameRequest = requestAnimationFrame(tick);
+  listen(els.retryButton, "click", () => {
+    syncShareUrl();
+    window.location.reload();
+  });
   const seed = readUrlState();
-  loadExample(seed.exampleId, { ...seed, syncShare: false });
+  loadExample(seed.exampleId, { ...seed, syncShare: false, run: false });
+  const recover = (error) => {
+    void state.runtime?.renderer.setAnimationLoop(null);
+    els.retryButton.hidden = false;
+    els.runButton.disabled = true;
+    report(error);
+  };
+  try {
+    const [width, height] = canvasSize();
+    Object.assign(els.canvas, { width, height });
+    const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
+    state.runtime = await Triode.create({
+      canvas: els.canvas, width, height, detectAudio: false, makeGlobal: false, autoLoop: false, forceWebGL,
+      onError: error => error.stage === 'Device' ? recover(error) : report(error),
+    });
+    host = await createSceneHost(state.runtime, report);
+    resizeObserver = new ResizeObserver(() => host.resize(...canvasSize()));
+    resizeObserver.observe(document.querySelector("#stage-frame"));
+    listen(window, "resize", () => host.resize(...canvasSize()));
+    window.observeTriodePlayground?.(state.runtime, host, () => state.runtime.renderer.getAnimationLoop(), { DataUtils, Mesh });
+    await state.runtime.renderer.setAnimationLoop(tick);
+    loadExample(seed.exampleId, { ...seed, syncShare: false });
+  } catch (error) {
+    state.runtime?.dispose();
+    recover(cueError(error, 'Startup'));
+  }
 }
 
 initialize().catch(report);

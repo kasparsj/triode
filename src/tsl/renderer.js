@@ -4,12 +4,16 @@ import {
 } from 'three';
 import { NodeMaterial, QuadMesh, WebGPURenderer } from 'three/webgpu';
 import { texture, uv, vec2, vec4 } from 'three/tsl';
-import { compileSignal } from './signal-node.js';
+import { asColor, compileSignal, samplerColor } from './signal-node.js';
 
 export async function createRenderer(canvas, { forceWebGL = false, pixelRatio = 1, onDeviceLost } = {}) {
   const renderer = new WebGPURenderer({ canvas, forceWebGL, antialias: false, alpha: true });
   if (onDeviceLost) renderer.onDeviceLost = onDeviceLost;
-  await renderer.init();
+  try {
+    await renderer.init();
+  } catch (cause) {
+    throw new Error('Unable to start WebGPU or WebGL 2.', { cause });
+  }
   renderer.setPixelRatio(pixelRatio);
   renderer.toneMapping = NoToneMapping;
   // Triode signal channels are already in the intended display encoding.
@@ -66,9 +70,10 @@ export function createQuad(node) {
   };
 }
 
-export function createBlit() {
-  const source = texture(emptyTexture, uv()).setUpdateMatrix(false);
-  const quad = createQuad(source);
+export function createBlit(initialTexture = emptyTexture) {
+  const coordinates = initialTexture === emptyTexture || initialTexture.isRenderTargetTexture ? uv() : signalUv();
+  const source = texture(initialTexture, coordinates).setUpdateMatrix(false);
+  const quad = createQuad(samplerColor(source, initialTexture.format));
   return {
     draw(renderer, input, target) {
       source.value = input;
@@ -78,12 +83,12 @@ export function createBlit() {
   };
 }
 
-export function createSignalPass(graph, registry, resolveTexture) {
-  const compiled = compileSignal(graph, registry, { resolveTexture, coordinates: signalUv() });
-  const quad = createQuad(compiled.node);
+export function createSignalPass(graph, registry, resolveTexture, previousOutput) {
+  const compiled = compileSignal(graph, registry, { resolveTexture, coordinates: signalUv(), previousOutput });
+  const quad = createQuad(asColor(compiled));
   return {
     draw(renderer, target, frame) {
-      compiled.update(frame);
+      compiled.update({ ...frame, width: target.width, height: target.height });
       quad.draw(renderer, target);
     },
     dispose: quad.dispose,
@@ -119,4 +124,28 @@ export async function validateDraw(renderer, draw) {
     error.stage = 'Shader';
     throw error;
   }
+}
+
+export function createPresentation() {
+  const single = createBlit();
+  const coordinates = uv();
+  const grid = coordinates.mul(2);
+  const tile = grid.fract();
+  const samples = Array.from({ length: 4 }, () => texture(emptyTexture, tile).setUpdateMatrix(false));
+  // Preserve the original ordering, starting in the lower-left quadrant.
+  const all = createQuad(grid.x.lessThan(1).select(
+    grid.y.lessThan(1).select(samples[1], samples[0]),
+    grid.y.lessThan(1).select(samples[3], samples[2]),
+  ));
+  return {
+    draw(renderer, output, outputs, showAll) {
+      if (!showAll) {
+        single.draw(renderer, output.getTexture(), null);
+        return;
+      }
+      samples.forEach((node, index) => { node.value = outputs[index]?.getTexture() ?? emptyTexture; });
+      all.draw(renderer, null);
+    },
+    dispose() { single.dispose(); all.dispose(); },
+  };
 }

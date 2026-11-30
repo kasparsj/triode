@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>triode playground</title>
     <link rel="stylesheet" href="../static/site.css" />
@@ -184,7 +185,8 @@
               <label for="example-select">Example:</label>
               <select id="example-select"></select>
               <button id="run-btn" type="button">Run</button>
-              <button id="reset-btn" type="button">Reset Sketch</button>
+              <button id="retry-renderer-btn" type="button" hidden>Reload renderer</button>
+          <button id="reset-btn" type="button">Reset Sketch</button>
               <label for="scene-output">Scene output</label>
               <select id="scene-output">
                 <option>o0</option><option>o1</option><option selected>o2</option><option>o3</option>
@@ -198,6 +200,7 @@
             <p id="run-help">Run or Alt+Enter takes the selection or block. Ctrl+Enter takes the selection or line. Ctrl+Shift+Enter takes the whole sketch.</p>
             <textarea id="code-editor" aria-label="Scene cue" aria-describedby="run-help" spellcheck="false"></textarea>
             <a id="legacy-link" href="../legacy-playground/playground/index.html" hidden>Open original sketch in the legacy Playground</a>
+          <a id="glsl-archive-link" href="../glsl-playground/playground/index.html">Open GLSL archive</a>
           </article>
 
           <article class="play-panel viewer">

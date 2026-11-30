@@ -1,3 +1,5 @@
+import type { SignalGraph, SignalTransformDefinition } from './graph/index.js';
+
 export interface TriodeOptions {
   pb?: unknown;
   width?: number;
@@ -11,15 +13,14 @@ export interface TriodeOptions {
   argPolicy?: TriodeArgPolicy;
   arrayHelpers?: TriodeArrayHelpersMode;
   enableStreamCapture?: boolean;
-  webgl?: 1 | 2;
+  forceWebGL?: boolean;
   canvas?: HTMLCanvasElement;
-  precision?: "lowp" | "mediump" | "highp";
   onError?: TriodeRuntimeErrorHandler;
   liveMode?: TriodeLiveMode;
   clock?: TriodeClock;
   adapters?: Partial<TriodeRuntimeAdapters>;
   legacy?: boolean;
-  extendTransforms?: Record<string, unknown> | Array<Record<string, unknown>>;
+  extendTransforms?: TriodeTransformDefinition | TriodeTransformDefinition[];
 }
 
 export interface TriodeClock {
@@ -29,7 +30,7 @@ export interface TriodeClock {
 }
 
 export interface TriodeRuntimeAdapters {
-  createLoop(tick: (dt: number) => void): { start: () => void; stop?: () => void };
+  createLoop(tick: (dt: number) => void, renderer: unknown): { start: () => void; stop?: () => void };
   createAudio(options: Record<string, unknown>): unknown;
   createVideoRecorder(stream: unknown): unknown;
   captureCanvasStream(canvas: HTMLCanvasElement, fps?: number): unknown;
@@ -41,10 +42,8 @@ export interface TriodeRuntimeAdapters {
     makeGlobal: boolean,
     userProps: string[],
   ): unknown;
-  createRenderer(options: Record<string, unknown>): unknown;
-  createComposer(renderer: unknown): unknown;
-  createShaderMaterial(options: Record<string, unknown>): unknown;
-  createShaderPass(material: unknown): unknown;
+  createRenderer(canvas: HTMLCanvasElement, options: Record<string, unknown>): Promise<unknown> | unknown;
+  createPresentation(): { draw: (...args: unknown[]) => void; dispose: () => void };
 }
 
 export interface TriodeStats {
@@ -97,7 +96,6 @@ export interface TriodeModuleApi {
 export interface TriodeTransformRenderOptions {
   renderTarget?: unknown;
   autoClear?: number | Record<string, unknown>;
-  fx?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -107,23 +105,13 @@ export interface TriodeRenderCallOptions extends TriodeTransformRenderOptions {
   target?: unknown;
 }
 
-export interface TriodeTransformDefinition {
-  name: string;
-  type: string;
-  inputs?: Array<{
-    name: string;
-    type: string;
-    default?: unknown;
-  }>;
-  glsl?: string;
-  glsl300?: string;
-  vert?: string;
-  primitive?: string;
-  returnType?: string;
-  [key: string]: unknown;
+export interface TriodeTransformDefinition extends SignalTransformDefinition {
+  node: (...args: any[]) => any;
+  returnType?: 'float' | 'vec2' | 'vec3' | 'vec4';
 }
 
 export interface TriodeTransformChain {
+  toGraph(): SignalGraph;
   out(
     output?: unknown | TriodeRenderCallOptions,
     options?: TriodeTransformRenderOptions,
@@ -212,7 +200,12 @@ export interface TriodeSynthApi {
 }
 
 declare class TriodeRenderer {
-  constructor(options?: TriodeOptions);
+  private constructor();
+  static create(options?: TriodeOptions): Promise<TriodeRenderer>;
+  readonly rendering: {
+    backend: 'webgpu' | 'webgl2';
+    adapter: string | { vendor: string; architecture: string; device: string; description: string; isFallbackAdapter: boolean };
+  };
   readonly synth: TriodeSynthApi;
   readonly liveMode: TriodeLiveMode;
   readonly legacy: boolean;

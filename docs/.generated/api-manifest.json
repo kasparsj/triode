@@ -12,9 +12,8 @@
     "argPolicy",
     "arrayHelpers",
     "enableStreamCapture",
-    "webgl",
+    "forceWebGL",
     "canvas",
-    "precision",
     "onError",
     "liveMode",
     "clock",
@@ -23,7 +22,6 @@
     "extendTransforms"
   ],
   "triodeRendererMembers": [
-    "constructor",
     "eval",
     "getScreenImage",
     "hush",
@@ -90,6 +88,7 @@
     "math"
   ],
   "transformChainMembers": [
+    "toGraph",
     "out",
     "render",
     "autoClear",
@@ -160,18 +159,13 @@
       "description": ""
     },
     {
-      "name": "webgl",
-      "signature": "webgl?: 1 | 2",
+      "name": "forceWebGL",
+      "signature": "forceWebGL?: boolean",
       "description": ""
     },
     {
       "name": "canvas",
       "signature": "canvas?: HTMLCanvasElement",
-      "description": ""
-    },
-    {
-      "name": "precision",
-      "signature": "precision?: \"lowp\" | \"mediump\" | \"highp\"",
       "description": ""
     },
     {
@@ -201,16 +195,11 @@
     },
     {
       "name": "extendTransforms",
-      "signature": "extendTransforms?: Record<string, unknown> | Array<Record<string, unknown>>",
+      "signature": "extendTransforms?: TriodeTransformDefinition | TriodeTransformDefinition[]",
       "description": ""
     }
   ],
   "triodeRendererEntries": [
-    {
-      "name": "constructor",
-      "signature": "constructor(options?: TriodeOptions)",
-      "description": ""
-    },
     {
       "name": "eval",
       "signature": "eval(code: string, options?: TriodeEvalOptions): void",
@@ -526,6 +515,11 @@
   ],
   "transformChainEntries": [
     {
+      "name": "toGraph",
+      "signature": "toGraph(): SignalGraph",
+      "description": ""
+    },
+    {
       "name": "out",
       "signature": "out( output?: unknown | TriodeRenderCallOptions, options?: TriodeTransformRenderOptions, ): TriodeTransformChain",
       "description": ""
@@ -649,11 +643,11 @@
     ]
   },
   "counts": {
-    "constructorOptions": 21,
-    "triodeRendererMembers": 15,
+    "constructorOptions": 20,
+    "triodeRendererMembers": 14,
     "triodeSynthMembers": 48,
-    "transformChainMembers": 7,
+    "transformChainMembers": 8,
     "modules": 7,
-    "transforms": 69
+    "transforms": 68
   }
 }

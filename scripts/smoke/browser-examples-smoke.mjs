@@ -281,12 +281,16 @@ const visibilityCases = {
 };
 
 function installVisibilityCapture() {
-  window.observeTriodePlayground = ({ canvas, renderer, composer }) => {
-    const gl = renderer.getContext();
+  window.observeTriodePlayground = ({ canvas, rendering, presentation }) => {
+    const copy = document.createElement('canvas');
+    const context = copy.getContext('2d', { willReadFrequently: true });
+    window.triodeRendering = rendering;
     const measure = (previousPixels) => {
       const { width, height } = canvas;
-      const pixels = new Uint8Array(width * height * 4);
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      if (copy.width !== width || copy.height !== height) Object.assign(copy, { width, height });
+      context.globalCompositeOperation = 'copy';
+      context.drawImage(canvas, 0, 0);
+      const { data: pixels } = context.getImageData(0, 0, width, height);
       // Use the dominant RGB bucket as the reference so both dark and colored
       // backgrounds work, including a subject that extends into a corner.
       const histogram = new Uint32Array(4096);
@@ -335,19 +339,19 @@ function installVisibilityCapture() {
     };
 
     window.capturePresetVisibility = (trackMotion) => {
-      const draw = composer.render;
+      const draw = presentation.draw;
       const samples = window.presetVisibilitySamples = [];
       let frames = 0;
       let previousPixels;
       // Read the presented buffer during rendering, before the browser clears
       // it. Sample spaced frames so one animation phase cannot decide the test.
-      composer.render = function (...args) {
+      presentation.draw = function (...args) {
         draw.apply(this, args);
         if (++frames % 8 !== 0) return;
         const { sample, pixels } = measure(previousPixels);
         samples.push(sample);
         if (trackMotion) previousPixels = pixels;
-        if (samples.length === 3) composer.render = draw;
+        if (samples.length === 3) presentation.draw = draw;
       };
     };
   };
@@ -373,9 +377,11 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       await page.evaluate((trackMotion) => window.capturePresetVisibility(trackMotion), minMotion !== undefined);
       await page.waitForFunction(() => window.presetVisibilitySamples?.length === 3,
         null, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
-      const samples = await page.evaluate(() => window.presetVisibilitySamples);
+      const { samples, rendering } = await page.evaluate(() => ({
+        samples: window.presetVisibilitySamples, rendering: window.triodeRendering,
+      }));
       console.log(JSON.stringify({ browser: browser.browserType().name(), version: browser.version(),
-        preset: id, variant, minContrast, minSpan, minMotion, samples }));
+        rendering, preset: id, variant, minContrast, minSpan, minMotion, samples }));
       const visibleFrames = samples.filter(({ contrastPercent, spanX, spanY }) =>
         contrastPercent >= minContrast && spanX >= minSpan && spanY >= minSpan);
       if (visibleFrames.length < 2) {
@@ -390,6 +396,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       await page.addInitScript(installVisibilityCapture);
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== mixedSketch.id) url.searchParams.set("example", id);
+      if (process.argv.includes("--force-webgl2")) url.searchParams.set("backend", "webgl2");
       await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
       await waitForCommit();
       assert.equal(await page.locator("#example-select").inputValue(), id);
@@ -468,7 +475,9 @@ const main = async () => {
   const port = await listen();
   const baseUrl = `http://127.0.0.1:${port}`;
   const browserType = process.argv.includes("--firefox") ? firefox : chromium;
-  const browser = await browserType.launch({ headless: true });
+  const browser = await browserType.launch(browserType === chromium ? {
+    headless: true, ...(process.env.TRIODE_BROWSER && { channel: process.env.TRIODE_BROWSER }),
+  } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);

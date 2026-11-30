@@ -1,50 +1,48 @@
-import { NoBlending } from 'three';
-import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { validateDraw, withRendererState } from './scene-pass.js';
+import { withRendererState } from '../../src/output.js';
+import { validateDraw } from '../../src/tsl/renderer.js';
 
-export function drawCandidateFrame(runtime, graphs) {
-  const { renderer } = runtime;
-  const copy = new ShaderPass(CopyShader);
-  copy.material.blending = NoBlending;
-  copy.material.depthTest = false;
-  copy.material.depthWrite = false;
-  const slots = runtime.o.map((slot) => {
-    const { composer } = slot;
-    const saved = [composer.readBuffer, composer.writeBuffer];
-    return {
-      composer, saved, scratch: saved.map((target) => target.clone()),
-      graph: graphs.get(slot),
-      passes: composer.passes,
-    };
-  });
-  const transfer = (source, destination) => copy.render(renderer, destination, source);
-
+function drawFrame(runtime, graphs, writeTargets, stageMedia, candidatesOnly = false) {
+  const slots = runtime.o.map((output, index) => ({
+    output, history: output.history, passes: output.passes, write: writeTargets[index],
+  }));
+  const restoreMedia = stageMedia();
   try {
-    withRendererState(renderer, () => {
-      for (const { composer, saved, scratch, graph } of slots) {
-        saved.forEach((target, index) => transfer(target, scratch[index]));
-        [composer.readBuffer, composer.writeBuffer] = scratch;
-        if (graph) composer.passes = graph.passes;
+    withRendererState(runtime.renderer, () => {
+      for (const { output, history, write } of slots) {
+        output.history = { read: history.read, write };
+        if (graphs.has(output)) output.passes = graphs.get(output).passes;
       }
-      validateDraw(renderer, () => runtime.o.forEach((slot) => slot.tick()));
-      for (const { composer, saved, scratch } of slots) {
-        scratch.forEach((target, index) => transfer(target, saved[index]));
-        const readIndex = scratch.indexOf(composer.readBuffer);
-        composer.readBuffer = saved[readIndex];
-        composer.writeBuffer = saved[1 - readIndex];
+      const frame = runtime.frameState();
+      for (const { output } of slots) {
+        if (!candidatesOnly || graphs.has(output)) output.tick(frame);
       }
     });
-  } catch (error) {
-    for (const { composer, saved } of slots) {
-      [composer.readBuffer, composer.writeBuffer] = saved;
-    }
-    throw error;
+    return slots.map(({ output }) => output.history.read);
   } finally {
-    for (const { composer, passes, scratch } of slots) {
-      composer.passes = passes;
-      scratch.forEach((target) => target.dispose());
+    for (const { output, history, passes } of slots) {
+      output.history = history;
+      output.passes = passes;
     }
-    copy.dispose();
+    restoreMedia();
+  }
+}
+
+export async function validateCandidateFrame(runtime, graphs, stageMedia, hasMedia) {
+  const scratch = runtime.o.map(({ history }) => history.write.clone());
+  try {
+    await validateDraw(runtime.renderer, () => drawFrame(runtime, graphs, scratch, stageMedia, !hasMedia));
+  } finally {
+    scratch.forEach(target => target.dispose());
+  }
+}
+
+export function drawCandidateFrame(runtime, graphs, stageMedia) {
+  const write = runtime.o.map(({ history }) => history.write);
+  const rendered = drawFrame(runtime, graphs, write, stageMedia);
+  for (let i = 0; i < runtime.o.length; i++) {
+    const output = runtime.o[i];
+    if (rendered[i] === write[i]) {
+      [output.history.read, output.history.write] = [output.history.write, output.history.read];
+    }
   }
 }

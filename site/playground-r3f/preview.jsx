@@ -9,14 +9,14 @@ const runButton = document.querySelector('#run');
 const clearButton = document.querySelector('#clear');
 const shutdownButton = document.querySelector('#shutdown');
 const status = document.querySelector('output');
-const runtime = new Triode({
+const runtime = await Triode.create({
+  forceWebGL: new URLSearchParams(location.search).get('backend') === 'webgl2',
   canvas, width: canvas.width, height: canvas.height,
   autoLoop: false, makeGlobal: false, detectAudio: false, enableStreamCapture: false,
 });
 const { synth, renderer } = runtime;
 const { solid, src, o0, o1, o2, render } = synth;
-const gl = renderer.getContext();
-const debugRenderer = gl.getExtension('WEBGL_debug_renderer_info');
+const rendering = runtime.rendering;
 const report = (error) => {
   status.textContent = `${error.stage ?? 'Evaluation'}: ${error.message}`;
 };
@@ -96,49 +96,46 @@ resizeObserver.observe(document.querySelector('#stage-frame'));
 shutdownButton.addEventListener('click', async () => {
   invocation++;
   resizeObserver.disconnect();
-  cancelAnimationFrame(request);
-  request = null;
+  await renderer.setAnimationLoop(null);
   for (const button of [runButton, clearButton, shutdownButton]) button.disabled = true;
   await host.shutdown();
   status.textContent = 'Shut down';
 });
 
 let previous;
-let request;
 let frame = 0;
 let capture;
 let pulseFrame;
 
-function sampleOutput(output) {
-  const target = output.composer.readBuffer;
-  const previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(target);
-  try {
-    const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
-    const pixel = type === gl.FLOAT ? new Float32Array(4)
-      : type === gl.HALF_FLOAT ? new Uint16Array(4)
-        : new Uint8Array(4);
-    gl.readPixels(Math.floor(target.width / 2), Math.floor(target.height / 2), 1, 1, gl.RGBA, type, pixel);
-    return type === gl.HALF_FLOAT ? Array.from(pixel, DataUtils.fromHalfFloat) : [...pixel];
-  } finally {
-    renderer.setRenderTarget(previous);
-  }
+const sampleCanvas = document.createElement('canvas');
+sampleCanvas.width = sampleCanvas.height = 1;
+const context = sampleCanvas.getContext('2d', { willReadFrequently: true });
+context.globalCompositeOperation = 'copy';
+
+async function sampleOutput(output) {
+  if (runtime._disposed) return null;
+  const target = output.history.read;
+  const pixels = await renderer.readRenderTargetPixelsAsync(target,
+    Math.floor(target.width / 2), Math.floor(target.height / 2), 1, 1);
+  return Array.from(pixels.subarray(0, 4), DataUtils.fromHalfFloat);
 }
+
 function tick(now) {
   if (pulseFrame !== undefined) window.triodePulseValue = Number(frame + 1 === pulseFrame);
   runtime.tick(previous === undefined ? 16 : now - previous);
   frame++;
   if (capture) {
-    const targets = runtime.o.map(sampleOutput);
-    const pixel = new Uint8Array(4);
-    gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    capture.push({ ...inspect(), targets, presented: [...pixel] });
+    context.drawImage(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, 0, 0, 1, 1);
+    const presented = Array.from(context.getImageData(0, 0, 1, 1).data);
+    const state = inspect();
+    capture.push(Promise.all(runtime.o.map(sampleOutput)).then(targets => ({
+      ...state, targets, patternPixel: targets[1], scenePixel: targets[2], presented,
+    })));
   }
   if (capture?.length > 300) capture.shift();
   previous = now;
-  request = requestAnimationFrame(tick);
 }
-request = requestAnimationFrame(tick);
+await renderer.setAnimationLoop(tick);
 await run('buffer');
 
 function inspect() {
@@ -146,20 +143,23 @@ function inspect() {
     ...host.inspect(o2),
     frame,
     time: synth.time,
-    gpu: gl.getParameter(debugRenderer ? debugRenderer.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
-    textureIds: runtime.o.map(({ composer }) => [composer.renderTarget1.texture.uuid, composer.renderTarget2.texture.uuid]),
+    gpu: rendering.adapter, backend: rendering.backend,
+    textureIds: runtime.o.map(({ history }) => [history.read.texture.uuid, history.write.texture.uuid].sort()),
     readIds: runtime.o.map((output) => output.getTexture().uuid),
     display: runtime.isRenderingAll ? 'all' : runtime.output.label,
     stageSize: [canvas.width, canvas.height],
-    pendingFrame: request !== null,
-    contextLost: gl.isContextLost(),
-    scenePixel: sampleOutput(o2),
+    pendingFrame: renderer.getAnimationLoop() !== null,
+    contextLost: runtime._disposed || runtime._lost || false,
     otherScene: host.inspect(synth.o3),
-    patternPixel: sampleOutput(o1),
   };
 }
 
 window.inspectTriodePreview = inspect;
+window.sampleTriodePreview = async () => {
+  const state = inspect();
+  const [patternPixel, scenePixel] = await Promise.all([sampleOutput(o1), sampleOutput(o2)]);
+  return { ...state, scenePixel, patternPixel };
+};
 window.recordTriodePreview = () => { capture = []; };
 window.scheduleTriodePulse = () => {
   pulseFrame = frame + 4;
@@ -168,5 +168,5 @@ window.scheduleTriodePulse = () => {
 window.readTriodePreview = () => {
   const frames = capture;
   capture = undefined;
-  return frames;
+  return Promise.all(frames ?? []);
 };

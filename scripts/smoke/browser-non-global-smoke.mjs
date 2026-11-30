@@ -100,7 +100,7 @@ const smokeHtml = `<!doctype html>
         canvasCount: 0
       };
       try {
-        const hydra = new Triode({ detectAudio: false });
+        const hydra = await Triode.create({ detectAudio: false });
         const H = hydra.synth;
         window.__smoke.defaultMakeGlobalDisabled = hydra.makeGlobal === false;
         window.__smoke.friendlyAliasTexMatches = H.tex === H.tx;
@@ -126,7 +126,7 @@ const smokeHtml = `<!doctype html>
         inspect(hydra);
         hydra.liveGlobals(false);
         const { default: PackageEntry } = await import('/src/package-entry.js');
-        const esm = new PackageEntry({ autoLoop: false, detectAudio: false, enableStreamCapture: false });
+        const esm = await PackageEntry.create({ autoLoop: false, detectAudio: false, enableStreamCapture: false });
         try { inspect(esm); } finally { esm.dispose(); esm.canvas.remove(); }
         window.__smoke.retiredApiAbsent = true;
         let onFrameCalls = 0;
@@ -224,7 +224,7 @@ const smokeHtml = `<!doctype html>
         window.__smoke.hasGridGeometryAfterDispose = typeof window.GridGeometry === 'function'
         window.__smoke.hasMathMapAfterDispose = typeof Math.map === 'function'
 
-        const reboundRuntime = new Triode({
+        const reboundRuntime = await Triode.create({
           canvas: reusedCanvas,
           detectAudio: false,
           makeGlobal: false,
@@ -254,7 +254,7 @@ const smokeHtml = `<!doctype html>
         const legacyCanvas = document.createElement('canvas')
         legacyCanvas.width = 320
         legacyCanvas.height = 240
-        const legacyRuntime = new Triode({
+        const legacyRuntime = await Triode.create({
           canvas: legacyCanvas,
           detectAudio: false,
           autoLoop: false,

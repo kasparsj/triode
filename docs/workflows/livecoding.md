@@ -19,14 +19,14 @@ triode supports both quick in-browser sketching and host-application embedding.
 Hydra-style global sketching:
 
 ```js
-const triode = new Triode({ makeGlobal: true, detectAudio: false });
+const triode = await Triode.create({ makeGlobal: true, detectAudio: false });
 osc(8, 0.1, 0.8).render();
 ```
 
 Host-safe embedding:
 
 ```js
-const triode = new Triode({ makeGlobal: false, detectAudio: false });
+const triode = await Triode.create({ makeGlobal: false, detectAudio: false });
 const H = triode.synth;
 H.osc(8).out(H.o0);
 H.render(H.o0);

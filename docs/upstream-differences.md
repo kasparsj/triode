@@ -1,5 +1,7 @@
 # triode and hydra-synth: compatibility + architecture differences
 
+This comparison describes the original GLSL runtime. The current renderer and custom transforms are covered in the [TSL guide](./workflows/tsl-transforms.md).
+
 > Historical comparison at triode revision 256bc90. For the current API and JSX authoring workflow, see the [API reference](./api.md) and [Playground guide](./playground.md).
 
 ## Comparison scope

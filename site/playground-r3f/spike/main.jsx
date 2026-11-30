@@ -3,7 +3,7 @@ import { createRoot, extend, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
 import { expression, uv } from 'three/tsl';
 import { createSignalFactory } from '../../../src/graph/signal.js';
-import { coreTransforms } from '../../../src/tsl/core-transforms.js';
+import { tslTransforms } from '../../../src/tsl/transforms.js';
 import { compileSignal } from '../../../src/tsl/signal-node.js';
 import {
   createBlit, createRenderer, createSignalPass, createTarget, rendererInfo, validateDraw,
@@ -37,7 +37,7 @@ async function run() {
   }
   renderer.setRenderTarget(null);
 
-  const factory = createSignalFactory(coreTransforms, { defaultOutput: o0 });
+  const factory = createSignalFactory(tslTransforms, { defaultOutput: o0 });
   const { solid, src } = factory.generators;
   let pulse = 0;
   solid(() => pulse, 0, 0, 1).out(o1);
@@ -71,14 +71,13 @@ async function run() {
 
   const blit = createBlit();
   let count = 0;
-  let requestId;
   let afterFrame;
   let rejectFrame;
   let frameInit;
   let running = true;
   let sampling = false;
   function draw() {
-    if (!running) return;
+    if (!running || (sampling && !afterFrame)) return;
     try {
       frameInit?.();
       const frame = { time: count / 60, bpm: 60, width, height };
@@ -102,7 +101,6 @@ async function run() {
       if (rejectFrame) rejectFrame(error);
       else throw error;
     }
-    if (running && !sampling) requestId = requestAnimationFrame(draw);
   }
 
   const nextFrame = (before) => new Promise((resolve, reject) => {
@@ -116,14 +114,7 @@ async function run() {
 
   async function inspect() {
     const result = [];
-    if (count < 16) await new Promise(resolve => {
-      function warm() {
-        if (count >= 16) resolve();
-        else requestAnimationFrame(warm);
-      }
-      warm();
-    });
-    cancelAnimationFrame(requestId);
+    while (count < 16) await nextFrame();
     sampling = true;
     const copy = document.createElement('canvas');
     copy.width = copy.height = 1;
@@ -131,7 +122,6 @@ async function run() {
     try {
       for (let step = 0; step < 7; step++) {
         const ready = nextFrame(() => { pulse = Number(step === 1); });
-        requestId = requestAnimationFrame(draw);
         await ready;
         const pixels = slots.map(({ read }) => renderer.readRenderTargetPixelsAsync(read, 64, 48, 1, 1));
         context.globalCompositeOperation = 'copy';
@@ -142,7 +132,6 @@ async function run() {
       }
     } finally {
       sampling = false;
-      if (running) requestId = requestAnimationFrame(draw);
     }
     return result;
   }
@@ -175,13 +164,13 @@ async function run() {
     return { rejected: Boolean(message), message, samePass: o0.pass === original, advanced: count > start };
   }
 
-  requestId = requestAnimationFrame(draw);
+  await renderer.setAnimationLoop(draw);
   window.spike = {
     info: { ...rendererInfo(renderer), secure: isSecureContext, hasWebGPU: Boolean(navigator.gpu), three: THREE.REVISION },
     inspect,
     rejectCue,
     counts: () => ({ rendered: count, animated, canvases: document.querySelectorAll('canvas').length }),
-    stop: () => { running = false; cancelAnimationFrame(requestId); },
+    stop: () => { running = false; renderer.dispose(); },
   };
 }
 

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { padTo } from "./arr.js";
 import { getRuntime } from "./runtime.js";
+import { withRendererState } from "../output.js";
+import { createBlit } from "../tsl/renderer.js";
 
 const textures = {};
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -188,27 +190,33 @@ const load = (url, onLoad, onError) => {
     );
 }
 
-const save = (tex, options = {}) => {
-    options = Object.assign({
-        width: tex.image.width,
-        height: tex.image.height,
-        filename: 'texture.png',
-    }, options);
-
-    const scene = createQuadScene(new THREE.MeshBasicMaterial({ map: tex }));
-
-    const renderer = new THREE.WebGLRenderer();
-    renderer.setSize(options.width, options.height);
-    renderer.render(scene, camera);
-
-    const canvas = renderer.domElement;
-    const dataURL = canvas.toDataURL('image/png');
-
-    const link = document.createElement('a');
-    link.href = dataURL;
-    link.download = options.filename;
-    link.click();
-}
+const save = async (tex, { width = tex.image.width, height = tex.image.height, filename = 'texture.png' } = {}) => {
+    const { renderer } = getRuntime();
+    const target = new THREE.RenderTarget(width, height, { depthBuffer: false, type: THREE.UnsignedByteType });
+    const copy = createBlit(tex);
+    try {
+        withRendererState(renderer, () => copy.draw(renderer, tex, target));
+        const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        const image = context.createImageData(width, height);
+        const stride = pixels.length / height;
+        for (let row = 0; row < height; row++) {
+            const source = renderer.backend.isWebGLBackend ? height - row - 1 : row;
+            image.data.set(pixels.subarray(source * stride, source * stride + width * 4), row * width * 4);
+        }
+        context.putImageData(image, 0, 0);
+        const link = document.createElement('a');
+        link.href = canvas.toDataURL('image/png');
+        link.download = filename;
+        link.click();
+    } finally {
+        copy.dispose();
+        target.dispose();
+    }
+};
 
 const wrap = (tex, options = {}) => {
     options = Object.assign({
@@ -415,7 +423,7 @@ const fbo = (options = {}) => {
         // wrapT: THREE.MirroredRepeatWrapping,
     });
     const {width, height, ...texOptions} = options;
-    return new THREE.WebGLRenderTarget(width, height, texOptions);
+    return new THREE.RenderTarget(width, height, texOptions);
 }
 
 export {

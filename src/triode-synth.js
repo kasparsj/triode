@@ -4,7 +4,7 @@ import MouseTools from './lib/mouse.js'
 import ArrayUtils from './lib/array-utils.js'
 import { loadScript as loadExternalScript } from './lib/load-script.js'
 // import strudel from './lib/strudel.js'
-import {TriodeUniform} from "./three/TriodeUniform.js"
+import { createPresentation, rendererInfo } from "./tsl/renderer.js";
 import * as tx from "./three/tx.js";
 import * as rnd from "./three/rnd.js";
 import * as nse from "./three/noise.js";
@@ -13,6 +13,7 @@ import * as arr from "./three/arr.js";
 import * as gui from "./gui.js";
 import * as el from "./el.js";
 import * as threeGlobals from "./three/globals.js";
+import { warnDeprecation } from './lib/deprecations.js';
 import { coerceClock } from "./lib/clock.js";
 import {
   defaultRuntimeAdapters,
@@ -25,6 +26,7 @@ import {
 } from "./three/runtime.js";
 import { detachCanvasInput, initCanvas } from "./canvas.js";
 
+const INITIALIZE = Symbol('triode-initialize');
 const Mouse = MouseTools()
 Mouse.enabled = false
 const mouseOwners = new Set()
@@ -147,30 +149,37 @@ const restoreMathHelper = (key, owner) => {
 // to do: add ability to pass in certain uniforms and transforms
 class TriodeRenderer {
 
-  constructor ({
+  static async create(options = {}) {
+    const runtime = new TriodeRenderer(INITIALIZE, options);
+    try {
+      await runtime._initialize(options);
+      return runtime;
+    } catch (error) {
+      runtime.dispose();
+      if (runtime._ownsCanvas) runtime.canvas.remove();
+      throw error;
+    }
+  }
+
+  constructor (token, {
     pb = null,
     width = 1280,
     height = 720,
-    numSources = 4,
-    numOutputs = 4,
     makeGlobal,
-    autoLoop = true,
     detectAudio,
-    enableStreamCapture = true,
-    webgl = 2,
     canvas,
     errorPolicy,
     argPolicy,
     arrayHelpers = 'prototype',
-    precision,
     onError,
     liveMode,
     adapters,
     clock,
     legacy = false,
-    extendTransforms = {} // add your own functions on init
+    extendTransforms = []
   } = {}) {
-
+    if (token !== INITIALIZE) throw new TypeError('Initialize with await Triode.create(options)');
+    this._ownsCanvas = !canvas;
     this.arrayHelpers = normalizeArrayHelpersMode(arrayHelpers)
     if (this.arrayHelpers === 'prototype') {
       ArrayUtils.init()
@@ -180,7 +189,7 @@ class TriodeRenderer {
 
     this.width = width
     this.height = height
-    this.renderAll = false
+    this.isRenderingAll = false
     this.legacy = legacy === true
     this.makeGlobal =
       typeof makeGlobal === 'boolean' ? makeGlobal : this.legacy
@@ -288,24 +297,6 @@ class TriodeRenderer {
     this.timeSinceLastUpdate = 0
     this._time = 0 // for internal use, only to use for deciding when to render frames
 
-    // only allow valid precision options
-    let precisionOptions = ['lowp','mediump','highp']
-    if(precision && precisionOptions.includes(precision.toLowerCase())) {
-      this.precision = precision.toLowerCase()
-      //
-      // if(!precisionValid){
-      //   console.warn('[triode warning]\nConstructor was provided an invalid floating point precision value of "' + precision + '". Using default value of "mediump" instead.')
-      // }
-    } else {
-      let isIOS =
-    (/iPad|iPhone|iPod/.test(navigator.platform) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) &&
-    !window.MSStream;
-      this.precision = isIOS ? 'highp' : 'mediump'
-    }
-
-
-
     this.extendTransforms = extendTransforms
 
     // boolean to store when to save screenshot
@@ -316,11 +307,32 @@ class TriodeRenderer {
 
     this.generator = undefined
 
-    this._initThree(webgl);
-    this._initOutputs(numOutputs)
-    this._initSources(numSources)
-    this._generateGlslTransforms()
-    setRuntime(this, { active: true })
+  }
+
+  async _initialize({
+    forceWebGL = false,
+    numOutputs = 4,
+    numSources = 4,
+    autoLoop = true,
+    enableStreamCapture = true,
+  }) {
+    this.renderer = await this.adapters.createRenderer(this.canvas, {
+      forceWebGL,
+      onDeviceLost: info => {
+        if (this._disposed) return;
+        this._lost = true;
+        this._loop?.stop();
+        const error = new Error(info.message || 'Rendering device lost');
+        error.stage = 'Device';
+        this._handleRuntimeError(error, 'device');
+      },
+    });
+    this.renderer.setSize(this.width, this.height, false);
+    this.presentation = this.adapters.createPresentation();
+    this._initOutputs(numOutputs);
+    this._initSources(numSources);
+    this._generateTransforms();
+    setRuntime(this, { active: true });
 
     this.synth.screencap = () => {
       this.saveFrame = true
@@ -339,15 +351,14 @@ class TriodeRenderer {
 
     if(this.detectAudio) this._initAudio()
 
-    if(autoLoop) {
-      this._loop = this.adapters.createLoop(this.tick.bind(this))
-      this._loop.start()
-    }
-
     // final argument is properties that the user can set, all others are treated as read-only
     this.sandbox = this.adapters.createSandbox(this.synth, this.makeGlobal, ['speed', 'update', 'afterUpdate', 'click', 'mousedown', 'mouseup', 'mousemove', 'keydown', 'keyup', 'bpm', 'fps'])
     if (mouseOwners.size === 0) Mouse.enabled = true
     mouseOwners.add(this)
+    if(autoLoop) {
+      this._loop = this.adapters.createLoop(this.tick.bind(this), this.renderer)
+      this._loop.start()
+    }
   }
 
   eval(code, options = {}) {
@@ -387,7 +398,8 @@ class TriodeRenderer {
     }
     if (clearOutputs) {
       this.o.forEach((output) => {
-        this.synth.solid(0, 0, 0, 0).out(output)
+        output.stop()
+        output.clearNow()
       })
       this.synth.render(this.o[0])
     }
@@ -632,16 +644,15 @@ class TriodeRenderer {
 
   setResolution(width, height) {
     console.log("setResolution", width, height)
-    this.canvas.width = width
-    this.canvas.height = height
-    this.width = width // is this necessary?
-    this.height = height // ?
-    this.sandbox.set('width', width)
-    this.sandbox.set('height', height)
-    this.o.forEach((output) => {
+    this.renderer?.setSize(width, height, false)
+    this.width = width
+    this.height = height
+    this.sandbox?.set('width', width)
+    this.sandbox?.set('height', height)
+    this.o?.forEach((output) => {
       output.resize(width, height)
     })
-    this.s.forEach((source) => {
+    this.s?.forEach((source) => {
       source.resize(width, height)
     })
 
@@ -700,105 +711,13 @@ class TriodeRenderer {
     }
   }
 
-  _initThree (webgl) {
-    const adapters = this.adapters || defaultRuntimeAdapters
-    Object.assign(this.synth, threeGlobals);
+  get rendering() {
+    return rendererInfo(this.renderer);
+  }
 
-    const options = {
-      canvas: this.canvas,
-      antialias: true,
-      alpha: true,
-    };
-
-    this.renderer = adapters.createRenderer({ webgl, options });
-    this.renderer.clear();
-    this.renderer.autoClear = false;
-    this.composer = adapters.createComposer(this.renderer);
-
-    new TriodeUniform('tex', null, () => this.output.getTexture(), 'triode');
-    new TriodeUniform('tex0', null, () => this.o[0].getTexture(), 'triode');
-    new TriodeUniform('tex1', null, () => this.o[1].getTexture(), 'triode');
-    new TriodeUniform('tex2', null, () => this.o[2].getTexture(), 'triode');
-    new TriodeUniform('tex3', null, () => this.o[3].getTexture(), 'triode');
-    new TriodeUniform('resolution', null, () => [this.canvas.width, this.canvas.height], 'triode');
-    new TriodeUniform('time', this.synth.time, () => this.synth.time, 'triode');
-    new TriodeUniform('mouse', this.synth.mouse, () => this.synth.mouse, 'triode');
-    new TriodeUniform('bpm', this.synth.bpm, () => this.synth.bpm, 'triode');
-
-    this.renderAll = adapters.createShaderPass(adapters.createShaderMaterial({
-      vertexShader: `
-      varying vec2 vUv;
-      
-      void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-      }
-      `,
-      fragmentShader: `
-      uniform sampler2D tex0;
-      uniform sampler2D tex1;
-      uniform sampler2D tex2;
-      uniform sampler2D tex3;
-      
-      varying vec2 vUv;
-
-      void main () {
-        vec2 st = vUv;
-        st*= vec2(2);
-        vec2 q = floor(st).xy*(vec2(2.0, 1.0));
-        int quad = int(q.x) + int(q.y);
-        st.x += step(1., mod(st.y,2.0));
-        st.y += step(1., mod(st.x,2.0));
-        st = fract(st);
-        if(quad==0){
-          gl_FragColor = texture2D(tex0, st);
-        } else if(quad==1){
-          gl_FragColor = texture2D(tex1, st);
-        } else if (quad==2){
-          gl_FragColor = texture2D(tex2, st);
-        } else {
-          gl_FragColor = texture2D(tex3, st);
-        }
-
-      }
-      `,
-      uniforms: {
-        tex0: TriodeUniform.get('tex0', 'triode'),
-        tex1: TriodeUniform.get('tex1', 'triode'),
-        tex2: TriodeUniform.get('tex2', 'triode'),
-        tex3: TriodeUniform.get('tex3', 'triode')
-      },
-      depthTest: false
-    }));
-
-    this.renderFbo = adapters.createShaderPass(adapters.createShaderMaterial({
-      vertexShader: `
-      varying vec2 vUv;
-      
-      void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-      }
-      `,
-      fragmentShader: `
-      uniform vec2 resolution;
-      uniform sampler2D tex0;
-      
-      varying vec2 vUv;
-
-      void main () {
-          gl_FragColor = texture2D(tex0, vUv);
-      }
-      `,
-      uniforms: {
-        tex0: TriodeUniform.get('tex', 'triode'),
-        resolution: TriodeUniform.get('resolution', 'triode'),
-      },
-      depthTest: false
-    }));
-
-    this.composer.addPass(this.renderAll);
-    this.composer.addPass(this.renderFbo);
+  frameState() {
+    const { time, bpm, mouse } = this.synth;
+    return { time, bpm, mouse, width: this.width, height: this.height };
   }
 
   _initOutputs (numOutputs) {
@@ -829,13 +748,15 @@ class TriodeRenderer {
     return s
   }
 
-  _generateGlslTransforms () {
+  _generateTransforms () {
     const adapters = this.adapters || defaultRuntimeAdapters
     var self = this
     this.generator = adapters.createGeneratorFactory({
       defaultOutput: this.o[0],
-      defaultUniforms: this.o[0].uniforms,
-      extendTransforms: this.extendTransforms,
+      onTransform: method => {
+        if (method === 'rotate') warnDeprecation(this, 'rotate-ambiguous',
+          '[triode] rotate(...) uses degrees. Use rotateDeg(...) or rotateRad(...) for explicit units.');
+      },
       changeListener: ({type, method, synth}) => {
           if (type === 'add') {
             self.synth[method] = synth.generators[method]
@@ -847,7 +768,14 @@ class TriodeRenderer {
       //  }
       }
     })
-    this.synth.setFunction = this.generator.setFunction.bind(this.generator)
+    this.synth.setFunction = definition => {
+      if (typeof definition.node !== 'function') {
+        throw new TypeError('setFunction requires a TSL node callback. Open GLSL sketches in the archive.');
+      }
+      return this.generator.setFunction(definition);
+    };
+    const extensions = Array.isArray(this.extendTransforms) ? this.extendTransforms : [this.extendTransforms];
+    for (const extension of extensions) this.synth.setFunction(extension);
   }
 
   _render (output) {
@@ -860,12 +788,13 @@ class TriodeRenderer {
   }
 
   _drawOutputs() {
-    for (const output of this.o) output.tick()
+    const frame = this.frameState();
+    for (const output of this.o) output.tick(frame)
   }
 
   // dt in ms
   tick (dt, uniforms) {
-    if (this._disposed) {
+    if (this._disposed || this._lost) {
       return
     }
     try {
@@ -891,14 +820,7 @@ class TriodeRenderer {
         this.s[i].tick(this.synth.time)
       }
       const shouldPresent = this._drawOutputs(this.timeSinceLastUpdate)
-      if (this.isRenderingAll) {
-        this.renderAll.enabled = true;
-        this.renderFbo.enabled = false;
-      } else {
-        this.renderFbo.enabled = true;
-        this.renderAll.enabled = false;
-      }
-      if (shouldPresent !== false) this.composer.render();
+      if (shouldPresent !== false) this.presentation.draw(this.renderer, this.output, this.o, this.isRenderingAll);
       if(this.synth.afterUpdate) {
         try { this.synth.afterUpdate(this.timeSinceLastUpdate) } catch (e) { this._handleRuntimeError(e, 'afterUpdate') }
       }
@@ -960,11 +882,7 @@ class TriodeRenderer {
       })
     }
 
-    this.renderAll?.dispose?.()
-    this.renderFbo?.dispose?.()
-    if (this.composer && typeof this.composer.dispose === 'function') {
-      this.composer.dispose()
-    }
+    this.presentation?.dispose()
 
     if (this.renderer && typeof this.renderer.dispose === 'function') {
       this.renderer.dispose()

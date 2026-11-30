@@ -209,10 +209,6 @@
       "type": "genType"
     },
     {
-      "name": "glsl",
-      "type": "glsl"
-    },
-    {
       "name": "cnoise",
       "type": "src"
     },
@@ -339,9 +335,6 @@
       "pow",
       "sin",
       "tan"
-    ],
-    "glsl": [
-      "glsl"
     ],
     "src": [
       "cnoise",

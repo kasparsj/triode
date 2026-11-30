@@ -13,6 +13,7 @@ const createOutputStub = (index: number) => ({
   resize: vi.fn(),
   dispose: vi.fn(),
   stop: vi.fn(),
+  clearNow: vi.fn(),
   getTexture: vi.fn(() => ({ id: `o${index}-texture` })),
   ortho: vi.fn(),
   perspective: vi.fn(),
@@ -34,18 +35,12 @@ const createAdapters = () => {
     autoClear: false,
     shadowMap: { enabled: false },
     dispose: vi.fn(),
+    setSize: vi.fn(),
     getPixelRatio: vi.fn(() => 1),
     getSize: vi.fn(() => ({ width: 320, height: 180 })),
   }
 
-  const composer = {
-    passes: [] as any[],
-    addPass: vi.fn(function addPass(pass) {
-      this.passes.push(pass)
-    }),
-    render: vi.fn(),
-    dispose: vi.fn(),
-  }
+  const presentation = { draw: vi.fn(), dispose: vi.fn() }
 
   const sandbox = {
     eval: vi.fn(),
@@ -116,9 +111,7 @@ const createAdapters = () => {
     }),
     createSandbox: vi.fn(() => sandbox),
     createRenderer: vi.fn(() => renderer),
-    createComposer: vi.fn(() => composer),
-    createShaderMaterial: vi.fn((options) => options),
-    createShaderPass: vi.fn(() => ({ enabled: false })),
+    createPresentation: vi.fn(() => presentation),
   }
 
   return {
@@ -126,7 +119,7 @@ const createAdapters = () => {
     outputs,
     sources,
     renderer,
-    composer,
+    presentation,
     sandbox,
     loop,
     streamTracks,
@@ -143,18 +136,17 @@ afterEach(() => {
 })
 
 describe('triode-synth constructor adapters', () => {
-  it('initializes runtime through adapters without real WebGL/audio', () => {
+  it('initializes runtime through adapters without real WebGL/audio', async () => {
     const setup = createAdapters()
     const canvas = document.createElement('canvas')
     canvas.width = 640
     canvas.height = 360
     const clock = createClock({ initialTime: 12 })
 
-    const triode = new TriodeRenderer({
+    const triode = await TriodeRenderer.create({
       canvas,
       adapters: setup.adapters,
       clock,
-      precision: 'highp',
       autoLoop: true,
       detectAudio: true,
       enableStreamCapture: true,
@@ -164,7 +156,7 @@ describe('triode-synth constructor adapters', () => {
     })
 
     expect(setup.adapters.createRenderer).toHaveBeenCalledTimes(1)
-    expect(setup.adapters.createComposer).toHaveBeenCalledTimes(1)
+    expect(setup.adapters.createPresentation).toHaveBeenCalledTimes(1)
     expect(setup.adapters.createOutput).toHaveBeenCalledTimes(2)
     expect(setup.adapters.createSource).toHaveBeenCalledTimes(2)
     expect(setup.adapters.createGeneratorFactory).toHaveBeenCalledTimes(1)
@@ -182,16 +174,15 @@ describe('triode-synth constructor adapters', () => {
     triode.dispose()
   })
 
-  it('supports deterministic tick/reset/hush on a real adapter-backed instance', () => {
+  it('supports deterministic tick/reset/hush on a real adapter-backed instance', async () => {
     const setup = createAdapters()
     const canvas = document.createElement('canvas')
     canvas.width = 320
     canvas.height = 180
 
-    const triode = new TriodeRenderer({
+    const triode = await TriodeRenderer.create({
       canvas,
       adapters: setup.adapters,
-      precision: 'highp',
       autoLoop: false,
       detectAudio: true,
       enableStreamCapture: false,
@@ -218,8 +209,8 @@ describe('triode-synth constructor adapters', () => {
 
     triode.hush()
     expect(setup.sources[0].clear).toHaveBeenCalledTimes(1)
-    expect(setup.solid).toHaveBeenCalled()
-    expect(setup.solidOut).toHaveBeenCalled()
+    expect(setup.outputs[0].stop).toHaveBeenCalled()
+    expect(setup.outputs[0].clearNow).toHaveBeenCalled()
 
     const imageCallback = vi.fn()
     triode.getScreenImage(imageCallback)
@@ -241,16 +232,15 @@ describe('triode-synth constructor adapters', () => {
     expect(setup.loop.stop).not.toHaveBeenCalled()
   })
 
-  it('defaults detectAudio based on global mode and keeps audio globals opt-in', () => {
+  it('defaults detectAudio based on global mode and keeps audio globals opt-in', async () => {
     const nonGlobalSetup = createAdapters()
     const nonGlobalCanvas = document.createElement('canvas')
     nonGlobalCanvas.width = 320
     nonGlobalCanvas.height = 180
 
-    const nonGlobalRuntime = new TriodeRenderer({
+    const nonGlobalRuntime = await TriodeRenderer.create({
       canvas: nonGlobalCanvas,
       adapters: nonGlobalSetup.adapters,
-      precision: 'highp',
       autoLoop: false,
       enableStreamCapture: false,
       makeGlobal: false,
@@ -266,10 +256,9 @@ describe('triode-synth constructor adapters', () => {
     globalCanvas.width = 320
     globalCanvas.height = 180
 
-    const globalRuntime = new TriodeRenderer({
+    const globalRuntime = await TriodeRenderer.create({
       canvas: globalCanvas,
       adapters: globalSetup.adapters,
-      precision: 'highp',
       autoLoop: false,
       enableStreamCapture: false,
       makeGlobal: true,
@@ -281,16 +270,15 @@ describe('triode-synth constructor adapters', () => {
     globalRuntime.dispose()
   })
 
-  it('supports deterministic freeze/step/resume', () => {
+  it('supports deterministic freeze/step/resume', async () => {
     const setup = createAdapters()
     const canvas = document.createElement('canvas')
     canvas.width = 320
     canvas.height = 180
 
-    const triode = new TriodeRenderer({
+    const triode = await TriodeRenderer.create({
       canvas,
       adapters: setup.adapters,
-      precision: 'highp',
       autoLoop: false,
       detectAudio: false,
       enableStreamCapture: false,
@@ -317,16 +305,15 @@ describe('triode-synth constructor adapters', () => {
     triode.dispose()
   })
 
-  it('disposes adapter resources idempotently without leaking dom nodes', () => {
+  it('disposes adapter resources idempotently without leaking dom nodes', async () => {
     const setup = createAdapters()
     const canvas = document.createElement('canvas')
     canvas.width = 400
     canvas.height = 225
 
-    const triode = new TriodeRenderer({
+    const triode = await TriodeRenderer.create({
       canvas,
       adapters: setup.adapters,
-      precision: 'highp',
       autoLoop: true,
       detectAudio: true,
       enableStreamCapture: true,
@@ -341,7 +328,7 @@ describe('triode-synth constructor adapters', () => {
     expect(setup.loop.stop).toHaveBeenCalledTimes(1)
     expect(setup.outputs[0].dispose).toHaveBeenCalledTimes(1)
     expect(setup.sources[0].clear).toHaveBeenCalledTimes(1)
-    expect(setup.composer.dispose).toHaveBeenCalledTimes(1)
+    expect(setup.presentation.dispose).toHaveBeenCalledTimes(1)
     expect(setup.renderer.dispose).toHaveBeenCalledTimes(1)
     expect(setup.sandbox.destroy).toHaveBeenCalledTimes(1)
     expect(setup.streamTracks[0].stop).toHaveBeenCalledTimes(1)

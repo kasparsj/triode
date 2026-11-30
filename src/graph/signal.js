@@ -64,11 +64,6 @@ export class Signal {
     return this;
   }
 
-  fx(effects) {
-    this.options.fx = effects;
-    return this;
-  }
-
   st(signal) {
     for (const { definition, args } of signal.steps) {
       if (definition.type === 'coord' || definition.type === 'combineCoord') this.append(definition, args);
@@ -152,6 +147,7 @@ export function createSignalFactory(definitions, {
   defaultOutput,
   textureReference = value => value,
   changeListener = () => {},
+  onTransform = () => {},
 } = {}) {
   const registry = new Map();
   const generators = Object.create(null);
@@ -174,6 +170,7 @@ export function createSignalFactory(definitions, {
       configurable: true,
       value(...args) {
         if (type === 'src') throw new TypeError(`${name} must start a signal chain`);
+        onTransform(name);
         return this.append(entry, args);
       },
     });

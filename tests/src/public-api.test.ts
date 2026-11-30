@@ -17,13 +17,13 @@ describe('public API surface', () => {
     expect(packageJson.exports['.']).toEqual({
       types: './src/index.d.ts',
       import: './src/package-entry.js',
-      require: './dist/triode.js',
     })
   })
 
   it('keeps Hydra compatibility alias bound to the same runtime', () => {
     expect(HydraRenderer).toBe(TriodeRenderer)
     expect(globalThis.Triode).toBe(TriodeRenderer)
+    expect(typeof TriodeRenderer.create).toBe('function')
     expect(globalThis.Hydra).toBe(TriodeRenderer)
   })
 

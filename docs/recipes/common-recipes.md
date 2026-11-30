@@ -13,7 +13,7 @@ In the [Playground](../playground.md), select a preset and change its sliders. R
 For an embedded signal-only patch, use the non-global runtime.
 
 ```js
-const triode = new Triode({ makeGlobal: false, detectAudio: false });
+const triode = await Triode.create({ makeGlobal: false, detectAudio: false });
 const H = triode.synth;
 H.osc(5).out(H.o0);
 H.render(H.o0);
