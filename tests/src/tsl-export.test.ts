@@ -159,7 +159,7 @@ describe.each([
     }
   });
 
-  it('rejects generated struct names that Three remaps to backend type names', () => {
+  it('rejects struct names that Three remaps to backend type names', () => {
     const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
     for (const name of language === 'glsl' ? ['color'] : ['color', 'constructor', 'toString']) {
       const Sample = struct({ value: 'float' }, name);
@@ -169,6 +169,15 @@ describe.each([
       expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
         .toThrow(`Signal struct ${name} conflicts with a backend type name`);
     }
+    const Sample = struct({ value: 'float' }, 'color');
+    const read = language === 'glsl'
+      ? glslFn('float readValue(color sampleValue) { return sampleValue.value; }', [glsl('struct color { float value; };')])
+      : wgslFn('fn readValue(sampleValue: color) -> f32 { return sampleValue.value; }', [wgsl('struct color { value: f32, };')]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(read(Sample(st.x)), st.y, 0, 1) }],
+    ]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('Signal struct color conflicts with a backend type name');
   });
 
   it('rejects conflicting declarations for the same struct name', () => {

@@ -201,12 +201,12 @@ function withFunctionStructs(builder, code, language) {
   const { definitions: native, macros, lastPrecision } = nativeTypes(tokens, language);
   const declarations = new Map();
   for (const { name: tslName, members } of structs) {
+    if (builder.getType(tslName) !== tslName) {
+      throw new TypeError(`Signal struct ${tslName} conflicts with a backend type name`);
+    }
     const name = nativeTypeName(tslName, macros);
     if (native.get(name)) throw new TypeError(`Signal function has ambiguous native declarations for struct ${name}`);
     const supplied = native.has(name);
-    if (!supplied && builder.getType(tslName) !== tslName) {
-      throw new TypeError(`Signal struct ${tslName} conflicts with a backend type name`);
-    }
     if (!supplied && members.length === 0) throw new TypeError(`Signal struct ${name} requires at least one member`);
     if (!supplied && name !== tslName) throw new TypeError(`Signal function cannot declare a struct through a macro: ${tslName}`);
     const mappedMembers = members.map(member => {
