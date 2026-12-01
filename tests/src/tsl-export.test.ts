@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  attribute, color, float, Fn, getCurrentStack, glsl, glslFn, int, outputStruct, pointUV, screenCoordinate, struct, uint, uniform,
-  vec2, vec4, wgsl, wgslFn,
+  attribute, color, depth, float, Fn, getCurrentStack, globalId, glsl, glslFn, int, localId, numWorkgroups,
+  outputStruct, pointUV, screenCoordinate, struct, uint, uniform, vec2, vec4, wgsl, wgslFn, workgroupId,
 } from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
@@ -209,6 +209,31 @@ describe.each([
     expect(source).toMatch(/^struct Sample \{[\s\S]+nativeScale[\s\S]+getRgb/);
   });
 
+  it('handles a registered struct declared by a later sibling helper according to shader language', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Sample = struct({ value: 'float' }, 'Sample');
+    const read = Fn(({ st }) => Sample(st.x).get('value')).setLayout({
+      name: 'readSample', type: 'float', inputs: [{ name: 'st', type: 'vec2' }],
+    });
+    const native = language === 'glsl'
+      ? glslFn('float nativeSample(Sample data) { return data.value; }', [glsl('struct Sample { float value; };')])
+      : wgslFn('fn nativeSample(data: Sample) -> f32 { return data.value; }', [wgsl('struct Sample { value: f32, };')]);
+    const emit = (nativeFirst: boolean) => {
+      const registry = new Map<string, SignalFunctionTransform>([
+        ['sample', { node: st => nativeFirst
+          ? vec4(native(Sample(st.x)), read(st.yx), 0, 1)
+          : vec4(read(st), native(Sample(st.y)), 0, 1) }],
+      ]);
+      return emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings });
+    };
+    expect(emit(true)).toMatch(/struct Sample \{[\s\S]+readSample\s*\(/);
+    if (language === 'glsl') {
+      expect(() => emit(false)).toThrow('Signal function uses GLSL struct Sample before its native declaration');
+    } else {
+      expect(emit(false)).toMatch(/readSample\s*\([\s\S]+struct Sample \{/);
+    }
+  });
+
   it('rejects conflicting TSL definitions even when a native helper owns the declaration', () => {
     const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
     const Sample = struct({ value: 'float' }, 'Sample');
@@ -290,11 +315,41 @@ describe.each([
     expect(getCurrentStack()).toBe(incoming);
   });
 
+  it.each(['attribute rejection', 'callback error'])('restores nested named layouts after %s', reason => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    let failing = true;
+    const originalError = new Error('test callback error');
+    const innerLayout = { name: 'inner', type: 'float', inputs: [{ name: 'st', type: 'vec2' }] };
+    const outerLayout = { name: 'outer', type: 'vec4', inputs: [{ name: 'st', type: 'vec2' }] };
+    const inner = Fn(({ st }) => {
+      if (!failing) return st.x;
+      if (reason === 'callback error') throw originalError;
+      return attribute('weight', 'float');
+    }).setLayout(innerLayout);
+    const outer = Fn(({ st }) => vec4(inner(st), st.y, 0, 1)).setLayout(outerLayout);
+    const registry = new Map<string, SignalFunctionTransform>([['sample', { node: st => outer(st) }]]);
+    const emit = () => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings });
+    const incoming = getCurrentStack();
+    expect(emit).toThrow(reason === 'callback error' ? originalError : 'through host bindings');
+    expect(getCurrentStack()).toBe(incoming);
+    expect(inner.shaderNode.layout).toBe(innerLayout);
+    expect(outer.shaderNode.layout).toBe(outerLayout);
+    failing = false;
+    const source = emit();
+    expect(source).toMatch(language === 'glsl' ? /float inner\s*\( vec2 st \)/ : /fn inner\s*\( st : vec2<f32> \) -> f32/);
+    expect(source).toMatch(language === 'glsl' ? /vec4 outer\s*\( vec2 st \)/ : /fn outer\s*\( st : vec2<f32> \) -> vec4<f32>/);
+  });
+
   it.each([
     ['uniform', () => uniform(1)],
     ['screen coordinate', () => screenCoordinate.x],
     ['geometry attribute', () => attribute('weight', 'float')],
     ['point UV node used inside an expression', () => pointUV.mul(0.5).x],
+    ['renderer depth value', () => depth],
+    ['compute workgroup ID', () => workgroupId.x.toFloat()],
+    ['compute global invocation ID', () => globalId.y.toFloat()],
+    ['compute local invocation ID', () => localId.z.toFloat()],
+    ['compute workgroup count', () => numWorkgroups.x.toFloat()],
   ])('rejects an unbound %s', (_name, node) => {
     expect(() => emitSignalFunction(osc(13).toGraph(), { language, layout, bindings: parameters => ({
       ...frameBindings(parameters), resolveConstant: value => value === 13 ? node() : undefined,
@@ -306,6 +361,37 @@ describe.each([
       bindings: p => ({ ...frameBindings(p), coordinates: pointUV }),
     })).toThrow('through host bindings');
   });
+
+  it('rejects a transform that writes fragment depth', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const shade = Fn(({ st }) => {
+      depth.assign(st.x).toStack();
+      return vec4(st, 0, 1);
+    }).setLayout({ name: 'writeDepth', type: 'vec4', inputs: [{ name: 'st', type: 'vec2' }] });
+    const registry = new Map<string, SignalFunctionTransform>([['sample', { node: st => shade(st) }]]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('through host bindings');
+  });
+});
+
+it('preserves preceding GLSL that does not use a registered native struct as a type', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const prelude = `#if 0
+float disabled(Sample data) { return data.value; }
+#endif
+#define Sample(x) (x)
+float macroValue(float x) { return Sample(x); }
+#undef Sample
+float localValue(float x) { float Sample = x; return Sample; }`;
+  const early = glslFn('float earlyValue(vec2 st) { return macroValue(localValue(st.x)); }', [glsl(prelude)]);
+  const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl('struct Sample { float value; };')]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(early(st), native(Sample(st.y)), 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  expect(source).toContain(prelude);
+  expect(source.indexOf(prelude)).toBeLessThan(source.indexOf('struct Sample'));
 });
 
 it.each([

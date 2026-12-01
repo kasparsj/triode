@@ -93,12 +93,17 @@ function nativeTypes(tokens, language) {
     const { token, words = [] } = entry;
     if (token) {
       entry.conditional = branches.length > 0;
+      entry.inactive = branches.at(-1)?.active === false;
       entry.macro = macros.has(token);
       if (entry.macro) entry.nativeName = nativeTypeName(token, macros, false);
     }
     const [directive, macro, replacement, extra] = words;
     if (glslConditionStart.has(directive)) {
-      branches.push({ start: scope, prior, beforePrior, ends: new Set(), hasElse: false });
+      // Only rule out branches with a literal guard. Other conditions may be active.
+      const parentActive = branches.at(-1)?.active !== false;
+      const literal = directive === 'if' && words.length === 2 ? macro : undefined;
+      branches.push({ start: scope, prior, beforePrior, ends: new Set(), hasElse: false,
+        parentActive, active: parentActive && literal !== '0', mayReachNext: literal !== '1' });
     } else if (glslConditionChange.has(directive)) {
       const current = branches.at(-1);
       if (!current) failScope();
@@ -109,6 +114,9 @@ function nativeTypes(tokens, language) {
         branches.pop();
       } else {
         if (directive === 'else') current.hasElse = true;
+        const literal = directive === 'elif' && words.length === 2 ? macro : undefined;
+        current.active = current.parentActive && current.mayReachNext && literal !== '0';
+        current.mayReachNext &&= literal !== '1';
         scope = current.start;
         prior = current.prior;
         beforePrior = current.beforePrior;
@@ -130,7 +138,10 @@ function nativeTypes(tokens, language) {
           throw new TypeError(`Signal function cannot resolve native shader type name: ${prior.token}`);
         }
         const name = prior.nativeName ?? prior.token;
-        definitions.set(name, entry.conditional || prior.conditional || beforePrior.conditional || definitions.has(name));
+        definitions.set(name, {
+          offset: prior.offset,
+          ambiguous: entry.conditional || prior.conditional || beforePrior.conditional || definitions.has(name),
+        });
       }
       if (token === '{') scope++;
       if (token === '}') scope--;
@@ -193,6 +204,32 @@ function changingDeclarationMacro(tokens, declarations, insertionOffset) {
     (words?.[0] === 'define' || words?.[0] === 'undef') && identifiers.has(words[1]));
 }
 
+function validateNativeStructOrder(tokens, native, declarations) {
+  const codeTokens = tokens.filter(({ token, inactive }) => token && !inactive);
+  for (let index = 0; index < codeTokens.length; index++) {
+    const { token, nativeName, offset, macro } = codeTokens[index];
+    if (macro && !nativeName) continue;
+    const name = nativeName ?? token;
+    const definition = native.get(name);
+    if (!definition || offset >= definition.offset || !declarations.has(name)) continue;
+    const previous = codeTokens[index - 1]?.token;
+    if (previous === '.' || previous === 'struct') continue;
+    // A type can precede a declarator or a constructor argument list, with optional array bounds.
+    let next = index + 1;
+    while (codeTokens[next]?.token === '[') {
+      let brackets = 1;
+      for (next++; brackets && next < codeTokens.length; next++) {
+        if (codeTokens[next].token === '[') brackets++;
+        if (codeTokens[next].token === ']') brackets--;
+      }
+    }
+    const following = codeTokens[next]?.token;
+    if (following === '(' || glslIdentifier.test(following ?? '')) {
+      throw new TypeError(`Signal function uses GLSL struct ${name} before its native declaration`);
+    }
+  }
+}
+
 function withFunctionStructs(builder, code, language) {
   const structs = builder.structs.fragment;
   if (structs.length === 0) return code;
@@ -205,7 +242,7 @@ function withFunctionStructs(builder, code, language) {
       throw new TypeError(`Signal struct ${tslName} conflicts with a backend type name`);
     }
     const name = nativeTypeName(tslName, macros);
-    if (native.get(name)) throw new TypeError(`Signal function has ambiguous native declarations for struct ${name}`);
+    if (native.get(name)?.ambiguous) throw new TypeError(`Signal function has ambiguous native declarations for struct ${name}`);
     const supplied = native.has(name);
     if (!supplied && members.length === 0) throw new TypeError(`Signal struct ${name} requires at least one member`);
     if (!supplied && name !== tslName) throw new TypeError(`Signal function cannot declare a struct through a macro: ${tslName}`);
@@ -225,6 +262,7 @@ function withFunctionStructs(builder, code, language) {
     }
     declarations.set(name, declaration);
   }
+  if (language === 'glsl') validateNativeStructOrder(tokens, native, declarations);
   const generated = new Map([...declarations].filter(([name]) => !native.has(name)));
   if (generated.size === 0) return code;
   const end = prologueEnd(code, tokens, language, lastPrecision);
@@ -246,6 +284,16 @@ export function emitSignalFunction(graph, { language, layout, registry = default
   const Builder = language === 'glsl' ? GLSLNodeBuilder : WGSLNodeBuilder;
   const coordinateSystem = language === 'glsl' ? WebGLCoordinateSystem : WebGPUCoordinateSystem;
   const builder = new Builder(null, { coordinateSystem, backend: {}, debug: { diagnostics: { keywords: false } } });
+  const flowShaderNode = builder.flowShaderNode.bind(builder);
+  builder.flowShaderNode = shaderNode => {
+    const layout = shaderNode.layout;
+    try {
+      return flowShaderNode(shaderNode);
+    } finally {
+      // Three temporarily clears the layout while building a named function body.
+      shaderNode.layout = layout;
+    }
+  };
   const generateConst = builder.generateConst.bind(builder);
   builder.generateConst = (type, value = null) => {
     // Three's default constructor for omitted matrix members is invalid in GLSL and missing for mat2.
@@ -260,6 +308,13 @@ export function emitSignalFunction(graph, { language, layout, registry = default
   // AttributeNode otherwise substitutes a constant when geometry is absent.
   builder.hasGeometryAttribute = rejectRendererInput;
   builder.getFragCoord = rejectRendererInput;
+  builder.getFragDepth = rejectRendererInput;
+  const addNode = builder.addNode.bind(builder);
+  builder.addNode = node => {
+    // Three otherwise substitutes zero when a compute builtin is built in a fragment stage.
+    if (node.isViewportDepthNode || node.type === 'ComputeBuiltinNode') rejectRendererInput();
+    addNode(node);
+  };
   builder.setShaderStage('fragment');
 
   const shader = Fn(parameters => {
