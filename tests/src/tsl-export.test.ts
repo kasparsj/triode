@@ -310,6 +310,48 @@ it('keeps WGSL module directives before generated struct declarations', () => {
   expect(source).toMatch(/^\s*diagnostic\(off, derivative_uniformity\);\s+struct Sample \{[\s\S]+fn readValue/);
 });
 
+it.each([
+  { name: 'Sāmple', declaration: 'struct Sāmple { value: f32, }' },
+  { name: 'Sample', declaration: 'struct HostSample { value: f32, }\nalias Sample = HostSample;' },
+])('preserves the host-defined WGSL type $name', ({ name, declaration }) => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, name);
+  const read = wgslFn(`fn readValue(inputValue: ${name}) -> f32 { return inputValue.value; }`, [wgsl(declaration)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(read(Sample(st.x)), st.y, 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'wgsl', layout, registry, bindings: frameBindings });
+  expect(source.trimStart()).toMatch(/^struct /);
+  expect(source).toContain(declaration);
+  expect(source.match(/\bstruct\s+/g)).toHaveLength(1);
+});
+
+it('preserves an unconditional GLSL macro used as a host struct name', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const declaration = '#define HOST_VALUE Sample\nstruct HOST_VALUE { float value; };';
+  const read = glslFn('float readValue(Sample inputValue) { return inputValue.value; }', [glsl(declaration)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(read(Sample(st.x)), st.y, 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  expect(source).toContain(declaration);
+  expect(source.match(/\bstruct\s+/g)).toHaveLength(1);
+});
+
+it('keeps the GLSL extension and precision prologue before generated structs', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const prologue = '#if 1\n#extension all : warn\n#endif\nprecision highp float;';
+  const read = glslFn('float readValue(vec2 st) { return st.x; }', [glsl(prologue)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(Sample(read(st)).get('value'), st.y, 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  expect(source.trimStart().startsWith(prologue)).toBe(true);
+  expect(source).toMatch(/precision highp float;\s+struct Sample \{[\s\S]+float readValue/);
+});
+
 it('rejects a struct member declared only in a native GLSL helper', () => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const declaration = glsl('struct NativeSample { float value; };');

@@ -7,8 +7,11 @@ import { tslTransforms } from './transforms.js';
 
 const defaultRegistry = new Map(tslTransforms.map(transform => [transform.name, transform]));
 const structValueType = /^(?:bool|int|uint|float|color|[biu]?vec[234]|mat[234])$/;
-const shaderTokens = /\/\*|\*\/|\/\/|\r\n|[\r\n]|[A-Za-z_]\w*|[^\s]/g;
+const shaderTokens = /\/\*|\*\/|\/\/|\r\n|[\r\n]|[_\p{XID_Start}]\p{XID_Continue}*|[^\s]/gu;
 const wgslDirectives = new Set(['diagnostic', 'enable', 'requires']);
+const glslConditionStart = new Set(['if', 'ifdef', 'ifndef']);
+const glslConditionChange = new Set(['elif', 'else', 'endif']);
+const glslIdentifier = /^[A-Za-z_]\w*$/;
 
 function nativeTokens(code, language) {
   // Only identify module-level struct definitions. Native helpers keep their original code and order.
@@ -16,13 +19,16 @@ function nativeTokens(code, language) {
   let blockDepth = 0;
   let lineComment = false;
   let directive = null;
-  let directiveStart = 0;
   let continued = false;
   for (const match of code.matchAll(shaderTokens)) {
     const [token] = match;
     if (token.endsWith('\n') || token === '\r') {
       lineComment = false;
-      if (!continued) directive = null;
+      if (directive && !continued) {
+        tokens.push(directive);
+        directive = null;
+      }
+      if (directive && continued) directive.words.pop();
       continued = false;
     } else if (lineComment) {
       continue;
@@ -34,48 +40,62 @@ function nativeTokens(code, language) {
     } else if (token === '/*') {
       blockDepth++;
     } else if (token === '#' && language === 'glsl') {
-      directive = '';
-      directiveStart = match.index;
-    } else if (directive !== null) {
+      directive = { words: [], offset: match.index };
+    } else if (directive) {
       continued = token === '\\';
-      if (directive === '') {
-        if (token === 'if' || token === 'ifdef' || token === 'ifndef') {
-          tokens.push({ branch: 'if', offset: directiveStart });
-        } else if (token === 'elif' || token === 'else' || token === 'endif') {
-          tokens.push({ branch: token, offset: directiveStart });
-        }
-        directive = token;
-      }
+      directive.words.push(token);
     } else {
       tokens.push({ token, offset: match.index });
     }
   }
+  if (directive) tokens.push(directive);
   return tokens;
 }
 
-function nativeStructs(tokens) {
+function nativeTypeName(name, macros) {
+  const chain = new Set();
+  while (macros.has(name)) {
+    const next = macros.get(name);
+    if (!next || chain.has(name)) throw new TypeError(`Signal function cannot resolve native shader type name: ${name}`);
+    chain.add(name);
+    name = next;
+  }
+  return name;
+}
+
+function nativeTypes(tokens, language) {
   const definitions = new Map();
+  const macros = new Map();
   const branches = [];
   const failScope = () => { throw new TypeError('Signal function cannot determine native shader struct scope'); };
   let scope = 0;
   for (let index = 0; index < tokens.length; index++) {
-    const { token, branch } = tokens[index];
-    if (branch === 'if') {
+    const { token, words = [] } = tokens[index];
+    const [directive, macro, replacement, extra] = words;
+    if (glslConditionStart.has(directive)) {
       branches.push({ start: scope, ends: new Set(), hasElse: false });
-    } else if (branch) {
+    } else if (glslConditionChange.has(directive)) {
       const current = branches.at(-1);
       if (!current) failScope();
       current.ends.add(scope);
-      if (branch === 'endif') {
+      if (directive === 'endif') {
         if (!current.hasElse) current.ends.add(current.start);
         if (current.ends.size !== 1) failScope();
         branches.pop();
       } else {
-        if (branch === 'else') current.hasElse = true;
+        if (directive === 'else') current.hasElse = true;
         scope = current.start;
       }
-    } else if (scope === 0 && token === 'struct' && tokens[index + 2]?.token === '{') {
-      const name = tokens[index + 1].token;
+    } else if (directive === 'define') {
+      macros.set(macro, branches.length === 0 && replacement && !extra && glslIdentifier.test(replacement) ? replacement : null);
+    } else if (directive === 'undef') {
+      if (branches.length === 0) macros.delete(macro);
+      else macros.set(macro, null);
+    } else if (scope === 0 && (
+      (token === 'struct' && tokens[index + 2]?.token === '{') ||
+      (language === 'wgsl' && token === 'alias' && tokens[index + 2]?.token === '=')
+    )) {
+      const name = nativeTypeName(tokens[index + 1].token, macros);
       definitions.set(name, branches.length > 0 || definitions.has(name));
     } else if (token === '{') {
       scope++;
@@ -84,11 +104,25 @@ function nativeStructs(tokens) {
     }
   }
   if (scope !== 0 || branches.length !== 0) failScope();
-  return definitions;
+  return { definitions, macros };
 }
 
 function prologueEnd(code, tokens, language) {
-  if (language === 'glsl') return tokens[0]?.offset ?? code.length;
+  if (language === 'glsl') {
+    const scopes = [];
+    for (let index = 0; index < tokens.length; index++) {
+      const { token, words, offset } = tokens[index];
+      if (words) {
+        if (glslConditionStart.has(words[0])) scopes.push(offset);
+        else if (words[0] === 'endif') scopes.pop();
+      } else if (token === 'precision') {
+        while (index < tokens.length && tokens[index].token !== ';') index++;
+      } else {
+        return scopes[0] ?? offset;
+      }
+    }
+    return code.length;
+  }
   let end = 0;
   let index = 0;
   while (wgslDirectives.has(tokens[index]?.token)) {
@@ -104,19 +138,22 @@ function withFunctionStructs(builder, code, language) {
   if (structs.length === 0) return code;
   // The full GLSL struct section also declares fragment outputs, which belong to the host.
   const tokens = nativeTokens(code, language);
-  const native = nativeStructs(tokens);
+  const { definitions: native, macros } = nativeTypes(tokens, language);
   const declarations = new Map();
-  for (const { name, members } of structs) {
+  for (const { name: tslName, members } of structs) {
+    const name = nativeTypeName(tslName, macros);
     if (members.length === 0) throw new TypeError(`Signal struct ${name} requires at least one member`);
     if (native.get(name)) throw new TypeError(`Signal function has ambiguous native declarations for struct ${name}`);
     const supplied = native.has(name);
+    if (!supplied && name !== tslName) throw new TypeError(`Signal function cannot declare a struct through a macro: ${tslName}`);
     const mappedMembers = members.map(member => {
       if (member.atomic) throw new TypeError(`Signal struct ${name} cannot contain atomic members`);
-      const alreadyDeclared = declarations.has(member.type) && !native.has(member.type);
-      if (!supplied && !structValueType.test(member.type) && !alreadyDeclared) {
+      const memberType = nativeTypeName(member.type, macros);
+      const alreadyDeclared = declarations.has(memberType) && !native.has(memberType);
+      if (!supplied && !structValueType.test(memberType) && !alreadyDeclared) {
         throw new TypeError(`Signal struct ${name} requires a declared TSL member type: ${member.type}`);
       }
-      return { ...member, type: builder.getType(member.type) };
+      return { ...member, type: builder.getType(memberType) };
     });
     const memberCode = builder.getStructMembers({ members: mappedMembers });
     const declaration = `struct ${name} {\n${memberCode}\n};\n`;
