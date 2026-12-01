@@ -16,11 +16,12 @@ const glslConditionChange = new Set(['elif', 'else', 'endif']);
 const glslIdentifier = /^[A-Za-z_]\w*$/;
 const glslParameterQualifiers = new Set(['const', 'in', 'out', 'inout', 'highp', 'mediump', 'lowp', 'precise']);
 const functionLikeMacro = Symbol('function-like macro');
-const conditionalFunctionMacro = Symbol('conditionally function-like macro');
+const plainTypeName = 1;
+const functionMacroName = 2;
 const computeIndexScopes = new Set(['invocationLocal', 'invocationSubgroup', 'subgroup']);
 
 function nativeTokens(code, language) {
-  // Only identify module-level struct definitions. Native helpers keep their original code and order.
+  // Inspect declarations without changing native helper code or order.
   const tokens = [];
   const splices = [];
   let removed = 0;
@@ -75,29 +76,56 @@ function nativeTokens(code, language) {
   return tokens;
 }
 
-function nativeTypeName(name, macros, strict = true) {
-  const chain = new Set();
-  while (macros.has(name)) {
-    const next = macros.get(name);
-    if (next === functionLikeMacro || next === conditionalFunctionMacro) break;
-    if (!next || chain.has(name)) {
-      if (!strict) return undefined;
-      throw new TypeError(`Signal function cannot resolve native shader type name: ${name}`);
+function macroForms(name, macros) {
+  const forms = new Map();
+  const visited = new Set();
+  const resolving = new Set();
+  const pending = [{ name, entering: true }];
+  const add = (value, kind) => forms.set(value, (forms.get(value) ?? 0) | kind);
+  while (pending.length) {
+    const { name: current, entering } = pending.pop();
+    if (!entering) {
+      resolving.delete(current);
+      visited.add(current);
+    } else if (resolving.has(current)) {
+      add(null, plainTypeName);
+    } else if (!visited.has(current)) {
+      resolving.add(current);
+      pending.push({ name: current, entering: false });
+      for (const replacement of macros.get(current) ?? [undefined]) {
+        if (replacement === undefined) add(current, plainTypeName);
+        else if (replacement === functionLikeMacro) add(current, functionMacroName);
+        else if (replacement === null) add(null, plainTypeName);
+        else pending.push({ name: replacement, entering: true });
+      }
     }
-    chain.add(name);
-    name = next;
   }
-  return name;
+  return forms;
 }
 
-function literalGuard(words) {
+function resolvedAtom(forms) {
+  return forms.size === 1 ? forms.keys().next().value ?? undefined : undefined;
+}
+
+function nativeTypeName(name, macros) {
+  if (!macros.has(name)) return name;
+  const resolved = resolvedAtom(macroForms(name, macros));
+  if (!glslIdentifier.test(resolved ?? '')) {
+    throw new TypeError(`Signal function cannot resolve native shader type name: ${name}`);
+  }
+  return resolved;
+}
+
+function literalGuard(words, macros) {
   let start = 1;
   let end = words.length - 1;
   while (words[start] === '(' && words[end] === ')') {
     start++;
     end--;
   }
-  return start === end ? words[start] : undefined;
+  if (start !== end) return undefined;
+  const word = words[start];
+  return word === '0' || word === '1' ? word : resolvedAtom(macroForms(word, macros));
 }
 
 function commonBranchFlag(exits, key) {
@@ -108,12 +136,7 @@ function commonBranchFlag(exits, key) {
 function commonMacros(exits) {
   if (exits.length === 1) return exits[0].macros;
   const names = new Set(exits.flatMap(({ macros }) => [...macros.keys()]));
-  return new Map([...names].map(name => {
-    const values = exits.map(({ macros }) => macros.get(name));
-    if (values.every(value => value === values[0])) return [name, values[0]];
-    const onlyFunctions = values.every(value => value === undefined || value === functionLikeMacro || value === conditionalFunctionMacro);
-    return [name, onlyFunctions ? conditionalFunctionMacro : null];
-  }));
+  return new Map([...names].map(name => [name, new Set(exits.flatMap(({ macros }) => [...(macros.get(name) ?? [undefined])]))]));
 }
 
 function nativeTypes(tokens, language) {
@@ -137,17 +160,12 @@ function nativeTypes(tokens, language) {
       entry.inactive = !active;
       entry.functionBody = functionBody;
       entry.parameterDepth = parameterDepth;
-      entry.previousToken = prior?.token;
-      entry.macro = macros.has(token);
-      if (entry.macro) {
-        entry.nativeName = nativeTypeName(token, macros, false);
-        entry.functionMacro = macros.get(entry.nativeName) === functionLikeMacro;
-      }
+      if (macros.has(token)) entry.forms = macroForms(token, macros);
     }
     const [directive, macro, replacement, extra] = words;
     if (glslConditionStart.has(directive)) {
-      // Only rule out branches with a literal guard. Other conditions may be active.
-      const literal = directive === 'if' ? literalGuard(words) : undefined;
+      // Fold literal and locally resolved 0/1 guards. Other conditions may be active.
+      const literal = directive === 'if' ? literalGuard(words, macros) : undefined;
       entry.reachable = active && literal !== '0';
       branches.push({ start: scope, functionBody, afterFunctionHeader, parameterDepth, prior, beforePrior, macros,
         ends: new Set(), reachableExits: [], hasElse: false,
@@ -178,7 +196,7 @@ function nativeTypes(tokens, language) {
         branches.pop();
       } else {
         if (directive === 'else') current.hasElse = true;
-        const literal = directive === 'elif' ? literalGuard(words) : undefined;
+        const literal = directive === 'elif' ? literalGuard(words, current.macros) : undefined;
         current.active = current.parentActive && current.mayReachNext && literal !== '0';
         entry.reachable = current.active;
         current.mayReachNext &&= literal !== '1';
@@ -191,8 +209,8 @@ function nativeTypes(tokens, language) {
         macros = new Map(current.macros);
       }
     } else if (active && directive === 'define') {
-      const alias = replacement && !extra && glslIdentifier.test(replacement) ? replacement : null;
-      macros.set(macro, entry.functionLike ? functionLikeMacro : alias);
+      const atom = replacement && !extra && (glslIdentifier.test(replacement) || /^[01]$/.test(replacement));
+      macros.set(macro, [entry.functionLike ? functionLikeMacro : atom ? replacement : null]);
     } else if (active && directive === 'undef') {
       macros.delete(macro);
     } else if (language === 'glsl' && scope === 0 && token === 'precision') {
@@ -210,10 +228,10 @@ function nativeTypes(tokens, language) {
         (token === '{' && beforePrior?.token === 'struct') ||
         (language === 'wgsl' && token === '=' && beforePrior?.token === 'alias')
       )) {
-        if (prior.macro && !prior.nativeName) {
+        const name = prior.forms ? resolvedAtom(prior.forms) : prior.token;
+        if (!name || (language === 'glsl' && !glslIdentifier.test(name))) {
           throw new TypeError(`Signal function cannot resolve native shader type name: ${prior.token}`);
         }
-        const name = prior.nativeName ?? prior.token;
         definitions.set(name, {
           offset: prior.offset,
           ambiguous: entry.conditional || prior.conditional || beforePrior.conditional || definitions.has(name),
@@ -344,40 +362,59 @@ function declarationLookahead(entry, successors, ignoreMacroInvocation) {
   return following;
 }
 
-function validateNativeStructOrder(tokens, native, names, generatedRanges) {
+function nativeParameterPrefix(entry) {
+  if (entry?.token === '(' || entry?.token === ',') return true;
+  const possibleNames = entry?.forms?.keys() ?? [entry?.token];
+  return [...possibleNames].some(name => glslParameterQualifiers.has(name));
+}
+
+function validateNativeStructOrder(tokens, native, names, structNames, generatedRanges) {
   const successors = reachableNextTokens(tokens);
+  const predecessors = new Map();
   let rangeIndex = 0;
   for (const entry of tokens) {
-    if (!successors.has(entry)) continue;
-    const { token, nativeName, offset, macro, functionMacro, functionBody, parameterDepth, previousToken: previous } = entry;
+    const next = successors.get(entry);
+    if (!next) continue;
+    for (const successor of next) {
+      const previous = predecessors.get(successor) ?? [];
+      previous.push(entry);
+      predecessors.set(successor, previous);
+    }
+    const { token, forms, offset, functionBody, parameterDepth } = entry;
     while (generatedRanges[rangeIndex]?.end <= offset) rangeIndex++;
     const inGeneratedHelper = generatedRanges[rangeIndex]?.start <= offset;
     // Native bodies can shadow module types. Check only their module-scope declarations.
     if (functionBody && !inGeneratedHelper) continue;
-    if (macro && !nativeName && !inGeneratedHelper) continue;
-    const name = nativeName ?? names.get(token) ?? token;
-    const definition = native.get(name);
-    if (!definition || offset >= definition.offset || !names.has(name)) continue;
-    if (previous === '.' || previous === 'struct') continue;
-    // A type can precede a declarator or a constructor argument list, with optional array bounds.
-    for (const following of declarationLookahead(entry, successors, functionMacro && !inGeneratedHelper)) {
-      const parameterPosition = (following === ')' || following === ',') &&
-        (previous === '(' || previous === ',' || glslParameterQualifiers.has(previous));
-      const unnamedParameter = parameterPosition && (parameterDepth === 1 || parameterDepth === undefined);
-      if (!unnamedParameter && following !== '(' && !glslIdentifier.test(following)) continue;
-      if (!inGeneratedHelper && (functionBody === undefined || (unnamedParameter && parameterDepth === undefined))) {
-        throw new TypeError(`Signal function cannot determine native shader struct scope for ${name}`);
+    const previous = predecessors.get(entry) ?? [undefined];
+    if (previous.every(predecessor => predecessor?.token === '.' || predecessor?.token === 'struct')) continue;
+    for (const [possibleName, kind] of forms ?? [[token, plainTypeName]]) {
+      const name = names.get(possibleName) ?? possibleName ?? (inGeneratedHelper ? names.get(token) : undefined);
+      if (inGeneratedHelper && (kind & functionMacroName) && structNames.has(name) && next.some(item => item.token === '(')) {
+        throw new TypeError(`Signal function cannot call GLSL struct ${name} through a function-like macro`);
       }
-      throw new TypeError(`Signal function uses GLSL struct ${name} before its native declaration`);
+      const definition = native.get(name);
+      if (!definition || offset >= definition.offset || !names.has(name)) continue;
+      // A type can precede a declarator or constructor, with optional array bounds.
+      const ignoreInvocation = kind === functionMacroName && !inGeneratedHelper;
+      for (const following of declarationLookahead(entry, successors, ignoreInvocation)) {
+        const parameterPosition = (following === ')' || following === ',') && previous.some(nativeParameterPrefix);
+        const unnamedParameter = parameterPosition && (parameterDepth === 1 || parameterDepth === undefined);
+        if (!unnamedParameter && following !== '(' && !glslIdentifier.test(following)) continue;
+        if (!inGeneratedHelper && (functionBody === undefined || (unnamedParameter && parameterDepth === undefined))) {
+          throw new TypeError(`Signal function cannot determine native shader struct scope for ${name}`);
+        }
+        throw new TypeError(`Signal function uses GLSL struct ${name} before its native declaration`);
+      }
     }
   }
 }
 
-function withFunctionStructs(builder, code, language, generatedFunctions) {
+function withFunctionStructs(builder, helpers, functionCode, language, generatedFunctions) {
+  const code = helpers + functionCode;
   const structs = builder.structs.fragment;
   if (structs.length === 0) return code;
   // The full GLSL struct section also declares fragment outputs, which belong to the host.
-  const tokens = nativeTokens(code, language);
+  const tokens = nativeTokens(language === 'glsl' ? code : helpers, language);
   const { definitions: native, macros, lastPrecision } = nativeTypes(tokens, language);
   const declarations = new Map();
   const nativeNames = new Map();
@@ -410,16 +447,22 @@ function withFunctionStructs(builder, code, language, generatedFunctions) {
     }
     declarations.set(name, declaration);
   }
-  if (language === 'glsl' && nativeNames.size) {
-    validateNativeStructOrder(tokens, native, nativeNames, generatedHelperRanges(builder, generatedFunctions));
+  if (language === 'glsl') {
+    const generatedRanges = generatedHelperRanges(builder, generatedFunctions);
+    generatedRanges.push({ start: helpers.length, end: code.length });
+    validateNativeStructOrder(tokens, native, nativeNames, declarations, generatedRanges);
   }
   const generated = new Map([...declarations].filter(([name]) => !native.has(name)));
   if (generated.size === 0) return code;
-  const end = prologueEnd(code, tokens, language, lastPrecision);
+  const helperTokens = tokens.filter(({ offset }) => offset < helpers.length);
+  const end = prologueEnd(helpers, helperTokens, language, lastPrecision);
   const declarationsSource = [...generated.values()].join('');
   if (language === 'glsl') {
-    const earlyUse = tokens.find(({ token, nativeName, offset }) => offset < end && (generated.has(token) || generated.has(nativeName)));
-    if (earlyUse) throw new TypeError(`Signal function cannot declare struct ${earlyUse.nativeName ?? earlyUse.token} before its native use`);
+    for (const { token, forms, offset } of helperTokens) {
+      if (offset >= end) break;
+      const earlyUse = [token, ...(forms?.keys() ?? [])].find(name => generated.has(name));
+      if (earlyUse) throw new TypeError(`Signal function cannot declare struct ${earlyUse} before its native use`);
+    }
     const macroChange = changingDeclarationMacro(tokens, declarationsSource, end);
     if (macroChange) throw new TypeError(`Signal function cannot declare structs across a change to GLSL macro ${macroChange.words[1]}`);
   }
@@ -488,7 +531,7 @@ export function emitSignalFunction(graph, { language, layout, registry = default
         usesBuiltins || usesPointUV || usesOutputStruct)
       rejectRendererInput();
     const helpers = builder.getCodes('fragment');
-    return withFunctionStructs(builder, helpers, language, generatedFunctions) + code;
+    return withFunctionStructs(builder, helpers, code, language, generatedFunctions);
   } finally {
     // Three keeps the active TSL stack in module state while building a function.
     setCurrentStack(incomingStack);

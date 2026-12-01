@@ -513,6 +513,83 @@ float early(Sample data);
     .toThrow('Signal function uses GLSL struct Sample before its native declaration');
 });
 
+it.each([
+  ['shared unnamed parameter after a qualifier', '#if FLAG\nin\n#else\nfloat\n#endif', 1],
+  ['shared unnamed parameter before a qualifier', '#if FLAG\nfloat\n#else\nin\n#endif', 0],
+])('checks each reachable GLSL predecessor for a %s', (_name, prefix, typeFlag) => {
+  const usage = `float[2] early(\n${prefix}\nSample);`;
+  const forward = `${usage}\n${nativeType}`;
+  expect(emitNativeDeclaration(`${nativeType}\n${usage}`)).toContain(usage);
+  expect(emitNativeDeclaration(`#define FLAG ${1 - typeFlag}\n${forward}`)).toContain(usage);
+  for (const definitions of ['', `#define FLAG ${typeFlag}\n`]) {
+    expect(() => emitNativeDeclaration(definitions + forward))
+      .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+  }
+});
+
+it.each([
+  ['conditionally defined object macro', '#if FLAG\n#define Sample float\n#endif\nfloat early(Sample data);\n#undef Sample', 0],
+  ['different aliases across arms', '#if FLAG\n#define T Sample\n#else\n#define T float\n#endif\nfloat early(T data);', 1],
+])('checks each reachable GLSL type for a %s', (_name, usage, typeFlag) => {
+  const forward = `${usage}\n${nativeType}`;
+  expect(emitNativeDeclaration(`${nativeType}\n${usage}`)).toContain(usage);
+  expect(emitNativeDeclaration(`#define FLAG ${1 - typeFlag}\n${forward}`)).toContain(usage);
+  for (const definitions of ['', `#define FLAG ${typeFlag}\n`]) {
+    expect(() => emitNativeDeclaration(definitions + forward))
+      .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+  }
+});
+
+it('recognizes a simple qualifier macro on a GLSL array-return prototype', () => {
+  const usage = '#define QUAL in\nfloat[2] early(QUAL Sample);';
+  expect(emitNativeDeclaration(`${nativeType}\n${usage}`)).toContain(usage);
+  expect(() => emitNativeDeclaration(`${usage}\n${nativeType}`))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+});
+
+it.each([0, 1])('preserves a GLSL field split across matching local guards with FLAG=%s', flag => {
+  const source = `#define FLAG ${flag}
+#define ACTIVE FLAG
+struct Frame {
+#if FLAG
+float Sample
+#else
+float
+#endif
+#if ACTIVE
+;
+#else
+other;
+#endif
+};
+${nativeType}`;
+  expect(emitNativeDeclaration(source)).toContain(source);
+});
+
+it.each([
+  ['generated struct in the root', false, false],
+  ['native struct in the root', true, false],
+  ['generated struct in a helper', false, true],
+  ['native struct in a helper', true, true],
+])('guards the GLSL constructor for a %s', (_name, native, helper) => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const useStruct = st => Sample(st.x).get('value');
+  const read = helper ? Fn(({ st }) => useStruct(st)).setLayout({
+    name: 'readSample', type: 'float', inputs: [{ name: 'st', type: 'vec2' }],
+  }) : useStruct;
+  const emit = (keepMacro: boolean) => {
+    const prelude = ['#define Sample(x) (x)', native ? nativeType : '', keepMacro ? '' : '#undef Sample'];
+    const nativeZero = glslFn('float nativeZero(vec2 st) { return 0.0; }', [glsl(prelude.join('\n'))]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(nativeZero(st).add(read(st)), st.y, 0, 1) }],
+    ]);
+    return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  };
+  expect(emit(false)).toContain('Sample( st.x )');
+  expect(() => emit(true)).toThrow('Signal function cannot call GLSL struct Sample through a function-like macro');
+});
+
 it('does not let a dead GLSL macro hide a real generated forward use', () => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
