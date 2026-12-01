@@ -685,19 +685,16 @@ async function runSketch(gesture) {
     const destinations = cueDestinations(source, range, gesture);
     let presetDestinations = [];
     if (isPreset) presetDestinations = [...destinations];
-    else if (preset && wholeSource && destinations.has("display")) {
+    else if (preset && wholeSource) {
       // An edited full cue can own the preset's outputs. Extra outputs remain independent.
       const stockSource = preset.code.trimStart();
       presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
-    // Custom cues can layer over outputs from another sketch. A stock cue owns its full preview.
-    const retireOutputs = isPreset ? host.retirablePresetOutputs(preset) : [];
-    const footprint = [...destinations, ...retireOutputs];
-    lease = host.admit(footprint);
+    lease = host.admit(destinations);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
     const id = await runCompiledCue(lease, compiled, params, {
-      preset, presetDestinations, retireOutputs,
+      preset, presetDestinations, replacePreset: isPreset,
     });
     pendingRegistryCues.delete(lease);
     if (attempt !== invocation) return;

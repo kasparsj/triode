@@ -606,7 +606,8 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await waitForCommit(4);
     assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
     const rtt = await source.inputValue();
-    const editedRtt = rtt.replace("elapsed.current * 1.5", "elapsed.current * 1.6");
+    const editedRtt = rtt.replace("elapsed.current * 1.5", "elapsed.current * 1.6").replace("render(o2);", "");
+    assert.ok(!editedRtt.includes("render(o2);"));
     assert.notEqual(editedRtt, rtt);
     await source.fill(editedRtt);
     await source.press("Control+Shift+Enter");
@@ -678,6 +679,19 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await picker.selectOption("morph-targets-jsx");
     await waitForCommit(19);
     assert.deepEqual((await readOutputs()).passes, [1, 1, 0, 1]);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(20);
+    await source.fill("await new Promise(resolve => window.finishIndependent = resolve); solid(1, 0, 0).out(o1);");
+    await source.press("Control+Shift+Enter");
+    await page.waitForFunction(() => Boolean(window.finishIndependent));
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(21);
+    await page.evaluate(() => window.finishIndependent());
+    await page.waitForFunction(() => {
+      const { passes, cameraZ } = window.readPresetOutputs();
+      return passes[1] === 1 && passes[2] === 0 && cameraZ === undefined;
+    });
   } finally {
     await page.close();
   }

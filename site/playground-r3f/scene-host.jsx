@@ -549,7 +549,7 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function run(lease, evaluate, {
-    preserveGroupRotation, preserveMeshRotation, preset, presetDestinations = [], retireOutputs = [], keepPreset = false,
+    preserveGroupRotation, preserveMeshRotation, preset, presetDestinations = [], replacePreset = false, keepPreset = false,
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
@@ -595,9 +595,14 @@ export async function createSceneHost(runtime, onError) {
           ...Array.from(job.media.values(), async (entry) => { entry.resource = await entry.pending; }),
         ]);
         lease.signal.throwIfAborted();
-        const display = job.display?.output;
-        const publishesPreset = preset && display && job.graphs.has(display)
-          && presetDestinations.includes(display.label);
+        const ownedOutputs = runtime.o.filter(output => presetDestinations.includes(output.label));
+        // A complete JSX preset edit can keep showing the current output without calling render again.
+        const keepsPresetDisplay = !job.display && !runtime.isRenderingAll && preset?.reference
+          && presetOwners.get(runtime.output) === preset
+          && ownedOutputs.every(output => job.graphs.has(output))
+          && ownedOutputs.some(output => job.graphs.get(output)?.candidate);
+        const display = keepsPresetDisplay ? runtime.output : job.display?.output;
+        const publishesPreset = preset && display && job.graphs.has(display) && ownedOutputs.includes(display);
         if (publishesPreset || keepPreset) {
           for (const [output, graph] of job.graphs) {
             if (!presetDestinations.includes(output.label)) continue;
@@ -611,13 +616,10 @@ export async function createSceneHost(runtime, onError) {
             }
           }
         }
-        if (publishesPreset) {
-          for (const output of runtime.o) {
-            if (retireOutputs.includes(output.label) && !job.graphs.has(output)) {
-              lease.claim(output.label);
-              setGraph(job, output, { passes: [] });
-            }
-          }
+        if (publishesPreset && replacePreset) {
+          job.retiredOutputs = [...presetOwners].filter(([output, owner]) =>
+            !job.graphs.has(output) && owner !== preset && (owner.reference || preset.reference))
+            .map(([output, owner]) => ({ output, owner, passes: output.passes }));
         }
         const candidates = [...job.graphs.values()].flatMap(({ candidate }) => candidate ? [candidate] : []);
         for (const candidate of candidates) mounted.set(candidate.id, candidate);
@@ -787,6 +789,18 @@ export async function createSceneHost(runtime, onError) {
         host.controls = new OrbitControls(host.camera, renderer.domElement);
       }
     }
+    for (const { output, owner, passes } of job.retiredOutputs ?? []) {
+      // Retire only the old committed graph. Independent pending jobs keep their own leases.
+      if (output.passes !== passes || presetOwners.get(output) !== owner) continue;
+      const previous = committed.get(output);
+      if (previous) remove(previous);
+      committed.delete(output);
+      cameras.get(output)?.controls?.dispose();
+      cameras.delete(output);
+      output.stop();
+      presetOwners.delete(output);
+      replaceTextureOwners([output]);
+    }
     if (job.graphs.size) mount();
     for (const [slot, { resource }] of job.media) {
       disposeMedia(sourceOwners.get(slot));
@@ -898,14 +912,5 @@ export async function createSceneHost(runtime, onError) {
     return ![...functions.keys()].some(name => stockTransforms.has(name));
   }
 
-  function retirablePresetOutputs(preset) {
-    return [...presetOwners]
-      .filter(([, owner]) => owner !== preset && (owner.reference || preset.reference))
-      .map(([output]) => output.label);
-  }
-
-  return {
-    admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms,
-    retirablePresetOutputs,
-  };
+  return { admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms };
 }
