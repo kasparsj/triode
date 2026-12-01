@@ -71,16 +71,20 @@ function copyMesh(target, source) {
   target.onAfterRender = source.onAfterRender;
 }
 
-function prepareVisibleScene(candidate, previous) {
+function prepareVisibleScene(candidate, previous, preserveMeshRotation) {
   const mesh = compatibleMesh(candidate.tree, candidate.scene);
   if (!mesh) return () => {};
-  const compatible = previous?.mesh?.identity === mesh.identity;
-  const visible = compatible ? previous.mesh.visible : mesh.source.clone(false);
+  const previousMesh = previous?.mesh;
+  const compatible = previousMesh?.identity === mesh.identity;
+  const visible = compatible ? previousMesh.visible : mesh.source.clone(false);
   const saved = compatible ? visible.clone(false) : null;
   if (saved) copyMesh(saved, visible);
   try {
     copyMesh(visible, mesh.source);
-    if (compatible && previous.mesh.rotation === mesh.rotation) visible.rotation.copy(saved.rotation);
+    if (previousMesh && previousMesh.rotation === mesh.rotation) {
+      if (compatible) visible.rotation.copy(saved.rotation);
+      else if (preserveMeshRotation) visible.rotation.copy(previousMesh.visible.rotation);
+    }
   } catch (error) {
     if (saved) copyMesh(visible, saved);
     throw error;
@@ -131,6 +135,7 @@ export async function createSceneHost(runtime, onError) {
   const cueTargets = new WeakSet();
   const functionTextures = new WeakMap();
   const functions = new Map();
+  const stockTransforms = new Set(runtime.generator.registry.keys());
   let disposed = false;
   let drawingJob = null;
 
@@ -531,12 +536,12 @@ export async function createSceneHost(runtime, onError) {
     if (job.lease.signal.aborted) job.abort();
   }
 
-  function run(lease, evaluate) {
+  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), textureChecks: [],
-      lifetime: new AbortController(), lease, display: null,
+      lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.targets);
@@ -622,7 +627,13 @@ export async function createSceneHost(runtime, onError) {
       job.lease.claim(output.label);
       if (!candidate) continue;
       if (candidate.error) throw candidate.error;
-      rollbacks.push(prepareVisibleScene(candidate, committed.get(output)));
+      const previous = committed.get(output);
+      if (job.preserveGroupRotation) {
+        const group = candidate.scene.getObjectByName(job.preserveGroupRotation);
+        const previousGroup = previous?.scene.getObjectByName(job.preserveGroupRotation);
+        if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
+      }
+      rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation));
       if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
     }
   }
@@ -837,5 +848,9 @@ export async function createSceneHost(runtime, onError) {
     });
   }
 
-  return { admit: admissions.admit, run, clear, resize, shutdown, inspect };
+  function hasStockTransforms() {
+    return ![...functions.keys()].some(name => stockTransforms.has(name));
+  }
+
+  return { admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms };
 }

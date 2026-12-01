@@ -12,6 +12,12 @@ export function createCueAdmission() {
     const { signal } = controller;
     return {
       signal,
+      cancel() {
+        controller.abort(new Error('Cue was superseded'));
+        for (const destination of destinations) {
+          if (owners.get(destination) === controller) owners.delete(destination);
+        }
+      },
       claim(destination) {
         signal.throwIfAborted();
         if (!destinations.has(destination)) throw new Error(`Undeclared write to ${destination}`);

@@ -1,3 +1,6 @@
+import { colorCode } from "./code-color.js";
+import { mountPresentation } from "./live-presentation.js";
+
 const library = document.querySelector("#sketch-library");
 const viewer = document.querySelector("#sketch-viewer");
 const unavailable = document.querySelector(".gallery-unavailable");
@@ -13,6 +16,9 @@ const stage = viewer.querySelector(".sketch-stage");
 const still = stage.querySelector("img");
 const previewStatus = viewer.querySelector(".sketch-preview-status");
 const previewAction = viewer.querySelector("[data-preview-action]");
+const enterPresentation = viewer.querySelector("[data-enter-presentation]");
+const sourceToggle = stage.querySelector("[data-toggle-source]");
+const source = stage.querySelector("#sketch-source");
 const copyStatus = viewer.querySelector(".sketch-copy-status");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const moduleUrl = new URL("../playground/gallery-stage.js", location.href);
@@ -31,6 +37,38 @@ let stageModule;
 let moduleFailures = 0;
 let onScreen = false;
 let allowMotion = !reducedMotion.matches;
+let sourceRequest;
+
+const presentation = mountPresentation(stage, enterPresentation, (active) => {
+  sourceRequest?.abort();
+  sourceRequest = undefined;
+  source.hidden = !active;
+  if (active) {
+    sourceToggle.setAttribute("aria-pressed", "true");
+    void loadSource(currentCard.dataset.sketch);
+    syncPreview();
+  }
+});
+
+sourceToggle.addEventListener("click", () => {
+  source.hidden = !source.hidden;
+  sourceToggle.setAttribute("aria-pressed", String(!source.hidden));
+});
+
+async function loadSource(id) {
+  const request = new AbortController();
+  sourceRequest = request;
+  source.textContent = "Loading sketch source…";
+  try {
+    const url = new URL(`./sketch-source/${encodeURIComponent(id)}.txt`, import.meta.url);
+    const response = await fetch(url, { signal: request.signal });
+    if (!response.ok) throw new Error("Source unavailable");
+    const text = await response.text();
+    if (!request.signal.aborted) colorCode(source, text);
+  } catch {
+    if (!request.signal.aborted) source.textContent = "Source unavailable. Use View source after exiting fullscreen.";
+  }
+}
 
 function galleryUrl(example, includeBrowseState = true) {
   const url = new URL(location.href);
@@ -148,7 +186,7 @@ async function startPreview() {
 
 function syncPreview() {
   if (!currentCard || previewState === "failed" || cleanupFailed) return;
-  if (document.hidden || !onScreen || !allowMotion) {
+  if (document.hidden || (!onScreen && !presentation.active) || !allowMotion) {
     if (loading || live) stopPreview();
     if (!allowMotion) setPreview("paused", "Showing a still.", "Play preview");
     else setPreview("paused", "Live preview paused.");
@@ -190,6 +228,7 @@ function openViewer(card) {
 
 function showRoute({ focus = false } = {}) {
   clearTimeout(writeSearch);
+  presentation.close(false);
   visibility.unobserve(stage);
   onScreen = false;
   stopPreview();
