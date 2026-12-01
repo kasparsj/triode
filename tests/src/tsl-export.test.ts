@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   attribute, color, depth, float, Fn, getCurrentStack, globalId, glsl, glslFn, int, invocationLocalIndex,
   invocationSubgroupIndex, localId, numWorkgroups, outputStruct, pointUV, screenCoordinate, struct, subgroupIndex,
-  uint, uniform, vec2, vec4, wgsl, wgslFn, workgroupArray, workgroupId,
+  storageBarrier, textureBarrier, uint, uniform, vec2, vec4, wgsl, wgslFn, workgroupArray, workgroupBarrier, workgroupId,
 } from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
@@ -377,6 +377,19 @@ describe.each([
     expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
       .toThrow('through host bindings');
   });
+
+  it.each([
+    ['workgroup', workgroupBarrier], ['storage', storageBarrier], ['texture', textureBarrier],
+  ])('rejects a %s barrier inside a fragment helper', (_name, barrier) => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const shade = Fn(({ st }) => {
+      barrier();
+      return vec4(st, 0, 1);
+    }).setLayout({ name: 'barrierShade', type: 'vec4', inputs: [{ name: 'st', type: 'vec2' }] });
+    const registry = new Map<string, SignalFunctionTransform>([['sample', { node: st => shade(st) }]]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('through host bindings');
+  });
 });
 
 it('preserves preceding GLSL that does not use a registered native struct as a type', () => {
@@ -399,24 +412,104 @@ float localValue(float x) { struct Sample { float x; }; Sample data = Sample(x);
   expect(source.indexOf(prelude)).toBeLessThan(source.indexOf('struct Sample'));
 });
 
-it.each([
-  ['prototype', 'float nativeValue(Sample);'],
-  ['prototype shared across conditional arms', '#if defined(USE_F)\nfloat first(\n#else\nfloat second(\n#endif\nSample);'],
-  ['struct member', 'struct Frame { Sample data; };'],
-  ['interface block member', 'uniform Frame { Sample data; } frame;'],
-])('checks order of a GLSL %s that uses a native struct', (_name, usage) => {
+const nativeType = 'struct Sample { float value; };';
+function emitNativeDeclaration(prelude: string) {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
-  const declaration = 'struct Sample { float value; };';
-  const emit = (source: string) => {
-    const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl(source)]);
-    const registry = new Map<string, SignalFunctionTransform>([
-      ['sample', { node: st => vec4(native(Sample(st.x)), st.y, 0, 1) }],
-    ]);
-    return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
-  };
-  expect(emit(`${declaration}\n${usage}`)).toContain(`${declaration}\n${usage}`);
-  expect(() => emit(`${usage}\n${declaration}`))
+  const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl(prelude)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(native(Sample(st.x)), st.y, 0, 1) }],
+  ]);
+  return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+}
+
+it.each([
+  ['prototype', 'float nativeValue(Sample);'],
+  ['prototype returning an array', 'float[2] early(Sample);'],
+  ['prototype returning an array with a qualified array parameter', 'highp float[2] early(in Sample[2]);'],
+  ['prototype shared across conditional arms', '#if defined(USE_F)\nfloat first(\n#else\nfloat second(\n#endif\nSample);'],
+  ['array prototype shared across conditional arms', '#if FLAG\nfloat[2] first(\n#else\nfloat[3] second(\n#endif\nSample);'],
+  ['struct member', 'struct Frame { Sample data; };'],
+  ['interface block member', 'uniform Frame { Sample data; } frame;'],
+  ['struct member across a conditional suffix', 'struct Frame { Sample\n#if FLAG\n[2]\n#endif\ndata; };'],
+  ['struct member in one conditional arm', 'struct Frame {\n#if FLAG\nSample data;\n#else\nfloat Sample;\n#endif\n};'],
+])('checks order of a GLSL %s that uses a native struct', (_name, usage) => {
+  expect(emitNativeDeclaration(`${nativeType}\n${usage}`)).toContain(`${nativeType}\n${usage}`);
+  expect(() => emitNativeDeclaration(`${usage}\n${nativeType}`))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+});
+
+it.each([
+  ['direct', 'float early(Sample data);'],
+  ['aliased', 'float early(ALIAS data);'],
+  ['unnamed', 'float early(Sample);'],
+  ['array return', 'float[2] early(Sample);'],
+])('checks a %s GLSL prototype under a same-name function-like macro', (_name, usage) => {
+  const macro = (body: string) => `#define Sample(x) (x)\n#define ALIAS Sample\n${body}\n#undef Sample\n#undef ALIAS`;
+  expect(emitNativeDeclaration(`${nativeType}\n${macro(usage)}`)).toContain(usage);
+  expect(emitNativeDeclaration(macro(`${nativeType}\n${usage}`))).toContain(usage);
+  expect(() => emitNativeDeclaration(`${macro(usage)}\n${nativeType}`))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+});
+
+it.each([
+  ['two arms', `struct Frame { float
+#if FLAG
+Sample
+#else
+other
+#endif
+; };`],
+  ['elif', `struct Frame { float
+#if 0
+unused
+#elif FLAG
+Sample
+#else
+other
+#endif
+; };`],
+  ['implicit fallthrough', `struct Frame { float Sample
+#if FLAG
+[2]
+#endif
+; };`],
+  ['nested arms', `struct Frame { float Sample
+#if FLAG
+#if SECOND_FLAG
+[2]
+#endif
+#else
+[3]
+#endif
+; };`],
+])('preserves GLSL conditional field names with %s', (_name, usage) => {
+  for (const flag of [0, 1]) {
+    const prelude = `#define FLAG ${flag}\n${usage}\n${nativeType}`;
+    expect(emitNativeDeclaration(prelude)).toContain(prelude);
+  }
+});
+
+it.each([
+  ['function-like invocation with whitespace', '#define Sample(x) (x)\nconst float nativeScalar = Sample (0.25);'],
+  ['function-like invocation with a spliced definition', '#define Sample\\\n(x) (x)\nconst float nativeScalar = Sample(0.25);'],
+  ['function-like invocation via alias', '#define Sample(x) (x)\n#define ALIAS Sample\nconst float nativeScalar = ALIAS(0.25);'],
+  ['object-like macro with a parenthesized replacement', '#define Sample (0.25)\nconst float nativeScalar = Sample;'],
+])('preserves a %s ahead of a GLSL native struct', (_name, macros) => {
+  const prelude = `${macros}\n#undef Sample\n${nativeType}`;
+  expect(emitNativeDeclaration(prelude)).toContain(prelude);
+});
+
+it('keeps a GLSL macro definition local to its conditional arm', () => {
+  const usage = `#if FLAG
+#define Sample (0.25)
+const float nativeScalar = Sample;
+#else
+float early(Sample data);
+#endif
+#undef Sample`;
+  expect(emitNativeDeclaration(`${nativeType}\n${usage}`)).toContain(usage);
+  expect(() => emitNativeDeclaration(`${usage}\n${nativeType}`))
     .toThrow('Signal function uses GLSL struct Sample before its native declaration');
 });
 
