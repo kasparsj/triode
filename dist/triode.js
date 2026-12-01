@@ -60495,7 +60495,7 @@ var<${access}> ${name} : ${structName};`;
     coordinates,
     previousOutput,
     transformPrevious,
-    frame,
+    frame: hostFrame,
     sampleReference,
     resolveConstant
   }) {
@@ -60520,7 +60520,7 @@ var<${access}> ${name} : ${structName};`;
     }
     const sample = sampleReference ?? sampleTexture;
     const requireRuntime = () => {
-      if (frame) throw new TypeError("Dynamic signal inputs require runtime uniform updates");
+      if (hostFrame) throw new TypeError("Dynamic signal inputs require runtime uniform updates");
     };
     function build(signal) {
       var _a;
@@ -60608,6 +60608,7 @@ var<${access}> ${name} : ${structName};`;
         type: signal.swizzle ? signal.swizzle.length === 1 ? "float" : `vec${signal.swizzle.length}` : resultType
       };
     }
+    let frame = hostFrame;
     if (!frame) {
       const time = uniform(0);
       const resolution = uniform(new Vector2(1, 1));

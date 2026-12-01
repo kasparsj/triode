@@ -53,7 +53,7 @@ function assignUniform(node, value) {
 }
 
 export function compileSignal(graph, registry, {
-  resolveTexture, coordinates, previousOutput, transformPrevious, frame, sampleReference, resolveConstant,
+  resolveTexture, coordinates, previousOutput, transformPrevious, frame: hostFrame, sampleReference, resolveConstant,
 }) {
   const updates = [];
   const textureNodes = new Map();
@@ -74,7 +74,7 @@ export function compileSignal(graph, registry, {
   }
   const sample = sampleReference ?? sampleTexture;
   const requireRuntime = () => {
-    if (frame) throw new TypeError('Dynamic signal inputs require runtime uniform updates');
+    if (hostFrame) throw new TypeError('Dynamic signal inputs require runtime uniform updates');
   };
 
   function build(signal) {
@@ -161,6 +161,7 @@ export function compileSignal(graph, registry, {
     };
   }
 
+  let frame = hostFrame;
   if (!frame) {
     const time = uniform(0);
     const resolution = uniform(new Vector2(1, 1));

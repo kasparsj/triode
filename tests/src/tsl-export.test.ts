@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { glslFn, wgslFn } from 'three/tsl';
+import { glslFn, vec2, wgslFn } from 'three/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
 import { emitSignalFunction } from '../../src/tsl/export-signal.js';
+import { compileSignal } from '../../src/tsl/signal-node.js';
+import { tslTransforms } from '../../src/tsl/transforms.js';
 
 const layout = {
   name: 'shade', type: 'vec4', inputs: [
@@ -66,4 +68,14 @@ it('rejects graphs that need browser-side updates or an unbound texture', () => 
   };
   expect(() => emitSignalFunction(osc(() => 8).toGraph(), options)).toThrow('runtime uniform updates');
   expect(() => emitSignalFunction(src(slot).toGraph(), options)).toThrow('require a sampler binding');
+});
+
+it('keeps callbacks and sequences available to the browser runtime', () => {
+  const callback = vi.fn(({ time }) => time * 8);
+  const graph = osc(callback, [0.1, 0.2]).toGraph();
+  const registry = new Map(tslTransforms.map(transform => [transform.name, transform]));
+  const compiled = compileSignal(graph, registry, { coordinates: vec2(0.5) });
+  const frame = { time: 0.25, width: 640, height: 480, bpm: 60 };
+  compiled.update(frame);
+  expect(callback).toHaveBeenCalledWith(frame);
 });
