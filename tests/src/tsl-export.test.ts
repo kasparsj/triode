@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { glslFn, vec2, wgslFn } from 'three/tsl';
+import { float, getCurrentStack, glslFn, uniform, vec2, wgslFn } from 'three/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
 import { emitSignalFunction } from '../../src/tsl/export-signal.js';
 import { compileSignal } from '../../src/tsl/signal-node.js';
@@ -16,9 +16,10 @@ const layout = {
 
 const slot = { id: 'output' };
 const mix = { binding: 'historyMix' };
-const { generators: { osc, src, prev } } = createSignalFactory(transformDefinitions, {
+const { generators: { osc, shape, src, prev } } = createSignalFactory(transformDefinitions, {
   textureReference: value => value === slot ? slot.id : null,
 });
+const frameBindings = ({ st, time, resolution }) => ({ coordinates: st, frame: { time, resolution } });
 
 describe.each([
   { language: 'glsl', entry: 'vec4 shade(', dependency: 'vec4 previous',
@@ -59,6 +60,37 @@ describe.each([
     });
     expect(source).toContain('previous( fract( st ) )');
     expect(sampleReference).toHaveBeenCalledWith(0);
+  });
+
+  it('uses the language-specific two-input arctangent', () => {
+    for (const signal of [shape(), osc().kaleid(), osc().modulateKaleid(osc())]) {
+      const source = emitSignalFunction(signal.toGraph(), { language, layout, bindings: frameBindings });
+      expect(source).toMatch(language === 'glsl' ? /\batan\(/ : /\batan2\(/);
+    }
+  });
+
+  it('keeps the active TSL stack when a nested export fails', () => {
+    const incoming = getCurrentStack();
+    const options = { language, layout, bindings: frameBindings };
+    const source = emitSignalFunction(osc(13).toGraph(), { ...options, bindings: parameters => ({
+      ...frameBindings(parameters), resolveConstant: value => {
+        if (value !== 13) return undefined;
+        const outer = getCurrentStack();
+        const expectedOne = float(0).toVar('expectedOne');
+        expect(() => emitSignalFunction(osc(() => 8).toGraph(), options)).toThrow('runtime uniform updates');
+        expect(getCurrentStack()).toBe(outer);
+        expectedOne.assign(1);
+        return expectedOne;
+      },
+    }) });
+    expect(source).toMatch(/\bexpectedOne = 1\.0;/);
+    expect(getCurrentStack()).toBe(incoming);
+  });
+
+  it('rejects uniforms that would be undeclared in the host function', () => {
+    expect(() => emitSignalFunction(osc(13).toGraph(), { language, layout, bindings: parameters => ({
+      ...frameBindings(parameters), resolveConstant: value => value === 13 ? uniform(1) : undefined,
+    }) })).toThrow('through host bindings');
   });
 });
 
