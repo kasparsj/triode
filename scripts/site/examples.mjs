@@ -17,7 +17,7 @@ const entries = [
   ["points-trail-jsx", "Points", "Draw a field of color-shifting points with feedback trails."],
   ["terrain-displacement-jsx", "Textures", "Use a noise signal as the height map for a mesh.", "tex-map.js"],
   ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
-  ["instanced-columns-jsx", "Geometry", "Vary the height of instanced columns and texture them with an oscillator.", "box-instanced-grid.js"],
+  ["instanced-columns-jsx", "Geometry", "Use two noise fields to create a landscape of shaded instanced columns.", "box-instanced-grid.js"],
   ["noise-lines-jsx", "Lines", "Animate colored lines through a noise field.", "lines/noise.js"],
   ["kaleid-plane-jsx", "Textures", "Map a modulated kaleidoscope onto a plane."],
   ["world-fog-lattice-jsx", "Geometry", "Use fog and lighting to give a rotating lattice depth."],

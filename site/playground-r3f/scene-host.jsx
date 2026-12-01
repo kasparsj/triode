@@ -216,7 +216,8 @@ export async function createSceneHost(runtime, onError) {
       callbacks: new Set(),
       active: false,
     };
-    const previousPosition = committed.get(output)?.options.cameraPosition;
+    const previous = committed.get(output)?.options;
+    const previousPosition = previous?.cameraPosition;
     candidate.camera.userData.orthographic = projection;
     candidate.replaceCamera = replaceCamera;
     candidate.moveCamera = replaceCamera || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
@@ -224,8 +225,10 @@ export async function createSceneHost(runtime, onError) {
       candidate.camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
       candidate.camera.lookAt(0, 0, 0);
     }
+    candidate.zoomCamera = replaceCamera || options.cameraZoom !== previous?.cameraZoom;
+    if (candidate.zoomCamera) candidate.camera.zoom = options.cameraZoom ?? 1;
     sizeCamera(candidate.camera, runtime.width, runtime.height);
-    candidate.pass = new ScenePass(candidate.scene, candidate.camera, options.clearAlpha ?? 0);
+    candidate.pass = new ScenePass(candidate.scene, candidate.camera, options);
     candidate.acknowledged = new Promise((resolve, reject) => {
       candidate.fail = (cause) => {
         const error = cueError(cause, 'JSX');
@@ -303,10 +306,10 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.object} />;
   }
 
-  function DisplacedMaterial({ source, amount, wireframe }) {
+  function DisplacedMaterial({ source, colorSource, amount, wireframe }) {
     const { pass } = React.useContext(SceneCandidate);
-    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe),
-      [source, amount, wireframe]);
+    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe, colorSource),
+      [source, amount, wireframe, colorSource]);
     useSceneResource(pass, resource);
     return <primitive object={resource.material} attach="material" />;
   }
@@ -644,7 +647,7 @@ export async function createSceneHost(runtime, onError) {
     return drawOutputs();
   };
   runtime._drawOutputs = (delta) => {
-    for (const { controls } of cameras.values()) controls?.update();
+    for (const { controls } of cameras.values()) controls?.update(delta / 1000);
     // The store's advance targets this root. Output passes only draw.
     store.getState().advance(runtime.synth.time, false);
     const staged = [...waiting].find(job => job.frame);
@@ -735,12 +738,13 @@ export async function createSceneHost(runtime, onError) {
       candidate.active = true;
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
-      else if (candidate.moveCamera) host.camera.copy(candidate.camera);
+      else if (candidate.moveCamera || candidate.zoomCamera) host.camera.copy(candidate.camera);
       candidate.camera = host.camera;
       candidate.pass.camera = host.camera;
       if (candidate.options.controls && !host.controls) {
         host.controls = new OrbitControls(host.camera, renderer.domElement);
       }
+      if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
     if (job.graphs.size) mount();
     for (const [slot, { resource }] of job.media) {
@@ -786,9 +790,9 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function clear(output) {
-    const { orthographic, cameraPosition } = committed.get(output)?.options ?? {};
+    const { orthographic, cameraPosition, cameraZoom } = committed.get(output)?.options ?? {};
     return run(admissions.admit([output.label]), ({ renderScene }) => (
-      renderScene(null, output, { orthographic, cameraPosition })
+      renderScene(null, output, { orthographic, cameraPosition, cameraZoom })
     ));
   }
 

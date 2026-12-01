@@ -1,8 +1,11 @@
 import { playgroundExamples } from '../playground/examples.js';
 
-function port(id, code) {
+function port(id, code, controls = {}) {
   const original = playgroundExamples.find((example) => example.id === id);
-  return { ...original, id: id + '-jsx', code };
+  const params = original.params
+    .filter(({ name }) => controls[name] !== false)
+    .map(param => ({ ...param, ...controls[param.name] }));
+  return { ...original, id: id + '-jsx', code, params };
 }
 
 const lighting = `
@@ -86,7 +89,8 @@ renderScene(
   o0,
   { orthographic: "viewport" },
 );
-src(o2).blend(solid(0, 0, 0, 1), params.trail).layer(src(o0)).out(o2);
+// Keep the archive’s long persistence and apply the Trail setting gently.
+src(o2).blend(solid(0, 0, 0, 1), params.trail / 60).layer(src(o0)).out(o2);
 render(o2);
 `),
   port('points-trail', `
@@ -106,21 +110,46 @@ src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
 render(o0);
 `),
   port('terrain-displacement', `
-fbm(params.noiseScale, [0.2, 0.5, 0.1]).out(o1);
+const dots = solid(snoise(10), snoise(20)).map(-1, 1, 0, 1);
 renderScene(
   <>
-    ${lighting}
-    <fog attach="fog" args={[0xffffff, 0.1, 100]} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[2.4, 2.4, params.detail, params.detail]} />
-      <DisplacedMaterial source={o1} amount={params.displacement} wireframe={Boolean(params.wireframe)} />
+    <color attach="background" args={[1, 1, 1]} />
+    <TriodeGrid style="dots" width={500} height={500}
+      positionSignal={dots} size={2} colorSignal={solid(0, 0, 1, 1)} />
+  </>,
+  o0,
+  { orthographic: true, staticScene: true },
+);
+const heightMap = fbm(params.noiseScale, [0.5, -2, 0]).tex(o1);
+renderScene(
+  <>
+    <color attach="background" args={[0.4, 0.46, 0.73]} />
+    <ambientLight color={0x404040} intensity={0.25} />
+    <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
+    <directionalLight position={[4, 4, 0]} intensity={1.4} castShadow
+      shadow-mapSize={[512, 512]} shadow-bias={-0.0002}
+      shadow-autoUpdate={false} shadow-needsUpdate={true}
+      shadow-camera-left={-2} shadow-camera-right={2}
+      shadow-camera-top={2} shadow-camera-bottom={-2} />
+    <mesh position={[0, -0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[20, 20]} />
+      <meshLambertMaterial color={[1, 1, 1]} />
+    </mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
+      <planeGeometry args={[2, 2, params.detail, params.detail]} />
+      <DisplacedMaterial source={heightMap} colorSource={o0}
+        amount={params.displacement} wireframe={Boolean(params.wireframe)} />
     </mesh>
   </>,
   o2,
-  { cameraPosition: [0, 4.8, 3.6], controls: true },
+  { cameraPosition: [0, 5, 3], orthographic: true, controls: true, autoRotate: true, shadows: true },
 );
 render(o2);
-`),
+`, {
+    detail: { value: 250 },
+    displacement: { value: 2 },
+    noiseScale: { value: 0.7 },
+  }),
   port('orbit-cluster', `
 const group = React.createRef();
 const count = Math.max(1, Math.floor(params.count));
@@ -154,40 +183,58 @@ renderScene(
 render(o0);
 `),
   port('instanced-columns', `
+const count = Math.max(1, Math.floor(params.count));
+const grid = Math.ceil(Math.sqrt(count));
+const rows = Math.ceil(count / grid);
+const cameraZoom = Math.min(1.15, 3.6 / Math.max(grid * params.width, rows * params.depth));
+
 function Columns() {
   const mesh = React.useRef(null);
-  const count = Math.max(1, Math.floor(params.count));
   React.useLayoutEffect(() => {
-    const column = new THREE.Object3D();
-    const grid = Math.ceil(Math.sqrt(count));
-    const spacing = Math.max(params.width, params.depth) * 1.4;
+    const matrix = new THREE.Matrix4();
+    const baseHeight = 0.02;
     for (let i = 0; i < count; i++) {
       const x = i % grid;
       const z = Math.floor(i / grid);
-      const height = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
-      column.position.set((x - grid / 2) * spacing, height / 2, (z - grid / 2) * spacing);
-      column.scale.set(1, height, 1);
-      column.updateMatrix();
-      mesh.current.setMatrixAt(i, column.matrix);
+      const low = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale);
+      // The yellow FBM field supplies towers only in the low regions.
+      const rise = low < 0
+        ? noiseUtil.get2(x, z, 0, params.heightMax * 4, params.noiseScale / 2, noiseUtil.YELLOW)
+        : low;
+      const height = rise * baseHeight;
+      matrix.makeScale(1, height, 1);
+      matrix.setPosition((x - (grid - 1) / 2) * params.width, height / 2,
+        (z - (rows - 1) / 2) * params.depth);
+      mesh.current.setMatrixAt(i, matrix);
     }
     mesh.current.instanceMatrix.needsUpdate = true;
     mesh.current.computeBoundingSphere();
-  }, [count]);
+  }, []);
   return <instancedMesh ref={mesh} args={[undefined, undefined, count]}>
     <boxGeometry args={[params.width, 1, params.depth]} />
-    <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />
+    <meshLambertMaterial color={[0.42, 0.46, 0.66]} />
   </instancedMesh>;
 }
 renderScene(
   <>
-    <color attach="background" args={[0.98, 0.96, 0.9]} />
+    <color attach="background" args={[0.085, 0.095, 0.14]} />
+    <ambientLight color={0x7d8fb5} intensity={0.32} />
+    <directionalLight position={[1, 1, 0]} intensity={1.8} />
     <Columns />
   </>,
   o0,
-  { cameraPosition: [5, 5, 5], controls: true },
+  { cameraPosition: [3, 3, 3], orthographic: true, cameraZoom, controls: true },
 );
 render(o0);
-`),
+`, {
+    count: { max: 50000, value: 50000 },
+    heightMin: { label: 'Low Field Min', min: -5, max: 0, value: -2 },
+    heightMax: { value: 5 },
+    noiseScale: { value: 1 },
+    width: { value: 0.02 },
+    depth: { value: 0.02 },
+    freq: false,
+  }),
   port('noise-lines', `
 const position = solid(
   noise(params.scaleX, 0.02).map(-1, 1, 0, 1),
@@ -252,6 +299,20 @@ renderScene(
 render(o0);
 `),
   port('dots-storm', `
+// Keep the archive’s blue first cell and hash the other cells with integers.
+// The sine/fract hash in cnoise magnifies GPU-specific rounding.
+setFunction({
+  name: "dotsStormColors",
+  type: "src",
+  inputs: [{ name: "size", type: "float", default: 800 }],
+  node: (st, size, { resolution }) => {
+    const cell = st.mul(resolution).div(size).floor().toUVec2();
+    const key = cell.x.add(cell.y.mul(65537));
+    const color = TSL.vec3(TSL.hash(key), TSL.hash(key.add(17)), TSL.hash(key.add(31)));
+    const blue = TSL.vec3(0, 0.0805664, 0.5922852);
+    return TSL.vec4(key.equal(0).select(blue, color), 1);
+  },
+});
 const position = solid(
   noise(params.freq).map(-1, 1, 0, 1),
   noise(params.freq * 1.4).map(-1, 1, 0, 1),
@@ -260,12 +321,13 @@ renderScene(
   <TriodeGrid style="dots" width={params.grid} height={params.grid}
     positionSignal={position}
     size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
-    colorSignal={cnoise(params.colorScale).brightness(params.brightness)} />,
+    colorSignal={dotsStormColors(params.colorScale).brightness(params.brightness)} />,
   o1,
   { orthographic: "viewport" },
 );
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
-render(o0);
+// Draw new dots before compositing so the first frame uses the current layer.
+src(o2).blend(solid(0, 0, 0, 1), params.trail / 60).layer(src(o1)).out(o2);
+render(o2);
 `),
   port('repeat-plane', `
 function RepeatPlane() {

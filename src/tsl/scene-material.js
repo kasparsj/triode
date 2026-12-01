@@ -26,13 +26,20 @@ export function createHydraMaterial(runtime, signal, { lighting, output } = {}) 
   return { material, update: compiled.update };
 }
 
-export function createDisplacedMaterial(source, amount, wireframe) {
+export function createDisplacedMaterial(source, amount, wireframe, colorSource) {
   const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
-  const coordinates = uv();
-  const height = texture(source.getTexture(), vec2(coordinates.x, coordinates.y.oneMinus()))
-    .setUpdateMatrix(false);
+  const coordinates = vec2(uv().x, uv().y.oneMinus());
+  const height = texture(resolveTexture(source), coordinates).setUpdateMatrix(false);
+  const color = colorSource && texture(resolveTexture(colorSource), uv()).setUpdateMatrix(false);
+  if (color) material.colorNode = color.rgb;
   material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
-  return { material, update() { height.value = source.getTexture(); } };
+  return {
+    material,
+    update() {
+      height.value = resolveTexture(source);
+      if (color) color.value = resolveTexture(colorSource);
+    },
+  };
 }
 
 function closeLoop(position) {

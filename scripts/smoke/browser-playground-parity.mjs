@@ -375,6 +375,29 @@ try {
     { dimensions: lineArchive.image.dimensions },
   );
   const lineTrailResponse = compareImages(lineLongerTrail, lineShorterTrail);
+  const lineRetained = await presetSnapshot(
+    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-retained-candidate",
+    { frames: 120, dimensions: lineArchive.image.dimensions },
+  );
+  let saturatedStrokes = 0;
+  for (let offset = 0; offset < lineRetained.pixels.length; offset += 4) {
+    if (lineRetained.pixels[offset] >= 230) saturatedStrokes++;
+  }
+  assert.ok(saturatedStrokes > lineCandidate.image.visible * 15,
+    "Line Loop Thread retains a filled, bright silhouette after 120 frames");
+
+  const dotsFirst = await presetSnapshot(
+    page, site, "dots-storm-jsx", { trail: 0.03, colorScale: 2000 }, "Scene committed", "dots-first-candidate",
+    { frames: 1, dimensions: lineArchive.image.dimensions },
+  );
+  const { pixels: dotsPixels } = dotsFirst;
+  let blueDots = 0;
+  for (let offset = 0; offset < dotsPixels.length; offset += 4) {
+    if (Math.abs(dotsPixels[offset] - 38) <= 1 &&
+      Math.abs(dotsPixels[offset + 1] - 59) <= 1 &&
+      Math.abs(dotsPixels[offset + 2] - 189) <= 1) blueDots++;
+  }
+  assert.ok(blueDots > 100, "Dots Storm displays the archived blue palette on the first frame");
   assert.ok(lineTrailResponse.changedPixels > 0, "Trail changes the accumulated image");
   assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0],
     "a higher fade darkens accumulated strokes");
@@ -430,7 +453,14 @@ try {
       page, site, example, defaults, "Scene committed", original + "-candidate",
       { dimensions: old.image.dimensions },
     );
-    assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
+    if (example === "terrain-displacement-jsx" || example === "instanced-columns-jsx") {
+      const expected = params.map(({ name, min, max, step, value }) => ({
+        id: "param-" + name, min: String(min), max: String(max), step: String(step), value: String(value),
+      }));
+      assert.deepEqual(current.controls, expected, example + " exposes the restored preset controls");
+    } else {
+      assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
+    }
     assert.equal(current.controls.length, params.length);
     const first = await get();
     await page.waitForFunction((time) => window.readPlayground().time > time + 0.15, first.time);
@@ -583,7 +613,8 @@ try {
     browser: browserName, version: browser.version(), viewport, script, sha256,
     renderer: initial.renderer, baseline, baselineDimensions, parity, audio: newAudio, ports,
     bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
-    lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse },
+    lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse, saturatedStrokes },
+    dotsStorm: { firstFrame: dotsFirst.image, blueDots },
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },
     capture: {
