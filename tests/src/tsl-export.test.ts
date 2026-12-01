@@ -434,6 +434,37 @@ it('does not let a dead GLSL macro hide a real generated forward use', () => {
     .toThrow('Signal function uses GLSL struct Sample before its native declaration');
 });
 
+it.each([false, true])('uses reachable GLSL scope when branches share an opening brace %s', sharedBrace => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const declaration = 'struct Sample { float value; };';
+  const arms = (guard: string, a: string, b: string) => `#if ${guard}
+${a}${sharedBrace ? '' : ' {'}
+#else
+${b}${sharedBrace ? '' : ' {'}
+#endif${sharedBrace ? '\n{' : ''}`;
+  const emit = (prelude: string) => {
+    const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl(prelude)]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(native(Sample(st.x)), st.y, 0, 1) }],
+    ]);
+    return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  };
+  const moduleMember = `${arms('1', 'struct Frame', 'float inactive()')}\nSample data;\n};`;
+  expect(() => emit(`${moduleMember}\n${declaration}`))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+  expect(emit(`${declaration}\n${moduleMember}`)).toContain(moduleMember);
+  const localShadow = `${arms('1', 'float localValue()', 'struct Inactive')}
+struct Sample { float x; };
+Sample data = Sample(0.25);
+return data.x;
+}`;
+  expect(emit(`${localShadow}\n${declaration}`)).toContain(localShadow);
+  const mixed = moduleMember.replace('#if 1', '#if USE_STRUCT');
+  expect(() => emit(`${mixed}\n${declaration}`))
+    .toThrow('Signal function cannot determine native shader struct scope for Sample');
+});
+
 it.each([
   { name: 'direct', prelude: '' },
   { name: 'after conditional branches', prelude: `#if 1

@@ -91,6 +91,11 @@ function literalGuard(words) {
   return start === end ? words[start] : undefined;
 }
 
+function commonBranchFlag(exits, key) {
+  const flag = exits[0][key];
+  return exits.every(exit => exit[key] === flag) ? flag : undefined;
+}
+
 function nativeTypes(tokens, language) {
   const definitions = new Map();
   const macros = new Map();
@@ -98,6 +103,7 @@ function nativeTypes(tokens, language) {
   const failScope = () => { throw new TypeError('Signal function cannot determine native shader struct scope'); };
   let scope = 0;
   let functionBody = false;
+  let afterFunctionHeader = false;
   let lastPrecision = -1;
   let prior;
   let beforePrior;
@@ -117,15 +123,27 @@ function nativeTypes(tokens, language) {
     if (glslConditionStart.has(directive)) {
       // Only rule out branches with a literal guard. Other conditions may be active.
       const literal = directive === 'if' ? literalGuard(words) : undefined;
-      branches.push({ start: scope, functionBody, prior, beforePrior, ends: new Set(), hasElse: false,
+      branches.push({ start: scope, functionBody, afterFunctionHeader, prior, beforePrior,
+        ends: new Set(), reachableExits: [], hasElse: false,
         parentActive: active, active: active && literal !== '0', mayReachNext: literal !== '1' });
     } else if (glslConditionChange.has(directive)) {
       const current = branches.at(-1);
       if (!current) failScope();
       current.ends.add(scope);
+      if (current.active) current.reachableExits.push({ functionBody, afterFunctionHeader, prior, beforePrior });
       if (directive === 'endif') {
         if (!current.hasElse) current.ends.add(current.start);
         if (current.ends.size !== 1) failScope();
+        const exits = current.reachableExits;
+        if (!current.hasElse && current.parentActive && current.mayReachNext) {
+          const { functionBody, afterFunctionHeader, prior, beforePrior } = current;
+          exits.push({ functionBody, afterFunctionHeader, prior, beforePrior });
+        }
+        if (exits.length) {
+          functionBody = commonBranchFlag(exits, 'functionBody');
+          afterFunctionHeader = commonBranchFlag(exits, 'afterFunctionHeader');
+          ({ prior, beforePrior } = exits.at(-1));
+        }
         branches.pop();
       } else {
         if (directive === 'else') current.hasElse = true;
@@ -134,6 +152,7 @@ function nativeTypes(tokens, language) {
         current.mayReachNext &&= literal !== '1';
         scope = current.start;
         functionBody = current.functionBody;
+        afterFunctionHeader = current.afterFunctionHeader;
         prior = current.prior;
         beforePrior = current.beforePrior;
       }
@@ -160,7 +179,7 @@ function nativeTypes(tokens, language) {
         });
       }
       if (token === '{') {
-        if (scope === 0) functionBody = prior?.token === ')';
+        if (scope === 0) functionBody = afterFunctionHeader;
         scope++;
       }
       if (token === '}') {
@@ -169,6 +188,7 @@ function nativeTypes(tokens, language) {
       }
       beforePrior = prior;
       prior = entry;
+      afterFunctionHeader = token === ')';
     }
   }
   if (scope !== 0 || branches.length !== 0) failScope();
@@ -269,6 +289,9 @@ function validateNativeStructOrder(tokens, native, names, generatedRanges) {
     const unnamedParameter = parameters === 1 && (following === ')' || following === ',') &&
       (previous === '(' || previous === ',' || glslParameterQualifiers.has(previous));
     if (unnamedParameter || following === '(' || glslIdentifier.test(following ?? '')) {
+      if (functionBody === undefined && !inGeneratedHelper) {
+        throw new TypeError(`Signal function cannot determine native shader struct scope for ${name}`);
+      }
       throw new TypeError(`Signal function uses GLSL struct ${name} before its native declaration`);
     }
   }
