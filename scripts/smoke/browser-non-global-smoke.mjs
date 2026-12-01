@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
+import { build } from "vite";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +24,7 @@ const FIREFOX_WEBGL_FAILURE_PATTERNS = [
   /_initThree@/i,
 ];
 const smokePath = "/__non_global_2d_smoke__.html";
+const esmProbePath = "/__triode_package_probe__.js";
 
 const launchers = {
   chromium,
@@ -49,6 +51,29 @@ const contentTypes = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
 };
+
+const { output } = await build({
+  configFile: false,
+  root: rootDir,
+  define: { global: "globalThis" },
+  logLevel: "error",
+  plugins: [{
+    name: "triode-package-probe",
+    resolveId: (id) => id === "virtual:triode-package-probe" ? "\0" + id : null,
+    load: (id) => id === "\0virtual:triode-package-probe"
+      ? 'export { default } from "triode"; export * as TSL from "three/tsl";'
+      : null,
+  }],
+  build: {
+    target: "esnext",
+    write: false,
+    rollupOptions: {
+      input: "virtual:triode-package-probe",
+      preserveEntrySignatures: "strict",
+      output: { inlineDynamicImports: true },
+    },
+  },
+});
 
 const smokeHtml = `<!doctype html>
 <html lang="en">
@@ -100,7 +125,7 @@ const smokeHtml = `<!doctype html>
         canvasCount: 0
       };
       try {
-        const hydra = new Triode({ detectAudio: false });
+        const hydra = await Triode.create({ detectAudio: false });
         const H = hydra.synth;
         window.__smoke.defaultMakeGlobalDisabled = hydra.makeGlobal === false;
         window.__smoke.friendlyAliasTexMatches = H.tex === H.tx;
@@ -125,9 +150,24 @@ const smokeHtml = `<!doctype html>
         hydra.liveGlobals(true);
         inspect(hydra);
         hydra.liveGlobals(false);
-        const { default: PackageEntry } = await import('/src/package-entry.js');
-        const esm = new PackageEntry({ autoLoop: false, detectAudio: false, enableStreamCapture: false });
-        try { inspect(esm); } finally { esm.dispose(); esm.canvas.remove(); }
+        const { default: PackageEntry, TSL } = await import('${esmProbePath}');
+        const esm = await PackageEntry.create({ autoLoop: false, detectAudio: false, enableStreamCapture: false });
+        try {
+          inspect(esm);
+          esm.synth.setFunction({
+            name: 'packageColor', type: 'color', inputs: [],
+            node: (color) => TSL.Fn(() => {
+              const result = TSL.vec4(color).toVar();
+              TSL.If(result.r.greaterThan(0.5), () => result.g.assign(1));
+              return result;
+            })(),
+          });
+          esm.synth.solid3(esm.synth.vec3(1, 0, 0)).packageColor().out(esm.o[0]);
+          esm.tick(16);
+          const pixel = document.createElement('canvas').getContext('2d');
+          pixel.drawImage(esm.canvas, 0, 0);
+          window.__smoke.packageControlFlow = Array.from(pixel.getImageData(0, 0, 1, 1).data);
+        } finally { esm.dispose(); esm.canvas.remove(); }
         window.__smoke.retiredApiAbsent = true;
         let onFrameCalls = 0;
         let onFrameDt = null;
@@ -224,7 +264,7 @@ const smokeHtml = `<!doctype html>
         window.__smoke.hasGridGeometryAfterDispose = typeof window.GridGeometry === 'function'
         window.__smoke.hasMathMapAfterDispose = typeof Math.map === 'function'
 
-        const reboundRuntime = new Triode({
+        const reboundRuntime = await Triode.create({
           canvas: reusedCanvas,
           detectAudio: false,
           makeGlobal: false,
@@ -254,7 +294,7 @@ const smokeHtml = `<!doctype html>
         const legacyCanvas = document.createElement('canvas')
         legacyCanvas.width = 320
         legacyCanvas.height = 240
-        const legacyRuntime = new Triode({
+        const legacyRuntime = await Triode.create({
           canvas: legacyCanvas,
           detectAudio: false,
           autoLoop: false,
@@ -296,12 +336,25 @@ const resolvePath = (requestPath) => {
 const server = createServer(async (req, res) => {
   try {
     const urlPath = req.url || "/";
+    if (urlPath === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
     if (urlPath.split("?")[0] === smokePath) {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
       });
       res.end(smokeHtml);
+      return;
+    }
+
+    if (urlPath === esmProbePath) {
+      res.writeHead(200, {
+        "content-type": contentTypes[".js"],
+        "cache-control": "no-store",
+      });
+      res.end(output[0].code);
       return;
     }
 
@@ -339,7 +392,13 @@ const closeServer = () =>
 const port = await listen();
 const url = `http://127.0.0.1:${port}${smokePath}`;
 
-const browser = await launchers[browserName].launch({ headless: true });
+const headedFirefox = browserName === "firefox" && process.platform === "linux" && Boolean(process.env.DISPLAY);
+const browser = await launchers[browserName].launch({
+  headless: !headedFirefox,
+  ...(headedFirefox ? {
+    firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true },
+  } : {}),
+});
 const page = await browser.newPage();
 const errors = [];
 
@@ -498,6 +557,7 @@ try {
       "Expected H.noise transform generator to remain available alongside module aliases",
     );
     assert.equal(diagnostics.retiredApiAbsent, true);
+    assert.deepEqual(diagnostics.packageControlFlow, [255, 255, 0, 255]);
     assert.equal(
       diagnostics.onFrameHookWorks,
       true,

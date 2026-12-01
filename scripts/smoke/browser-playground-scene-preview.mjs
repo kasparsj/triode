@@ -18,8 +18,8 @@ try {
   const response = await page.goto(url);
   assert.equal(response.status(), 200);
   const editor = page.getByLabel("Scene cue");
-  const build = await page.locator('script[type="module"]').getAttribute("src");
-  const get = () => page.evaluate(() => window.inspectTriodePreview());
+  const build = await page.locator('body script[type="module"]').getAttribute("src");
+  const get = () => page.evaluate(() => window.sampleTriodePreview());
   const awaitStatus = (expected) => page.waitForFunction(
     (text) => document.querySelector("output").textContent.includes(text),
     expected, { timeout: 8000 },
@@ -69,7 +69,7 @@ try {
   await run("JSX mount", original.replace("function Spin() {", "function Spin() { throw new Error('bad JSX render');"),
     "JSX: bad JSX render", true);
   await run("Invalid shader", original.replace("<TriodeMaterial signal={src(o1)} />",
-    '<shaderMaterial fragmentShader="bad glsl;" />'), "Shader:", true);
+    '<nodeMaterial fragmentNode={TSL.expression("triode_undefined_value", "vec4")} />'), "Shader:", true);
 
   const firstDraw = original.replace("const cube", "let draws = 0;\nconst cube")
     .replace("<mesh ref={cube}>",

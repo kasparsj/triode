@@ -85,8 +85,8 @@ const smokeHtml = `<!doctype html>
         root.appendChild(canvasA);
         root.appendChild(canvasB);
 
-        const hydraA = new Triode({ detectAudio: false, makeGlobal: false, autoLoop: false, canvas: canvasA });
-        const hydraB = new Triode({ detectAudio: false, makeGlobal: false, autoLoop: false, canvas: canvasB });
+        const hydraA = await Triode.create({ detectAudio: false, makeGlobal: false, autoLoop: false, canvas: canvasA });
+        const hydraB = await Triode.create({ detectAudio: false, makeGlobal: false, autoLoop: false, canvas: canvasB });
         const A = hydraA.synth;
         const B = hydraB.synth;
 
@@ -118,10 +118,11 @@ const smokeHtml = `<!doctype html>
         A.render(A.o0);
         B.render(B.o0);
         const sample = (runtime) => {
-          const gl = runtime.renderer.getContext();
-          const pixel = new Uint8Array(4);
-          gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-          return pixel.join(',');
+          const sampleCanvas = document.createElement('canvas');
+          sampleCanvas.width = sampleCanvas.height = 1;
+          const context = sampleCanvas.getContext('2d');
+          context.drawImage(runtime.canvas, 16, 16, 1, 1, 0, 0, 1, 1);
+          return context.getImageData(0, 0, 1, 1).data.join(',');
         };
         hydraA.tick(16);
         hydraB.tick(16);
@@ -143,13 +144,13 @@ const smokeHtml = `<!doctype html>
         const originalGetCode = window.getCode;
         const originalGridGeometry = window.GridGeometry;
         const originalMathMap = Math.map;
-        const hydraGlobalA = new Triode({
+        const hydraGlobalA = await Triode.create({
           detectAudio: false,
           makeGlobal: true,
           autoLoop: false,
           canvas: globalCanvasA
         });
-        const hydraGlobalB = new Triode({
+        const hydraGlobalB = await Triode.create({
           detectAudio: false,
           makeGlobal: true,
           autoLoop: false,
@@ -200,6 +201,10 @@ const resolvePath = (requestPath) => {
 const server = createServer(async (req, res) => {
   try {
     const urlPath = req.url || "/";
+    if (urlPath === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
     if (urlPath.split("?")[0] === smokePath) {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
@@ -243,7 +248,13 @@ const closeServer = () =>
 const port = await listen();
 const url = `http://127.0.0.1:${port}${smokePath}`;
 
-const browser = await launchers[browserName].launch({ headless: true });
+const headedFirefox = browserName === "firefox" && process.platform === "linux" && Boolean(process.env.DISPLAY);
+const browser = await launchers[browserName].launch({
+  headless: !headedFirefox,
+  ...(headedFirefox ? {
+    firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true },
+  } : {}),
+});
 const page = await browser.newPage();
 const errors = [];
 

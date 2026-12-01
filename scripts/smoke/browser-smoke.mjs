@@ -54,6 +54,10 @@ const resolvePath = (requestPath) => {
 const server = createServer(async (req, res) => {
   try {
     const urlPath = req.url || "/";
+    if (urlPath === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
     const filePath = resolvePath(
       urlPath === "/" ? "/examples/quickstart.html" : urlPath,
     );
@@ -90,7 +94,13 @@ const closeServer = () =>
 const port = await listen();
 const url = `http://127.0.0.1:${port}/examples/quickstart.html`;
 
-const browser = await launchers[browserName].launch({ headless: true });
+const headedFirefox = browserName === "firefox" && process.platform === "linux" && Boolean(process.env.DISPLAY);
+const browser = await launchers[browserName].launch({
+  headless: !headedFirefox,
+  ...(headedFirefox ? {
+    firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true },
+  } : {}),
+});
 const page = await browser.newPage();
 const errors = [];
 

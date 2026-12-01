@@ -5,9 +5,9 @@ triode is distributed from this repository (Git tags and release artifacts).
 ## Browser script tag
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/kasparsj/triode@v1.0.0/dist/triode.js"></script>
-<script>
-  const triode = new Triode({ detectAudio: false, makeGlobal: true });
+<script src="./dist/triode.js"></script>
+<script type="module">
+  const triode = await Triode.create({ detectAudio: false, makeGlobal: true });
   osc(8, 0.1, 0.8).render();
 </script>
 ```
@@ -15,13 +15,13 @@ triode is distributed from this repository (Git tags and release artifacts).
 ## npm + bundler
 
 ```bash
-npm i github:kasparsj/triode#v1.0.0 three
+npm install /path/to/triode
 ```
 
 ```js
 import Triode from "triode";
 
-const triode = new Triode({
+const triode = await Triode.create({
   detectAudio: false,
   makeGlobal: false,
 });
@@ -32,6 +32,7 @@ H.osc(8, 0.1, 0.8).render();
 
 ## Runtime expectations
 
+- Await `Triode.create(options)` before creating chains, resizing, or ticking. Inspect `triode.rendering` for the selected backend and adapter.
 - Browser runtime only (`window` + `document` are required at runtime).
 - For host apps and multiple instances, prefer `makeGlobal: false`.
 - For rapid sketching, use `makeGlobal: true`.

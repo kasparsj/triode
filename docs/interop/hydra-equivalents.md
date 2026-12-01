@@ -25,14 +25,14 @@ For a JSX material bridge, see the [first patch](../getting-started/first-patch.
 Hydra-style global workflow in triode:
 
 ```js
-const triode = new Triode({ makeGlobal: true });
+const triode = await Triode.create({ makeGlobal: true });
 osc().render();
 ```
 
 triode host-safe workflow:
 
 ```js
-const triode = new Triode({ makeGlobal: false });
+const triode = await Triode.create({ makeGlobal: false });
 const H = triode.synth;
 H.osc().render();
 ```

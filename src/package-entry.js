@@ -1,15 +1,6 @@
 if (typeof window === 'undefined' || typeof document === 'undefined') {
-  throw new Error(
-    'triode is browser-only at runtime. Import it from a browser context (script tag or browser bundler entry).'
-  )
+  throw new Error('triode is browser-only at runtime. Import it from a browser context or use triode/graph.');
 }
 
-await import('../dist/triode.js')
-
-const Triode =
-  globalThis.Triode ||
-  (typeof window !== "undefined" ? window.Triode : undefined) ||
-  globalThis.Hydra ||
-  (typeof window !== "undefined" ? window.Hydra : undefined);
-
-export default Triode
+const { default: Triode } = await import('./triode-synth.js');
+export default Triode;

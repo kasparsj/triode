@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 ### Added
+- One TSL rendering pipeline through Three.js WebGPURenderer, with automatic WebGL 2 fallback and a renderer-independent `triode/graph` entry point.
+- A checked local build route for the pinned final GLSL JSX Playground, including original shader source and share parameters.
 - GitHub Pages site build pipeline (`npm run site:build`) that generates docs and runnable example pages from repository sources.
 - GitHub Pages deployment workflow (`.github/workflows/pages.yml`) for automatic publishing on `main`.
 - Cross-browser smoke tests (`npm run test:smoke:browser`) using Playwright Chromium and Firefox against `examples/quickstart.html`.
@@ -17,6 +19,8 @@
   - `npm run format:check`
 
 ### Changed
+- Initialize library clients with `await Triode.create(options)`. The `rendering` property reports the actual backend and adapter.
+- Define custom transforms with `setFunction({ name, type, inputs, node })`. Raw GLSL and composer effects run in the archived editor. WebGL 1, shader precision options, and the GLSL registry package entry were removed.
 - Package name is now `triode` (repository distribution remains Git tags + GitHub artifacts).
 - Browser bundle filename is now `dist/triode.js` (replacing `dist/hydra-synth.js`).
 - Documentation now positions triode as a standalone 3D live coding engine with Hydra editor/REPL drop-in compatibility.
@@ -25,6 +29,8 @@
 - Runtime docs now explicitly define browser-only package execution and non-global mode usage.
 
 ### Fixed
+- Restored the sketch color, vector, matrix and coordinate helpers.
+- Fixed custom combine callback arguments, portable graph output references and TypeScript support for built-in graph chains.
 - Removed implicit `hydraSynth` global runtime coupling from 3D internals by introducing explicit runtime context wiring.
 - Fixed source canvas resize behavior when only one dimension changes.
 - Fixed camera resize listener binding/removal mismatch in mixins.

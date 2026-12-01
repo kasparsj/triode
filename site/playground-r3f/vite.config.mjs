@@ -2,7 +2,6 @@ import { fileURLToPath } from 'node:url';
 import stock from '../../vite.config.js';
 
 export default {
-  plugins: stock.plugins,
   define: stock.define,
   resolve: { dedupe: ['three', 'react', 'react-dom'] },
   base: './',

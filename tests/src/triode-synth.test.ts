@@ -95,9 +95,8 @@ describe('triode-synth deterministic tick and non-fatal errors', () => {
       o: [{ tick: vi.fn() }],
       _drawOutputs: TriodeRenderer.prototype._drawOutputs,
       isRenderingAll: false,
-      renderAll: { enabled: true },
-      renderFbo: { enabled: false },
-      composer: { render: vi.fn() },
+      frameState: TriodeRenderer.prototype.frameState,
+      presentation: { draw: vi.fn() },
       saveFrame: false,
       canvasToImage: vi.fn(),
       _handleRuntimeError: vi.fn(),
@@ -114,9 +113,8 @@ describe('triode-synth deterministic tick and non-fatal errors', () => {
     expect(runtime.synth.stats.fps).toBe(2)
     expect(runtime.s[0].tick).toHaveBeenCalledWith(4.2)
     expect(runtime.o[0].tick).toHaveBeenCalledTimes(1)
-    expect(runtime.composer.render).toHaveBeenCalledTimes(1)
-    expect(runtime.renderFbo.enabled).toBe(true)
-    expect(runtime.renderAll.enabled).toBe(false)
+    expect(runtime.presentation.draw).toHaveBeenCalledTimes(1)
+    expect(runtime.presentation.draw).toHaveBeenCalledWith(undefined, undefined, runtime.o, false)
     expect(runtime._handleRuntimeError).toHaveBeenNthCalledWith(
       1,
       updateError,
@@ -347,7 +345,7 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
       },
       s: [{ clear: vi.fn() }],
       o: [{ dispose: vi.fn() }],
-      composer: { dispose: vi.fn() },
+      presentation: { dispose: vi.fn() },
       renderer: { dispose: vi.fn() },
       sandbox: { destroy: vi.fn() },
       _restoreGlobalHelpers: vi.fn(),
@@ -369,7 +367,7 @@ describe('triode-synth reset/dispose/hot-reload controls', () => {
     expect(trackStop).toHaveBeenCalledTimes(1)
     expect(runtime.s[0].clear).toHaveBeenCalledTimes(1)
     expect(runtime.o[0].dispose).toHaveBeenCalledTimes(1)
-    expect(runtime.composer.dispose).toHaveBeenCalledTimes(1)
+    expect(runtime.presentation.dispose).toHaveBeenCalledTimes(1)
     expect(runtime.renderer.dispose).toHaveBeenCalledTimes(1)
     expect(runtime.sandbox.destroy).toHaveBeenCalledTimes(1)
     expect(runtime.canvas._triodeInputRuntime).toBeNull()

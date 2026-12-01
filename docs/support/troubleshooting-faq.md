@@ -28,7 +28,7 @@ You are likely in non-global mode.
 
 Use either:
 
-- `new Triode({ makeGlobal: true })`, or
+- `await Triode.create({ makeGlobal: true })`, or
 - `const H = triode.synth; H.osc(...)`.
 
 ### How do I preserve object identity while livecoding?

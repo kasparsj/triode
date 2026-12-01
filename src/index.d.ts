@@ -1,3 +1,5 @@
+import type { SignalGraph, SignalTransformDefinition } from './graph/index.js';
+
 export interface TriodeOptions {
   pb?: unknown;
   width?: number;
@@ -11,15 +13,14 @@ export interface TriodeOptions {
   argPolicy?: TriodeArgPolicy;
   arrayHelpers?: TriodeArrayHelpersMode;
   enableStreamCapture?: boolean;
-  webgl?: 1 | 2;
+  forceWebGL?: boolean;
   canvas?: HTMLCanvasElement;
-  precision?: "lowp" | "mediump" | "highp";
   onError?: TriodeRuntimeErrorHandler;
   liveMode?: TriodeLiveMode;
   clock?: TriodeClock;
   adapters?: Partial<TriodeRuntimeAdapters>;
   legacy?: boolean;
-  extendTransforms?: Record<string, unknown> | Array<Record<string, unknown>>;
+  extendTransforms?: TriodeTransformDefinition | TriodeTransformDefinition[];
 }
 
 export interface TriodeClock {
@@ -29,7 +30,7 @@ export interface TriodeClock {
 }
 
 export interface TriodeRuntimeAdapters {
-  createLoop(tick: (dt: number) => void): { start: () => void; stop?: () => void };
+  createLoop(tick: (dt: number) => void, renderer: unknown): { start: () => void; stop?: () => void };
   createAudio(options: Record<string, unknown>): unknown;
   createVideoRecorder(stream: unknown): unknown;
   captureCanvasStream(canvas: HTMLCanvasElement, fps?: number): unknown;
@@ -41,10 +42,8 @@ export interface TriodeRuntimeAdapters {
     makeGlobal: boolean,
     userProps: string[],
   ): unknown;
-  createRenderer(options: Record<string, unknown>): unknown;
-  createComposer(renderer: unknown): unknown;
-  createShaderMaterial(options: Record<string, unknown>): unknown;
-  createShaderPass(material: unknown): unknown;
+  createRenderer(canvas: HTMLCanvasElement, options: Record<string, unknown>): Promise<unknown> | unknown;
+  createPresentation(): { draw: (...args: unknown[]) => void; dispose: () => void };
 }
 
 export interface TriodeStats {
@@ -89,7 +88,9 @@ export interface TriodeResetOptions {
   sources?: boolean;
 }
 
-export type TriodeModuleMethod = (...args: unknown[]) => unknown;
+export type TriodeModuleMethod = {
+  call(...args: unknown[]): unknown;
+}['call'];
 export interface TriodeModuleApi {
   [key: string]: TriodeModuleMethod;
 }
@@ -97,7 +98,6 @@ export interface TriodeModuleApi {
 export interface TriodeTransformRenderOptions {
   renderTarget?: unknown;
   autoClear?: number | Record<string, unknown>;
-  fx?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -107,23 +107,13 @@ export interface TriodeRenderCallOptions extends TriodeTransformRenderOptions {
   target?: unknown;
 }
 
-export interface TriodeTransformDefinition {
-  name: string;
-  type: string;
-  inputs?: Array<{
-    name: string;
-    type: string;
-    default?: unknown;
-  }>;
-  glsl?: string;
-  glsl300?: string;
-  vert?: string;
-  primitive?: string;
-  returnType?: string;
-  [key: string]: unknown;
+export interface TriodeTransformDefinition extends SignalTransformDefinition {
+  node: (...args: any[]) => any;
+  returnType?: 'float' | 'vec2' | 'vec3' | 'vec4';
 }
 
 export interface TriodeTransformChain {
+  toGraph(): SignalGraph;
   out(
     output?: unknown | TriodeRenderCallOptions,
     options?: TriodeTransformRenderOptions,
@@ -158,6 +148,20 @@ export interface TriodeGuiApi extends TriodeModuleApi {
     gui?: unknown,
   ): Promise<Record<string, unknown>>;
 }
+
+interface SketchVector2 {
+  x: number;
+  y: number;
+  clone(): this;
+  toArray(): number[];
+}
+interface SketchVector3 extends SketchVector2 {
+  z: number;
+}
+interface SketchVector4 extends SketchVector3 {
+  w: number;
+}
+type SketchVectorInput<Vector> = number | readonly number[] | Vector;
 
 export interface TriodeSynthApi {
   time: number;
@@ -197,6 +201,20 @@ export interface TriodeSynthApi {
   osc: TriodeTransformFactory;
   noise: TriodeTransformFactory;
   solid: TriodeTransformFactory;
+  solid2: TriodeTransformFactory;
+  solid3: TriodeTransformFactory;
+  color: (...args: unknown[]) => { r: number; g: number; b: number };
+  vec2: (x?: SketchVectorInput<SketchVector2>, y?: number) => SketchVector2;
+  vec3: (x?: SketchVectorInput<SketchVector3>, y?: number, z?: number) => SketchVector3;
+  vec4: (x: SketchVectorInput<SketchVector4>, y?: number, z?: number, w?: number) => SketchVector4;
+  box3: (min?: SketchVector3, max?: SketchVector3) => { min: SketchVector3; max: SketchVector3 };
+  quat: (x?: number, y?: number, z?: number, w?: number) => { x: number; y: number; z: number; w: number };
+  mat4: (...args: number[]) => { elements: number[] };
+  euler: (x?: number, y?: number, z?: number, order?: string) => { x: number; y: number; z: number; order: string };
+  sx: (x: number, width?: number) => number;
+  sy: (y: number, height?: number) => number;
+  xy: (x: number | SketchVector2, y?: number, width?: number, height?: number) => SketchVector2;
+  xyz: (x: number | SketchVector3, y?: number, z?: number, width?: number, height?: number) => SketchVector3;
   src: TriodeTransformFactory;
   tx: TriodeTextureApi;
   rnd: TriodeModuleApi;
@@ -212,7 +230,12 @@ export interface TriodeSynthApi {
 }
 
 declare class TriodeRenderer {
-  constructor(options?: TriodeOptions);
+  private constructor();
+  static create(options?: TriodeOptions): Promise<TriodeRenderer>;
+  readonly rendering: {
+    backend: 'webgpu' | 'webgl2';
+    adapter: string | { vendor: string; architecture: string; device: string; description: string; isFallbackAdapter: boolean };
+  };
   readonly synth: TriodeSynthApi;
   readonly liveMode: TriodeLiveMode;
   readonly legacy: boolean;

@@ -18,9 +18,7 @@ describe('runtime adapters', () => {
       'createGeneratorFactory',
       'createSandbox',
       'createRenderer',
-      'createComposer',
-      'createShaderMaterial',
-      'createShaderPass',
+      'createPresentation',
     ]
 
     methods.forEach((name) => {

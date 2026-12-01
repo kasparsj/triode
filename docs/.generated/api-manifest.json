@@ -12,9 +12,8 @@
     "argPolicy",
     "arrayHelpers",
     "enableStreamCapture",
-    "webgl",
+    "forceWebGL",
     "canvas",
-    "precision",
     "onError",
     "liveMode",
     "clock",
@@ -23,7 +22,6 @@
     "extendTransforms"
   ],
   "triodeRendererMembers": [
-    "constructor",
     "eval",
     "getScreenImage",
     "hush",
@@ -77,6 +75,20 @@
     "osc",
     "noise",
     "solid",
+    "solid2",
+    "solid3",
+    "color",
+    "vec2",
+    "vec3",
+    "vec4",
+    "box3",
+    "quat",
+    "mat4",
+    "euler",
+    "sx",
+    "sy",
+    "xy",
+    "xyz",
     "src",
     "tx",
     "rnd",
@@ -90,6 +102,7 @@
     "math"
   ],
   "transformChainMembers": [
+    "toGraph",
     "out",
     "render",
     "autoClear",
@@ -160,18 +173,13 @@
       "description": ""
     },
     {
-      "name": "webgl",
-      "signature": "webgl?: 1 | 2",
+      "name": "forceWebGL",
+      "signature": "forceWebGL?: boolean",
       "description": ""
     },
     {
       "name": "canvas",
       "signature": "canvas?: HTMLCanvasElement",
-      "description": ""
-    },
-    {
-      "name": "precision",
-      "signature": "precision?: \"lowp\" | \"mediump\" | \"highp\"",
       "description": ""
     },
     {
@@ -201,16 +209,11 @@
     },
     {
       "name": "extendTransforms",
-      "signature": "extendTransforms?: Record<string, unknown> | Array<Record<string, unknown>>",
+      "signature": "extendTransforms?: TriodeTransformDefinition | TriodeTransformDefinition[]",
       "description": ""
     }
   ],
   "triodeRendererEntries": [
-    {
-      "name": "constructor",
-      "signature": "constructor(options?: TriodeOptions)",
-      "description": ""
-    },
     {
       "name": "eval",
       "signature": "eval(code: string, options?: TriodeEvalOptions): void",
@@ -469,6 +472,76 @@
       "description": ""
     },
     {
+      "name": "solid2",
+      "signature": "solid2: TriodeTransformFactory",
+      "description": ""
+    },
+    {
+      "name": "solid3",
+      "signature": "solid3: TriodeTransformFactory",
+      "description": ""
+    },
+    {
+      "name": "color",
+      "signature": "color: (...args: unknown[]) => { r: number; g: number; b: number }",
+      "description": ""
+    },
+    {
+      "name": "vec2",
+      "signature": "vec2: (x?: SketchVectorInput<SketchVector2>, y?: number) => SketchVector2",
+      "description": ""
+    },
+    {
+      "name": "vec3",
+      "signature": "vec3: (x?: SketchVectorInput<SketchVector3>, y?: number, z?: number) => SketchVector3",
+      "description": ""
+    },
+    {
+      "name": "vec4",
+      "signature": "vec4: (x: SketchVectorInput<SketchVector4>, y?: number, z?: number, w?: number) => SketchVector4",
+      "description": ""
+    },
+    {
+      "name": "box3",
+      "signature": "box3: (min?: SketchVector3, max?: SketchVector3) => { min: SketchVector3; max: SketchVector3 }",
+      "description": ""
+    },
+    {
+      "name": "quat",
+      "signature": "quat: (x?: number, y?: number, z?: number, w?: number) => { x: number; y: number; z: number; w: number }",
+      "description": ""
+    },
+    {
+      "name": "mat4",
+      "signature": "mat4: (...args: number[]) => { elements: number[] }",
+      "description": ""
+    },
+    {
+      "name": "euler",
+      "signature": "euler: (x?: number, y?: number, z?: number, order?: string) => { x: number; y: number; z: number; order: string }",
+      "description": ""
+    },
+    {
+      "name": "sx",
+      "signature": "sx: (x: number, width?: number) => number",
+      "description": ""
+    },
+    {
+      "name": "sy",
+      "signature": "sy: (y: number, height?: number) => number",
+      "description": ""
+    },
+    {
+      "name": "xy",
+      "signature": "xy: (x: number | SketchVector2, y?: number, width?: number, height?: number) => SketchVector2",
+      "description": ""
+    },
+    {
+      "name": "xyz",
+      "signature": "xyz: (x: number | SketchVector3, y?: number, z?: number, width?: number, height?: number) => SketchVector3",
+      "description": ""
+    },
+    {
       "name": "src",
       "signature": "src: TriodeTransformFactory",
       "description": ""
@@ -525,6 +598,11 @@
     }
   ],
   "transformChainEntries": [
+    {
+      "name": "toGraph",
+      "signature": "toGraph(): SignalGraph",
+      "description": ""
+    },
     {
       "name": "out",
       "signature": "out( output?: unknown | TriodeRenderCallOptions, options?: TriodeTransformRenderOptions, ): TriodeTransformChain",
@@ -649,11 +727,11 @@
     ]
   },
   "counts": {
-    "constructorOptions": 21,
-    "triodeRendererMembers": 15,
-    "triodeSynthMembers": 48,
-    "transformChainMembers": 7,
+    "constructorOptions": 20,
+    "triodeRendererMembers": 14,
+    "triodeSynthMembers": 62,
+    "transformChainMembers": 8,
     "modules": 7,
-    "transforms": 69
+    "transforms": 68
   }
 }

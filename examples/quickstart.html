@@ -20,8 +20,8 @@
   </head>
   <body>
     <script src="../dist/triode.js"></script>
-    <script>
-      const triode = new Triode({ detectAudio: false, makeGlobal: true })
+    <script type="module">
+      const triode = await Triode.create({ detectAudio: false, makeGlobal: true })
       osc(8, 0.1, 0.8).render()
     </script>
   </body>

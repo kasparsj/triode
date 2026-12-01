@@ -4,7 +4,7 @@ This page documents behavior that is easy to misread when jumping between Hydra-
 
 ## Rotation units
 
-- `rotate(angle, speed)` in the GLSL coord chain uses **degrees** for `angle` (legacy behavior).
+- `rotate(angle, speed)` in a signal chain uses **degrees** for `angle` (legacy behavior).
 - `rotateDeg(angle, speed)` is an explicit degrees version (same behavior as `rotate`).
 - `rotateRad(angle, speed)` is an explicit radians version (no degree conversion).
 - `rotate` and `rotateDeg` convert `angle` to radians internally before applying rotation.
@@ -44,7 +44,7 @@ Behavior:
 `render(...)`/`out(...)` support both signatures:
 
 - positional: `.render(output, options)`
-- object: `.render({ to, target, fx, ... })`
+- object: `.render({ to, target, ... })`
 
 Mappings:
 

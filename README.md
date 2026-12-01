@@ -43,8 +43,8 @@ Load the distribution in a browser and run a Hydra-style synth:
 
 ```html
 <script src="./dist/triode.js"></script>
-<script>
-  const triode = new Triode({ detectAudio: false, makeGlobal: true });
+<script type="module">
+  const triode = await Triode.create({ detectAudio: false, makeGlobal: true });
   osc(8, 0.1, 0.8).rotateDeg(45).out(o0);
   render(o0);
 </script>

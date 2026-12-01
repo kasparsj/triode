@@ -9,12 +9,11 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "import": "./src/package-entry.js",
-      "require": "./dist/triode.js"
+      "import": "./src/package-entry.js"
     },
-    "./src/glsl/glsl-functions.js": {
-      "import": "./src/glsl/glsl-functions.js",
-      "require": "./src/glsl/glsl-functions.js"
+    "./graph": {
+      "types": "./src/graph/index.d.ts",
+      "import": "./src/graph/index.js"
     }
   },
   "unpkg": "./dist/triode.js",
@@ -49,7 +48,7 @@
     "test:coverage": "vitest run --coverage",
     "test:ci": "vitest run --coverage --reporter=default",
     "test:smoke:canvas": "node ./scripts/smoke/canvas-smoke.mjs",
-    "test:smoke:module": "node ./scripts/smoke/module-load-smoke.mjs",
+    "test:smoke:module": "node ./scripts/smoke/module-load-smoke.mjs && node ./scripts/smoke/packed-graph-types-smoke.mjs",
     "test:smoke:regression": "node ./scripts/smoke/regression-smoke.mjs",
     "test:smoke:examples": "node ./scripts/smoke/examples-integrity-smoke.mjs",
     "test:smoke:browser:chromium": "node ./scripts/smoke/browser-smoke.mjs --browser=chromium",
@@ -90,17 +89,14 @@
   "homepage": "https://github.com/kasparsj/triode#readme",
   "dependencies": {
     "gl-mat4": "^1.2.0",
-    "glsl-film-grain": "^1.0.4",
     "meyda": "^5.6.3",
-    "raf-loop": "^1.1.3",
-    "three": "^0.157.0"
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@react-three/fiber": "9.8.2",
     "@types/node": "^25.3.0",
     "@vitest/coverage-v8": "^4.0.18",
     "eslint": "^10.0.1",
-    "glslify": "^7.1.1",
     "jsdom": "^28.1.0",
     "playwright": "1.65.1",
     "prettier": "^3.5.3",

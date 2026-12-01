@@ -12,7 +12,7 @@ If you want architecture + 3D differences, see [`docs/upstream-differences.md`](
 
 ## Added Hydra-language functions in triode
 
-Defined in [`src/glsl/glsl-functions.js`](./src/glsl/glsl-functions.js), absent in upstream `hydra-synth/src/glsl/glsl-functions.js`.
+Defined in [the Triode graph catalog](./src/graph/definitions.js).
 
 - Noise generators: `snoise`, `pnoise`, `wnoise`, `cnoise`, `fbm`
 - Color constructors: `solid2`, `solid3`, `hex`
