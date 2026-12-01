@@ -173,6 +173,26 @@ function prologueEnd(code, tokens, language, lastPrecision) {
   return end;
 }
 
+function changingDeclarationMacro(tokens, declarations, insertionOffset) {
+  const dependencies = new Map();
+  for (const { words } of tokens) {
+    if (words?.[0] !== 'define') continue;
+    const [, name, ...replacement] = words;
+    const identifiers = dependencies.get(name) ?? new Set();
+    for (const word of replacement) {
+      if (glslIdentifier.test(word)) identifiers.add(word);
+    }
+    dependencies.set(name, identifiers);
+  }
+  const identifiers = new Set(declarations.match(/[A-Za-z_]\w*/g));
+  // Set iteration includes newly discovered identifiers, even for cyclic definitions.
+  for (const identifier of identifiers) {
+    for (const dependency of dependencies.get(identifier) ?? []) identifiers.add(dependency);
+  }
+  return tokens.find(({ words, offset }) => offset >= insertionOffset &&
+    (words?.[0] === 'define' || words?.[0] === 'undef') && identifiers.has(words[1]));
+}
+
 function withFunctionStructs(builder, code, language) {
   const structs = builder.structs.fragment;
   if (structs.length === 0) return code;
@@ -209,9 +229,7 @@ function withFunctionStructs(builder, code, language) {
   if (language === 'glsl') {
     const earlyUse = tokens.find(({ token, nativeName, offset }) => offset < end && (generated.has(token) || generated.has(nativeName)));
     if (earlyUse) throw new TypeError(`Signal function cannot declare struct ${earlyUse.nativeName ?? earlyUse.token} before its native use`);
-    const identifiers = new Set(declarationsSource.match(/[A-Za-z_]\w*/g));
-    const macroChange = tokens.find(({ words, offset }) => offset >= end &&
-      (words?.[0] === 'define' || words?.[0] === 'undef') && identifiers.has(words[1]));
+    const macroChange = changingDeclarationMacro(tokens, declarationsSource, end);
     if (macroChange) throw new TypeError(`Signal function cannot declare structs across a change to GLSL macro ${macroChange.words[1]}`);
   }
   return code.slice(0, end) + (language === 'wgsl' && end > 0 ? '\n' : '') + declarationsSource + code.slice(end);

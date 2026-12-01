@@ -407,6 +407,26 @@ float nativeScale() { return 1.0; }
     .toThrow('Signal function cannot declare structs across a change to GLSL macro Sample');
 });
 
+it('allows stable GLSL member aliases and rejects changes through an alias chain', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const emitWithUndef = (name: string) => {
+    const prelude = glsl(`precision highp float;
+#define value FIELD_ALIAS
+#define FIELD_ALIAS fieldName
+float nativeScale() { return 1.0; }
+#undef ${name}`);
+    const read = glslFn('float readValue(vec2 st) { return st.x * nativeScale(); }', [prelude]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(Sample(read(st)).get('value'), st.y, 0, 1) }],
+    ]);
+    return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  };
+  expect(emitWithUndef('UNRELATED')).toMatch(/struct Sample \{[\s\S]*float value;/);
+  expect(() => emitWithUndef('FIELD_ALIAS'))
+    .toThrow('Signal function cannot declare structs across a change to GLSL macro FIELD_ALIAS');
+});
+
 it('rejects a struct member declared only in a native GLSL helper', () => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const declaration = glsl('struct NativeSample { float value; };');
