@@ -15,6 +15,7 @@ const glslConditionStart = new Set(['if', 'ifdef', 'ifndef']);
 const glslConditionChange = new Set(['elif', 'else', 'endif']);
 const glslIdentifier = /^[A-Za-z_]\w*$/;
 const glslParameterQualifiers = new Set(['const', 'in', 'out', 'inout', 'highp', 'mediump', 'lowp', 'precise']);
+const computeIndexScopes = new Set(['invocationLocal', 'invocationSubgroup', 'subgroup']);
 
 function nativeTokens(code, language) {
   // Only identify module-level struct definitions. Native helpers keep their original code and order.
@@ -354,8 +355,9 @@ export function emitSignalFunction(graph, { language, layout, registry = default
   builder.getFragDepth = rejectRendererInput;
   const addNode = builder.addNode.bind(builder);
   builder.addNode = node => {
-    // Three otherwise substitutes zero when a compute builtin is built in a fragment stage.
-    if (node.isViewportDepthNode || node.type === 'ComputeBuiltinNode') rejectRendererInput();
+    // Three can substitute zero or emit an unbound value for compute inputs in fragment code.
+    if (node.isViewportDepthNode || node.type === 'ComputeBuiltinNode' || node.isWorkgroupInfoNode ||
+        (node.isIndexNode && computeIndexScopes.has(node.scope))) rejectRendererInput();
     addNode(node);
   };
   builder.setShaderStage('fragment');

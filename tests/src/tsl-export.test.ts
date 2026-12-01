@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  attribute, color, depth, float, Fn, getCurrentStack, globalId, glsl, glslFn, int, localId, numWorkgroups,
-  outputStruct, pointUV, screenCoordinate, struct, uint, uniform, vec2, vec4, wgsl, wgslFn, workgroupId,
+  attribute, color, depth, float, Fn, getCurrentStack, globalId, glsl, glslFn, int, invocationLocalIndex,
+  invocationSubgroupIndex, localId, numWorkgroups, outputStruct, pointUV, screenCoordinate, struct, subgroupIndex,
+  uint, uniform, vec2, vec4, wgsl, wgslFn, workgroupArray, workgroupId,
 } from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
@@ -350,6 +351,10 @@ describe.each([
     ['compute global invocation ID', () => globalId.y.toFloat()],
     ['compute local invocation ID', () => localId.z.toFloat()],
     ['compute workgroup count', () => numWorkgroups.x.toFloat()],
+    ['compute invocation index', () => invocationLocalIndex.toFloat()],
+    ['compute subgroup invocation index', () => invocationSubgroupIndex.toFloat()],
+    ['compute subgroup index', () => subgroupIndex.toFloat()],
+    ['compute workgroup array element', () => workgroupArray('float', 4).element(uint(0))],
   ])('rejects an unbound %s', (_name, node) => {
     expect(() => emitSignalFunction(osc(13).toGraph(), { language, layout, bindings: parameters => ({
       ...frameBindings(parameters), resolveConstant: value => value === 13 ? node() : undefined,
