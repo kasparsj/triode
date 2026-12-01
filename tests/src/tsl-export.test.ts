@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   attribute, color, float, Fn, getCurrentStack, glsl, glslFn, int, outputStruct, pointUV, screenCoordinate, struct, uint, uniform,
-  vec2, vec4, wgslFn,
+  vec2, vec4, wgsl, wgslFn,
 } from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
@@ -156,6 +156,48 @@ describe.each([
     ]);
     expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
       .toThrow('conflicting declarations for struct Sample');
+  });
+
+  it('preserves a native include that already declares the same TSL struct', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Sample = struct({ rgb: 'color' }, 'Sample');
+    const native = language === 'glsl'
+      ? glslFn('vec3 getRgb(Sample inputValue) { return inputValue.rgb; }', [
+        glsl('struct Sample { highp vec3 rgb; };\nfloat nativeScale() { return 1.0; }'),
+      ])
+      : wgslFn('fn getRgb(inputValue: Sample) -> vec3f { return inputValue.rgb; }', [
+        wgsl('struct Sample { rgb: vec3f, };\nfn nativeScale() -> f32 { return 1.0; }'),
+      ]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: () => vec4(native(Sample(color(0.25, 0.5, 0))), 1) }],
+    ]);
+    const source = emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings });
+    expect(source.match(/struct Sample \{/g)).toHaveLength(1);
+    expect(source).toMatch(/^struct Sample \{[\s\S]+nativeScale[\s\S]+getRgb/);
+  });
+
+  it('rejects a conflicting native struct declaration', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Sample = struct({ value: 'float' }, 'Sample');
+    const native = language === 'glsl'
+      ? glslFn('float getNative(Sample inputValue) { return float(inputValue.value); }', [glsl('struct Sample { int value; };')])
+      : wgslFn('fn getNative(inputValue: Sample) -> f32 { return f32(inputValue.value); }', [wgsl('struct Sample { value: i32, };')]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(native(Sample(st.x)), st.y, 0, 1) }],
+    ]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('conflicting declarations for struct Sample');
+  });
+
+  it('rejects an empty struct passed to a named helper', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Empty = struct({}, 'Empty');
+    const consume = Fn(() => vec4(1)).setLayout({
+      name: 'consume', type: 'vec4', inputs: [{ name: 'inputValue', type: 'Empty' }],
+    });
+    const registry = new Map<string, SignalFunctionTransform>([['sample', { node: () => consume(Empty()) }]]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('Signal struct Empty requires at least one member');
   });
 
   it('rejects atomic struct members in headless functions', () => {
