@@ -64,11 +64,14 @@ function nativeTokens(code, language) {
   return tokens;
 }
 
-function nativeTypeName(name, macros) {
+function nativeTypeName(name, macros, strict = true) {
   const chain = new Set();
   while (macros.has(name)) {
     const next = macros.get(name);
-    if (!next || chain.has(name)) throw new TypeError(`Signal function cannot resolve native shader type name: ${name}`);
+    if (!next || chain.has(name)) {
+      if (!strict) return undefined;
+      throw new TypeError(`Signal function cannot resolve native shader type name: ${name}`);
+    }
     chain.add(name);
     name = next;
   }
@@ -81,8 +84,11 @@ function nativeTypes(tokens, language) {
   const branches = [];
   const failScope = () => { throw new TypeError('Signal function cannot determine native shader struct scope'); };
   let scope = 0;
+  let lastPrecision = -1;
   for (let index = 0; index < tokens.length; index++) {
-    const { token, words = [] } = tokens[index];
+    const entry = tokens[index];
+    const { token, words = [] } = entry;
+    if (macros.has(token)) entry.nativeName = nativeTypeName(token, macros, false);
     const [directive, macro, replacement, extra] = words;
     if (glslConditionStart.has(directive)) {
       branches.push({ start: scope, ends: new Set(), hasElse: false });
@@ -103,6 +109,8 @@ function nativeTypes(tokens, language) {
     } else if (directive === 'undef') {
       if (branches.length === 0) macros.delete(macro);
       else macros.set(macro, null);
+    } else if (language === 'glsl' && scope === 0 && token === 'precision') {
+      lastPrecision = index;
     } else if (scope === 0 && (
       (token === 'struct' && tokens[index + 2]?.token === '{') ||
       (language === 'wgsl' && token === 'alias' && tokens[index + 2]?.token === '=')
@@ -116,20 +124,21 @@ function nativeTypes(tokens, language) {
     }
   }
   if (scope !== 0 || branches.length !== 0) failScope();
-  return { definitions, macros };
+  return { definitions, macros, lastPrecision };
 }
 
-function prologueEnd(code, tokens, language) {
+function prologueEnd(code, tokens, language, lastPrecision) {
   if (language === 'glsl') {
-    // Inactive GLSL branches can contain code before a required preprocessor directive.
+    // Code in inactive GLSL branches does not end the active module prologue.
     const lastDirective = tokens.findLastIndex(({ words }) => words?.[0] === 'extension' || words?.[0] === 'version');
+    const lastRequired = Math.max(lastDirective, lastPrecision);
     const scopes = [];
     for (let index = 0; index < tokens.length; index++) {
       const { token, words, offset } = tokens[index];
       if (words) {
         if (glslConditionStart.has(words[0])) scopes.push({ offset, index });
         else if (words[0] === 'endif') scopes.pop();
-      } else if (index < lastDirective || scopes[0]?.index < lastDirective) {
+      } else if (index < lastRequired || scopes[0]?.index < lastRequired) {
         continue;
       } else if (token === 'precision') {
         while (index < tokens.length && tokens[index].token !== ';') index++;
@@ -154,7 +163,7 @@ function withFunctionStructs(builder, code, language) {
   if (structs.length === 0) return code;
   // The full GLSL struct section also declares fragment outputs, which belong to the host.
   const tokens = nativeTokens(code, language);
-  const { definitions: native, macros } = nativeTypes(tokens, language);
+  const { definitions: native, macros, lastPrecision } = nativeTypes(tokens, language);
   const declarations = new Map();
   for (const { name: tslName, members } of structs) {
     const name = nativeTypeName(tslName, macros);
@@ -178,10 +187,14 @@ function withFunctionStructs(builder, code, language) {
     }
     declarations.set(name, declaration);
   }
-  const generated = [...declarations].filter(([name]) => !native.has(name)).map(([, declaration]) => declaration).join('');
-  if (!generated) return code;
-  const end = prologueEnd(code, tokens, language);
-  return code.slice(0, end) + (language === 'wgsl' && end > 0 ? '\n' : '') + generated + code.slice(end);
+  const generated = new Map([...declarations].filter(([name]) => !native.has(name)));
+  if (generated.size === 0) return code;
+  const end = prologueEnd(code, tokens, language, lastPrecision);
+  if (language === 'glsl') {
+    const earlyUse = tokens.find(({ token, nativeName, offset }) => offset < end && (generated.has(token) || generated.has(nativeName)));
+    if (earlyUse) throw new TypeError(`Signal function cannot declare struct ${earlyUse.nativeName ?? earlyUse.token} before its native use`);
+  }
+  return code.slice(0, end) + (language === 'wgsl' && end > 0 ? '\n' : '') + [...generated.values()].join('') + code.slice(end);
 }
 
 // The host supplies its shader ABI through the function layout and node bindings.

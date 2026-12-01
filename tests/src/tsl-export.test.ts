@@ -360,6 +360,8 @@ it.each([
   '#if 1\n#extension all : warn\n#endif\nprecision highp float;',
   '#if 0\nfloat disabled;\n#endif\n#extension all : warn\nprecision highp float;',
   '#if 1\n#extension all : warn\nprecision highp float;\nfloat nativeScale() { return 1.0; }\n#endif',
+  '#if 0\nfloat disabled;\n#endif\nprecision highp float;',
+  '#if 1\nprecision highp float;\nfloat nativeScale() { return 1.0; }\n#endif',
 ])('preserves the GLSL extension and precision prologue %s', prologue => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
@@ -370,6 +372,22 @@ it.each([
   const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
   expect(source.trimStart().startsWith(prologue)).toBe(true);
   expect(source).toMatch(/precision highp float;[\s\S]*struct Sample \{[\s\S]+float readValue/);
+});
+
+it('rejects native GLSL use of a generated type before its insertion boundary', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const prelude = glsl(`#define SAMPLE_TYPE Sample
+#if 1
+precision highp float;
+float nativeValue(SAMPLE_TYPE inputValue) { return inputValue.value; }
+#endif`);
+  const read = glslFn('float readValue(Sample inputValue) { return nativeValue(inputValue); }', [prelude]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(read(Sample(st.x)), st.y, 0, 1) }],
+  ]);
+  expect(() => emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings }))
+    .toThrow('Signal function cannot declare struct Sample before its native use');
 });
 
 it('rejects a struct member declared only in a native GLSL helper', () => {
