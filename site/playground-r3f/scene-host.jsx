@@ -201,15 +201,18 @@ export async function createSceneHost(runtime, onError) {
   function prepareScene(tree, output, options, job) {
     const hostCamera = getCamera(output).camera;
     const projection = options.orthographic || false;
+    const { fov = 50, near = 0.1, far = projection ? 100 : 1000 } = options;
     const replaceCamera = projection !== (hostCamera.userData.orthographic ?? false);
+    const changeLens = hostCamera.near !== near || hostCamera.far !== far
+      || (!projection && hostCamera.fov !== fov);
     const candidate = {
       id: ++generation,
       tree,
       scene: new THREE.Scene(),
       camera: replaceCamera && options.orthographic
-        ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100)
+        ? new THREE.OrthographicCamera(-1, 1, 1, -1, near, far)
         : replaceCamera
-          ? new THREE.PerspectiveCamera(50, runtime.width / runtime.height, 0.1, 1000)
+          ? new THREE.PerspectiveCamera(fov, runtime.width / runtime.height, near, far)
           : hostCamera.clone(),
       output,
       options,
@@ -219,6 +222,10 @@ export async function createSceneHost(runtime, onError) {
     const previousPosition = committed.get(output)?.options.cameraPosition;
     candidate.camera.userData.orthographic = projection;
     candidate.replaceCamera = replaceCamera;
+    candidate.changeLens = changeLens;
+    candidate.camera.near = near;
+    candidate.camera.far = far;
+    if (!projection) candidate.camera.fov = fov;
     candidate.moveCamera = replaceCamera || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) {
       candidate.camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
@@ -255,7 +262,9 @@ export async function createSceneHost(runtime, onError) {
     useFrame((state, delta, frame) => {
       if (!candidate.active || candidate.error) return;
       try {
-        callback(state, delta, frame);
+        // A portal keeps its initial camera when publication reuses the visible one.
+        const liveState = state.camera === candidate.camera ? state : { ...state, camera: candidate.camera };
+        callback(liveState, delta, frame);
       } catch (cause) {
         const error = cueError(cause, 'Animation');
         candidate.error = error;
@@ -536,7 +545,7 @@ export async function createSceneHost(runtime, onError) {
     if (job.lease.signal.aborted) job.abort();
   }
 
-  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation } = {}) {
+  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation, retireUnusedOutputs = false } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
@@ -581,6 +590,14 @@ export async function createSceneHost(runtime, onError) {
           ...Array.from(job.media.values(), async (entry) => { entry.resource = await entry.pending; }),
         ]);
         lease.signal.throwIfAborted();
+        if (retireUnusedOutputs) {
+          for (const output of runtime.o) {
+            if (output.passes.length && !job.graphs.has(output)) {
+              lease.claim(output.label);
+              setGraph(job, output, { passes: [] });
+            }
+          }
+        }
         const candidates = [...job.graphs.values()].flatMap(({ candidate }) => candidate ? [candidate] : []);
         for (const candidate of candidates) mounted.set(candidate.id, candidate);
         if (candidates.length) mount();
@@ -634,7 +651,7 @@ export async function createSceneHost(runtime, onError) {
         if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
       }
       rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation));
-      if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
+      if (!candidate.moveCamera && !candidate.changeLens) candidate.pass.camera = getCamera(output).camera;
     }
   }
 
@@ -735,7 +752,7 @@ export async function createSceneHost(runtime, onError) {
       candidate.active = true;
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
-      else if (candidate.moveCamera) host.camera.copy(candidate.camera);
+      else if (candidate.moveCamera || candidate.changeLens) host.camera.copy(candidate.camera);
       candidate.camera = host.camera;
       candidate.pass.camera = host.camera;
       if (candidate.options.controls && !host.controls) {
@@ -786,9 +803,9 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function clear(output) {
-    const { orthographic, cameraPosition } = committed.get(output)?.options ?? {};
+    const { orthographic, cameraPosition, fov, near, far } = committed.get(output)?.options ?? {};
     return run(admissions.admit([output.label]), ({ renderScene }) => (
-      renderScene(null, output, { orthographic, cameraPosition })
+      renderScene(null, output, { orthographic, cameraPosition, fov, near, far })
     ));
   }
 

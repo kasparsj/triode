@@ -73,7 +73,9 @@ async function loadSource(id) {
 function galleryUrl(example, includeBrowseState = true) {
   const url = new URL(location.href);
   url.pathname = new URL("index.html", location.href).pathname;
+  const backend = url.searchParams.get("backend");
   url.search = "";
+  if (backend === "webgl2") url.searchParams.set("backend", backend);
   url.hash = "";
   if (example) url.searchParams.set("example", example);
   if (includeBrowseState) {
@@ -208,8 +210,16 @@ function openViewer(card) {
   viewer.querySelector("h1").textContent = title;
   viewer.querySelector(".sketch-tags").textContent = card.querySelector(".sketch-tags").textContent;
   viewer.querySelector(".sketch-summary").textContent = card.querySelector(".sketch-description").textContent;
-  viewer.querySelector("[data-editor-link]").href = `../playground/index.html?example=${encodeURIComponent(id)}`;
+  const editor = new URL("../playground/index.html", location.href);
+  editor.searchParams.set("example", id);
+  if (new URLSearchParams(location.search).get("backend") === "webgl2") {
+    editor.searchParams.set("backend", "webgl2");
+  }
+  viewer.querySelector("[data-editor-link]").href = editor.href;
   viewer.querySelector("[data-source-link]").href = card.dataset.source;
+  const referenceLink = viewer.querySelector("[data-reference-link]");
+  referenceLink.hidden = !card.dataset.reference;
+  if (card.dataset.reference) referenceLink.href = card.dataset.reference;
   if (archive) {
     viewer.querySelector("[data-archive-link]").href =
       `../legacy-playground/examples/${archive.replace(/\.js$/, ".html")}`;

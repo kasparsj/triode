@@ -26,6 +26,16 @@ const reviewedParameterPresets = new Map([
   ["dots-storm-jsx", null],
   ["repeat-plane-jsx", null],
   ["feedback-kaleid", null],
+  ["afterimage-jsx", null],
+  ["render-to-texture-jsx", null],
+  ["geometry-colors-jsx", null],
+  ["morph-targets-jsx", null],
+  ["dashed-lines-jsx", null],
+  ["points-waves-jsx", null],
+  ["dynamic-instancing-jsx", null],
+  ["dynamic-water-geometry-jsx", null],
+  ["draw-range-jsx", "particle-links"],
+  ["spline-extrusion-jsx", null],
 ]);
 const PARAMETER_UPDATE_INTERVAL = 80;
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
@@ -207,7 +217,9 @@ const applyParamOverrides = (overrides) => {
       return;
     }
     const parsed = asNumber(overrides[param.name]);
-    state.values[param.name] = clamp(parsed, param.min, param.max);
+    if (!param.options || param.options.some(({ value }) => value === parsed)) {
+      state.values[param.name] = clamp(parsed, param.min, param.max);
+    }
   });
 };
 
@@ -435,6 +447,32 @@ const createControl = (param) => {
   label.textContent = param.label;
   label.htmlFor = `param-${param.name}`;
 
+  const setValue = (value) => {
+    if (!Number.isFinite(value) || value < param.min || value > param.max ||
+      isSameNumber(value, state.values[param.name])) return;
+    if (!rendererReady) autoRunOnReady = false;
+    revision++;
+    state.rawParams = null;
+    state.values[param.name] = value;
+    if (parameterError && !hasParamChanges()) {
+      clearError();
+      setStatus("Parameters match current output");
+    }
+    queueShareSync();
+    updateParameterStatus();
+    queueParameterReplay();
+  };
+
+  if (param.options) {
+    const select = document.createElement("select");
+    select.id = label.htmlFor;
+    for (const { value, label } of param.options) select.append(new Option(label, value));
+    select.value = String(state.values[param.name]);
+    select.addEventListener("change", () => setValue(Number(select.value)));
+    wrapper.append(label, select);
+    return wrapper;
+  }
+
   const slider = document.createElement("input");
   slider.type = "range";
   slider.id = `param-${param.name}`;
@@ -456,22 +494,6 @@ const createControl = (param) => {
     slider.style.setProperty("--progress", (100 * progress) + "%");
   };
   updateTrack();
-
-  const setValue = (value) => {
-    if (!Number.isFinite(value) || value < param.min || value > param.max ||
-      isSameNumber(value, state.values[param.name])) return;
-    if (!rendererReady) autoRunOnReady = false;
-    revision++;
-    state.rawParams = null;
-    state.values[param.name] = value;
-    if (parameterError && !hasParamChanges()) {
-      clearError();
-      setStatus("Parameters match current output");
-    }
-    queueShareSync();
-    updateParameterStatus();
-    queueParameterReplay();
-  };
 
   slider.addEventListener("input", () => {
     setValue(slider.valueAsNumber);
@@ -517,6 +539,8 @@ const loadExample = (exampleId, options = {}) => {
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : mixedSketch);
+  const retireUnusedOutputs = state.selectedExample !== nextExample
+    && Boolean(state.selectedExample.reference || nextExample.reference);
   revision++;
   state.explicitCode = hasCodeOverride;
   state.reviewBeforeRun = reviewBeforeRun;
@@ -547,7 +571,7 @@ const loadExample = (exampleId, options = {}) => {
   const draft = hasCodeOverride || (reviewBeforeRun && runnable);
   const autoRun = runnable && !draft;
   if (rendererReady) {
-    if (autoRun) runSketch("buffer");
+    if (autoRun) runSketch("buffer", { retireUnusedOutputs });
     else showLoadedStatus(draft);
   } else {
     autoRunOnReady = autoRun;
@@ -639,7 +663,7 @@ async function replayParameters() {
   }
 }
 
-async function runSketch(gesture) {
+async function runSketch(gesture, { retireUnusedOutputs = false } = {}) {
   if (!rendererReady || state.runtime._lost) return;
   const source = els.code.value;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
@@ -657,10 +681,14 @@ async function runSketch(gesture) {
   let lease;
   try {
     const destinations = cueDestinations(source, range, gesture);
-    lease = host.admit(destinations);
+    const footprint = retireUnusedOutputs
+      ? [...destinations, ...state.runtime.o.map(output => output.label)]
+      : destinations;
+    lease = host.admit(footprint);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
-    const id = await runCompiledCue(lease, compiled, params);
+    const id = await runCompiledCue(lease, compiled, params, { retireUnusedOutputs });
+    pendingRegistryCues.delete(lease);
     if (attempt !== invocation) return;
     // A previous disjoint cue may still replace a stock transform after this cue commits.
     if (eligible && pendingRegistryCues.size === 0 && host.hasStockTransforms()) {

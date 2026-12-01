@@ -276,6 +276,16 @@ const visibilityCases = {
   "dots-storm-jsx":           ["brightness", 0.35, 5, 25],
   "repeat-plane-jsx":         ["repeatX", 9, 8, 30],
   "feedback-kaleid":          ["sides", 12, 8, 30],
+  "afterimage-jsx":           ["damping", 0.995, 2, 15],
+  "render-to-texture-jsx":    ["phase", 2.5, 15, 50],
+  "geometry-colors-jsx":      ["wireframe", 0, 3, 15],
+  "morph-targets-jsx":        ["spherify", 1, 3, 15],
+  "dashed-lines-jsx":         ["angle", 0.9, 0.1, 15],
+  "points-waves-jsx":         ["cameraHeight", 12, 0.2, 20],
+  "dynamic-instancing-jsx":   ["count", 500, 2, 15],
+  "dynamic-water-geometry-jsx": ["speed", 0.5, 10, 25],
+  "draw-range-jsx":           ["distance", 0, 0.1, 15],
+  "spline-extrusion-jsx":     ["segments", 200, 1, 10],
 };
 
 function installVisibilityCapture() {
@@ -566,7 +576,9 @@ const main = async () => {
   const archivedIds = playgroundExamples.map(({ id }) => id);
   const maintainedIds = editorExamples.map(({ id }) => id);
   assert.ok(archivedIds.length >= 12, "Expected at least 12 archived presets");
-  assert.equal(maintainedIds.length, archivedIds.length);
+  for (const id of archivedIds) {
+    assert.ok(maintainedIds.includes(id) || maintainedIds.includes(id + "-jsx"), `Missing maintained preset for ${id}`);
+  }
 
   const port = await listen();
   const baseUrl = `http://127.0.0.1:${port}`;

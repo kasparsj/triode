@@ -23,18 +23,30 @@ const entries = [
   ["world-fog-lattice-jsx", "Geometry", "Use fog and lighting to give a rotating lattice depth."],
   ["dots-storm-jsx", "Points", "Animate a dense cloud of procedural dots."],
   ["repeat-plane-jsx", "Textures", "Tile a generated texture and mix in an oscillator."],
+  ["afterimage-jsx", "Feedback", "Hold the bright edges of a rotating cube across frames."],
+  ["render-to-texture-jsx", "Textures", "Render two tori once and wrap the live image around a grid of spheres."],
+  ["geometry-colors-jsx", "Geometry", "Color geometry vertices from position and compare three ramps."],
+  ["morph-targets-jsx", "Geometry", "Blend a subdivided box toward a sphere and a twisted box."],
+  ["dashed-lines-jsx", "Lines", "Use distances along a Hilbert curve and cube edges to place dashes."],
+  ["points-waves-jsx", "Points", "Drive the height and size of round points with two crossing waves."],
+  ["dynamic-instancing-jsx", "Geometry", "Animate a lattice of Suzanne heads with one shared geometry."],
+  ["dynamic-water-geometry-jsx", "Geometry", "Walk across an animated water surface that fades into fog."],
+  ["draw-range-jsx", "Lines", "Connect moving particles with a buffer that draws only the active links."],
+  ["spline-extrusion-jsx", "Geometry", "Orbit a tube or ride along its path."],
 ];
 
 export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
-  const { label } = presets.get(id) ?? {};
+  const { label, reference } = presets.get(id) ?? {};
   if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
-  const source = id === "mixed-sketch"
-    ? "site/playground-r3f/mixed-sketch.js"
-    : id === "feedback-kaleid"
-      ? "site/playground/examples.js"
-      : "site/playground-r3f/example-ports.js";
+  const source = reference
+    ? `site/playground-r3f/threejs/${id.slice(0, -4)}.js`
+    : id === "mixed-sketch"
+      ? "site/playground-r3f/mixed-sketch.js"
+      : id === "feedback-kaleid"
+        ? "site/playground/examples.js"
+        : "site/playground-r3f/example-ports.js";
   return {
-    id, label, technique, description, archive, source,
+    id, label, technique, description, archive, source, reference,
     kind: id === "feedback-kaleid" ? "Hydra" : "JSX",
     image: `assets/examples/${id}.webp`,
   };
@@ -65,7 +77,7 @@ export function renderExampleCards({ base = "", entries = exampleCatalog, source
   return entries.map((entry) => `
     <article class="sketch-card" data-sketch="${escapeHtml(entry.id)}" data-technique="${escapeHtml(entry.technique)}"${sourceTreeUrl
       ? ` data-source="${escapeHtml(sourceHref(sourceTreeUrl, entry.source))}"`
-      : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
+      : ""}${entry.reference ? ` data-reference="https://github.com/mrdoob/three.js/blob/r157/examples/${escapeHtml(entry.reference)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
       <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}">
         <img alt="" src="${base}${escapeHtml(entry.image)}" width="543" height="411" loading="lazy" decoding="async">
         <h3 id="sketch-title-${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</h3>
@@ -148,6 +160,7 @@ export function renderExamples({ sourceTreeUrl }) {
                 <button class="gallery-quiet sketch-copy-short" type="button" data-copy-link>Copy link</button>
               </div>
               <a class="gallery-quiet" data-source-link>View source</a>
+              <a class="gallery-quiet" data-reference-link hidden>Three.js r157 reference</a>
             </section>
             <section class="gallery-panel sketch-learn">
               <h2>Learn how it works</h2>

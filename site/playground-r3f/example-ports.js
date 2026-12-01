@@ -1,4 +1,14 @@
 import { playgroundExamples } from '../playground/examples.js';
+import { afterimage } from './threejs/afterimage.js';
+import { renderToTexture } from './threejs/render-to-texture.js';
+import { geometryColors } from './threejs/geometry-colors.js';
+import { morphTargets } from './threejs/morph-targets.js';
+import { dashedLines } from './threejs/dashed-lines.js';
+import { pointsWaves } from './threejs/points-waves.js';
+import { dynamicInstancing } from './threejs/dynamic-instancing.js';
+import { dynamicWaterGeometry } from './threejs/dynamic-water-geometry.js';
+import { drawRange } from './threejs/draw-range.js';
+import { splineExtrusion } from './threejs/spline-extrusion.js';
 
 function port(id, code) {
   const original = playgroundExamples.find((example) => example.id === id);
@@ -294,4 +304,14 @@ renderScene(<RepeatPlane />, o0, { cameraPosition: [0, 0, 4.1], controls: true }
 render(o0);
 `),
   playgroundExamples.find((example) => example.id === 'feedback-kaleid'),
+  afterimage,
+  renderToTexture,
+  geometryColors,
+  morphTargets,
+  dashedLines,
+  pointsWaves,
+  dynamicInstancing,
+  dynamicWaterGeometry,
+  drawRange,
+  splineExtrusion,
 ];
