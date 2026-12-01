@@ -110,7 +110,11 @@ src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
 render(o0);
 `),
   port('terrain-displacement', `
-const dots = solid(snoise(10), snoise(20)).map(-1, 1, 0, 1);
+// In the standalone texture the dots occupy the lower band.
+const dots = solid(
+  snoise(10).map(-1, 1, 0, 1),
+  snoise(20).map(-1, 1, 0.04, 0.54),
+);
 renderScene(
   <>
     <color attach="background" args={[1, 1, 1]} />
@@ -127,7 +131,7 @@ const segments = wireframe ? Math.ceil(params.detail / 3) : params.detail;
 renderScene(
   <>
     <color attach="background" args={[0.4, 0.46, 0.73]} />
-    <ambientLight color={0x404040} intensity={0.25} />
+    <ambientLight color={[0.26, 0.23, 0.16]} intensity={0.5} />
     <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
     <directionalLight position={[4, 4, 0]} intensity={1.4} castShadow
       shadow-mapSize={[512, 512]} shadow-bias={-0.0002}
