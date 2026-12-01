@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { attribute, float, getCurrentStack, glslFn, int, screenCoordinate, uint, uniform, vec2, wgslFn } from 'three/tsl';
+import {
+  attribute, float, Fn, getCurrentStack, glslFn, int, outputStruct, pointUV, screenCoordinate, struct, uint, uniform, vec2, vec4, wgslFn,
+} from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
@@ -112,6 +114,31 @@ describe.each([
     expect(source).toContain(`return ${literal};`);
   });
 
+  it('declares a custom struct before the helper that uses it', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Sample = struct({ value: 'float' }, 'Sample');
+    const readSample = Fn(({ st }) => Sample({ value: st.x }).get('value')).setLayout({
+      name: 'readSample', type: 'float', inputs: [{ name: 'st', type: 'vec2' }],
+    });
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(readSample(st), st.y, 0, 1) }],
+    ]);
+    const source = emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings });
+    expect(source).toMatch(/^struct Sample \{/);
+    expect(source.match(/struct Sample \{/g)).toHaveLength(1);
+    expect(source).toMatch(language === 'glsl' ? /float readSample\s*\(/ : /fn readSample\s*\(/);
+    expect(source).not.toMatch(/\bfragColor\b|@location\s*\(|layout\s*\(/);
+  });
+
+  it('rejects fragment output structs so the host controls outputs', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'outputs', type: 'src', inputs: [] }] };
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['outputs', { node: () => outputStruct(vec4(1), vec4(0)) }],
+    ]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('through host bindings');
+  });
+
   it('uses the language-specific two-input arctangent', () => {
     for (const signal of [shape(), osc().kaleid(), osc().modulateKaleid(osc())]) {
       const source = emitSignalFunction(signal.toGraph(), { language, layout, bindings: frameBindings });
@@ -141,10 +168,17 @@ describe.each([
     ['uniform', () => uniform(1)],
     ['screen coordinate', () => screenCoordinate.x],
     ['geometry attribute', () => attribute('weight', 'float')],
+    ['point UV node used inside an expression', () => pointUV.mul(0.5).x],
   ])('rejects an unbound %s', (_name, node) => {
     expect(() => emitSignalFunction(osc(13).toGraph(), { language, layout, bindings: parameters => ({
       ...frameBindings(parameters), resolveConstant: value => value === 13 ? node() : undefined,
     }) })).toThrow('through host bindings');
+  });
+
+  it('rejects pointUV as host coordinates', () => {
+    expect(() => emitSignalFunction(osc().toGraph(), { language, layout,
+      bindings: p => ({ ...frameBindings(p), coordinates: pointUV }),
+    })).toThrow('through host bindings');
   });
 });
 
