@@ -60490,10 +60490,19 @@ var<${access}> ${name} : ${structName};`;
     if (Array.isArray(value)) node.value.fromArray(value);
     else node.value = value;
   }
-  function compileSignal(graph, registry, { resolveTexture: resolveTexture2, coordinates, previousOutput, transformPrevious }) {
+  function compileSignal(graph, registry, {
+    resolveTexture: resolveTexture2,
+    coordinates,
+    previousOutput,
+    transformPrevious,
+    frame,
+    sampleReference,
+    resolveConstant
+  }) {
     const updates = [];
     const textureNodes = /* @__PURE__ */ new Map();
-    function sample(reference2) {
+    function sampleTexture(reference2) {
+      if (!resolveTexture2) throw new TypeError("Signal texture references require a sampler binding");
       if (!textureNodes.has(reference2)) {
         const base2 = texture(resolveTexture2(reference2)).setUpdateMatrix(false);
         textureNodes.set(reference2, base2);
@@ -60509,6 +60518,10 @@ var<${access}> ${name} : ${structName};`;
         return reference2 === previousOutput && transformPrevious ? transformPrevious(color2) : color2;
       };
     }
+    const sample = sampleReference ?? sampleTexture;
+    const requireRuntime = () => {
+      if (frame) throw new TypeError("Dynamic signal inputs require runtime uniform updates");
+    };
     function build(signal) {
       var _a;
       if (signal.version !== signalGraphVersion) throw new TypeError("Unsupported signal graph version");
@@ -60528,16 +60541,17 @@ var<${access}> ${name} : ${structName};`;
           }
           if (value.kind === "signal") {
             const nested = build(value.graph);
-            return (st, frame) => convert(nested.expression(st, frame), argType, nested.type);
+            return (st, frame2) => convert(nested.expression(st, frame2), argType, nested.type);
           }
           if (value.kind === "dynamic" || value.kind === "sequence") {
+            requireRuntime();
             const fallback = literal(argType, value.fallback);
             const node3 = uniform(Array.isArray(fallback) ? new Vector[argType](...fallback) : fallback, argType);
             const get5 = value.kind === "dynamic" ? value.evaluate : ArrayUtils.getValue(Object.assign(value.values.slice(), value.settings));
-            updates.push((frame) => {
+            updates.push((frame2) => {
               let value2;
               try {
-                value2 = get5(frame);
+                value2 = get5(frame2);
               } catch (error2) {
                 console.warn("[triode] dynamic input failed", error2);
               }
@@ -60546,13 +60560,14 @@ var<${access}> ${name} : ${structName};`;
             return () => node3;
           }
           if (argType in vector && Array.isArray(value.value) && value.value.some((item) => typeof item === "function" || Array.isArray(item))) {
+            requireRuntime();
             const components = value.value.map((item) => Array.isArray(item) ? ArrayUtils.getValue(item) : item);
             const initial = literal(argType, value.value);
             const node3 = uniform(new Vector[argType](...initial), argType);
-            updates.push((frame) => {
+            updates.push((frame2) => {
               const next = components.map((component, index) => {
                 try {
-                  return typeof component === "function" ? component(frame) : component;
+                  return typeof component === "function" ? component(frame2) : component;
                 } catch (error2) {
                   console.warn("[triode] dynamic input failed", error2);
                   return initial[index];
@@ -60562,45 +60577,51 @@ var<${access}> ${name} : ${structName};`;
             });
             return () => node3;
           }
+          const bound = resolveConstant == null ? void 0 : resolveConstant(value.value, argType);
+          if (bound !== void 0) return () => bound;
           const constant = literal(argType, value.value);
           const node2 = Array.isArray(constant) ? vector[argType](...constant) : convert(constant, argType);
           return () => node2;
         });
-        const args = (st, frame) => argumentsFor.map((fn) => fn(st, frame));
-        const call2 = (frame, ...nodes2) => implementation(...nodes2, frame);
+        const args = (st, frame2) => argumentsFor.map((fn) => fn(st, frame2));
+        const call2 = (frame2, ...nodes2) => implementation(...nodes2, frame2);
         const typeOfOperation = definition.returnType ?? (type === "coord" || type === "combineCoord" ? "vec2" : name === "sum" ? "float" : "vec4");
         resultType = (type === "coord" || type === "combineCoord") && previous2 ? previousType : typeOfOperation;
-        if (type === "src") expression3 = (st, frame) => call2(frame, st, ...args(st, frame));
+        if (type === "src") expression3 = (st, frame2) => call2(frame2, st, ...args(st, frame2));
         else if (type === "coord") {
-          expression3 = (st, frame) => {
-            const transformed = call2(frame, st, ...args(st, frame));
-            return previous2 ? previous2(transformed, frame) : transformed;
+          expression3 = (st, frame2) => {
+            const transformed = call2(frame2, st, ...args(st, frame2));
+            return previous2 ? previous2(transformed, frame2) : transformed;
           };
         } else if (type === "combineCoord") {
-          expression3 = (st, frame) => previous2(call2(frame, st, ...args(st, frame)), frame);
+          expression3 = (st, frame2) => previous2(call2(frame2, st, ...args(st, frame2)), frame2);
         } else {
-          expression3 = (st, frame) => call2(frame, convert(previous2(st, frame), "vec4", previousType, 1), ...args(st, frame));
+          expression3 = (st, frame2) => call2(frame2, convert(previous2(st, frame2), "vec4", previousType, 1), ...args(st, frame2));
         }
       }
       if (!expression3) throw new TypeError("Cannot compile an empty signal");
       return {
-        expression(st, frame) {
-          const result = expression3(st, frame);
+        expression(st, frame2) {
+          const result = expression3(st, frame2);
           return signal.swizzle ? result[signal.swizzle] : result;
         },
         type: signal.swizzle ? signal.swizzle.length === 1 ? "float" : `vec${signal.swizzle.length}` : resultType
       };
     }
-    const clock = uniform(0);
-    const resolution = uniform(new Vector2(1, 1));
-    updates.push((frame) => {
-      clock.value = frame.time;
-      resolution.value.set(frame.width, frame.height);
-    });
+    if (!frame) {
+      const time = uniform(0);
+      const resolution = uniform(new Vector2(1, 1));
+      updates.push((current) => {
+        time.value = current.time;
+        resolution.value.set(current.width, current.height);
+      });
+      frame = { time, resolution };
+    }
     const expression2 = build(graph);
-    const previous = graph.operations.some((operation) => operation.name === "prev") || previousOutput ? sample(previousOutput) : void 0;
-    const node = expression2.expression(coordinates, { time: clock, resolution, previous });
-    return { node, type: expression2.type, update: (frame) => updates.forEach((update) => update(frame)) };
+    const hasPreviousOutput = sampleReference ? previousOutput != null : Boolean(previousOutput);
+    const previous = graph.operations.some((operation) => operation.name === "prev") || hasPreviousOutput ? sample(previousOutput) : void 0;
+    const node = expression2.expression(coordinates, { ...frame, previous });
+    return { node, type: expression2.type, update: (frame2) => updates.forEach((update) => update(frame2)) };
   }
   async function createRenderer(canvas, { forceWebGL = false, pixelRatio = 1, onDeviceLost } = {}) {
     const renderer = new WebGPURenderer({ canvas, forceWebGL, antialias: false, alpha: true });

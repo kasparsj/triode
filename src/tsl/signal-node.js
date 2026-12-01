@@ -52,10 +52,13 @@ function assignUniform(node, value) {
   else node.value = value;
 }
 
-export function compileSignal(graph, registry, { resolveTexture, coordinates, previousOutput, transformPrevious }) {
+export function compileSignal(graph, registry, {
+  resolveTexture, coordinates, previousOutput, transformPrevious, frame, sampleReference, resolveConstant,
+}) {
   const updates = [];
   const textureNodes = new Map();
-  function sample(reference) {
+  function sampleTexture(reference) {
+    if (!resolveTexture) throw new TypeError('Signal texture references require a sampler binding');
     if (!textureNodes.has(reference)) {
       const base = texture(resolveTexture(reference)).setUpdateMatrix(false);
       textureNodes.set(reference, base);
@@ -69,6 +72,10 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
       return reference === previousOutput && transformPrevious ? transformPrevious(color) : color;
     };
   }
+  const sample = sampleReference ?? sampleTexture;
+  const requireRuntime = () => {
+    if (frame) throw new TypeError('Dynamic signal inputs require runtime uniform updates');
+  };
 
   function build(signal) {
     if (signal.version !== signalGraphVersion) throw new TypeError('Unsupported signal graph version');
@@ -93,6 +100,7 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
           return (st, frame) => convert(nested.expression(st, frame), argType, nested.type);
         }
         if (value.kind === 'dynamic' || value.kind === 'sequence') {
+          requireRuntime();
           const fallback = literal(argType, value.fallback);
           const node = uniform(Array.isArray(fallback) ? new Vector[argType](...fallback) : fallback, argType);
           const get = value.kind === 'dynamic'
@@ -108,6 +116,7 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
         }
         if (argType in vector && Array.isArray(value.value) &&
             value.value.some(item => typeof item === 'function' || Array.isArray(item))) {
+          requireRuntime();
           const components = value.value.map(item => Array.isArray(item) ? arrayUtils.getValue(item) : item);
           const initial = literal(argType, value.value);
           const node = uniform(new Vector[argType](...initial), argType);
@@ -120,6 +129,8 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
           });
           return () => node;
         }
+        const bound = resolveConstant?.(value.value, argType);
+        if (bound !== undefined) return () => bound;
         const constant = literal(argType, value.value);
         const node = Array.isArray(constant) ? vector[argType](...constant) : convert(constant, argType);
         return () => node;
@@ -150,15 +161,19 @@ export function compileSignal(graph, registry, { resolveTexture, coordinates, pr
     };
   }
 
-  const clock = uniform(0);
-  const resolution = uniform(new Vector2(1, 1));
-  updates.push(frame => {
-    clock.value = frame.time;
-    resolution.value.set(frame.width, frame.height);
-  });
+  if (!frame) {
+    const time = uniform(0);
+    const resolution = uniform(new Vector2(1, 1));
+    updates.push(current => {
+      time.value = current.time;
+      resolution.value.set(current.width, current.height);
+    });
+    frame = { time, resolution };
+  }
   const expression = build(graph);
-  const previous = graph.operations.some(operation => operation.name === 'prev') || previousOutput
+  const hasPreviousOutput = sampleReference ? previousOutput != null : Boolean(previousOutput);
+  const previous = graph.operations.some(operation => operation.name === 'prev') || hasPreviousOutput
     ? sample(previousOutput) : undefined;
-  const node = expression.expression(coordinates, { time: clock, resolution, previous });
+  const node = expression.expression(coordinates, { ...frame, previous });
   return { node, type: expression.type, update: frame => updates.forEach(update => update(frame)) };
 }
