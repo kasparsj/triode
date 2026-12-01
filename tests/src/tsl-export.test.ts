@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { attribute, float, getCurrentStack, glslFn, int, screenCoordinate, uniform, vec2, wgslFn } from 'three/tsl';
+import { attribute, float, getCurrentStack, glslFn, int, screenCoordinate, uint, uniform, vec2, wgslFn } from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
@@ -99,14 +99,17 @@ describe.each([
     expect(source).toContain(`${entry}  )`);
   });
 
-  it('emits an integer return from a custom transform registry', () => {
+  it.each([
+    { type: 'int', node: () => int(7), wgslType: 'i32', literal: '7' },
+    { type: 'uint', node: () => uint(7), wgslType: 'u32', literal: '7u' },
+  ] as const)('emits $type from a custom transform registry', ({ type, node, wgslType, literal }) => {
     const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'level', type: 'src', inputs: [] }] };
     const registry = new Map<string, SignalFunctionTransform>([
-      ['level', { node: () => int(7), returnType: 'int' }],
+      ['level', { node, returnType: type }],
     ]);
-    const source = emitSignalFunction(graph, { language, layout: { ...layout, type: 'int' }, registry, bindings: frameBindings });
-    expect(source).toContain(language === 'glsl' ? 'int shade(' : '-> i32');
-    expect(source).toContain('return 7');
+    const source = emitSignalFunction(graph, { language, layout: { ...layout, type }, registry, bindings: frameBindings });
+    expect(source).toContain(language === 'glsl' ? `${type} shade(` : `-> ${wgslType}`);
+    expect(source).toContain(`return ${literal};`);
   });
 
   it('uses the language-specific two-input arctangent', () => {

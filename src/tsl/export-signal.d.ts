@@ -31,7 +31,7 @@ type SignalFunctionTransformNode = (...args: any[]) => SignalFunctionNode;
 
 export interface SignalFunctionTransform {
   node: SignalFunctionTransformNode | Partial<Record<TransformType, SignalFunctionTransformNode>>;
-  returnType?: 'float' | 'int' | 'vec2' | 'vec3' | 'vec4';
+  returnType?: SignalFunctionValueType;
 }
 
 export interface SignalFunctionOptions<

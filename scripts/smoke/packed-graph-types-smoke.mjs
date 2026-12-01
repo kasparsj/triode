@@ -91,6 +91,7 @@ interface HostNode extends SignalFunctionNode {
 }
 const registry = new Map<string, SignalFunctionTransform>([
   ['level', { returnType: 'int', node: (st: HostNode) => st }],
+  ['count', { returnType: 'uint', node: (st: HostNode) => st }],
 ]);
 emitSignalFunction(graph, { language: 'glsl', layout, registry,
   bindings: (p: Readonly<Record<typeof layout.inputs[number]['name'], HostNode>>) => ({
