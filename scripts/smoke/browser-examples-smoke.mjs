@@ -576,7 +576,11 @@ const checkPresetOwnership = async (browser, baseUrl) => {
 
   try {
     await page.addInitScript(() => {
-      window.observeTriodePlayground = (runtime) => {
+      window.observeTriodePlayground = (runtime, host) => {
+        window.readIndependentScene = () => ({
+          commit: host.inspect(runtime.o[1]).commit,
+          position: runtime.o[1].passes[0]?.camera?.position.z,
+        });
         window.readPresetOutputs = () => ({
           passes: runtime.o.map(output => output.passes.length),
           cameraZ: runtime.o[2].passes[0]?.camera?.position.z,
@@ -692,6 +696,23 @@ const checkPresetOwnership = async (browser, baseUrl) => {
       const { passes, cameraZ } = window.readPresetOutputs();
       return passes[1] === 1 && passes[2] === 0 && cameraZ === undefined;
     });
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(23);
+    await source.fill(
+      "renderScene(<mesh><boxGeometry /><meshNormalMaterial /></mesh>, o1, { cameraPosition: [0, 0, 3], controls: true });\n"
+      + "await new Promise(resolve => window.finishScene = resolve);",
+    );
+    await source.press("Control+Shift+Enter");
+    await page.waitForFunction(() => Boolean(window.finishScene));
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(24);
+    await page.evaluate(() => window.finishScene());
+    await page.waitForFunction(() => {
+      const { commit, position } = window.readIndependentScene();
+      return commit === 25 && position === 3;
+    });
+    assert.equal(await page.locator("#error:visible").count(), 0);
   } finally {
     await page.close();
   }

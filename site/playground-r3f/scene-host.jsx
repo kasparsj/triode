@@ -205,7 +205,7 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function prepareScene(tree, output, options, job) {
-    const { camera: hostCamera } = getCamera(output);
+    const { camera: hostCamera, retired } = getCamera(output);
     const projection = options.orthographic || false;
     const { fov = 50, near = 0.1, far = projection ? 100 : 1000 } = options;
     const replaceCamera = projection !== (hostCamera.userData.orthographic ?? false);
@@ -232,7 +232,8 @@ export async function createSceneHost(runtime, onError) {
     candidate.camera.near = near;
     candidate.camera.far = far;
     if (!projection) candidate.camera.fov = fov;
-    candidate.moveCamera = replaceCamera || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
+    candidate.moveCamera = replaceCamera || retired
+      || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) positionSceneCamera(candidate.camera, options);
     sizeCamera(candidate.camera, runtime.width, runtime.height);
     candidate.pass = new ScenePass(candidate.scene, candidate.camera, options.clearAlpha ?? 0);
@@ -774,10 +775,10 @@ export async function createSceneHost(runtime, onError) {
       }
       if (!candidate) {
         committed.delete(output);
-        if (!graph.passes.length) cameras.delete(output);
         continue;
       }
       committed.set(output, candidate);
+      host.retired = false;
       if (graph.preset) host.preset = graph.preset;
       candidate.active = true;
       candidate.publication = id;
@@ -795,8 +796,13 @@ export async function createSceneHost(runtime, onError) {
       const previous = committed.get(output);
       if (previous) remove(previous);
       committed.delete(output);
-      cameras.get(output)?.controls?.dispose();
-      cameras.delete(output);
+      const host = cameras.get(output);
+      if (host) {
+        host.controls?.dispose();
+        host.controls = null;
+        // A disjoint cue may already have prepared a scene for this slot.
+        host.retired = true;
+      }
       output.stop();
       presetOwners.delete(output);
       replaceTextureOwners([output]);
