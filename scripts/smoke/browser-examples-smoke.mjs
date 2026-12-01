@@ -265,7 +265,7 @@ const visibilityCases = {
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
-  "line-loop-thread-jsx":     ["segments", 300, 0.2, 15],
+  "line-loop-thread-jsx":     ["segments", 304, 0.2, 15],
   "points-trail-jsx":         ["grid", 280, 1, 20],
   "terrain-displacement-jsx": ["displacement", 2.2, 3, 20],
   "orbit-cluster-jsx":        ["count", 30, 0.3, 15],

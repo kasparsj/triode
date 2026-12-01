@@ -33,6 +33,7 @@ function observeParameters() {
         lease,
         async (scope) => {
           await evaluate(scope);
+          attempt.params = scope.params;
           attempt.prepared = true;
           await fixture?.gate;
           if (fixture?.fail) throw new Error("parameter fixture failure");
@@ -44,6 +45,8 @@ function observeParameters() {
       });
     };
     const pass = (index) => runtime.o[index].passes[0];
+    const mesh = (index) =>
+      pass(index)?.scene?.children.find(({ isMesh }) => isMesh);
     const sample = async (index, x) => {
       const target = runtime.o[index].history.read;
       const pixels = await runtime.renderer.readRenderTargetPixelsAsync(
@@ -65,8 +68,12 @@ function observeParameters() {
         targets: runtime.o.map(({ history }) =>
           [history.read.texture.uuid, history.write.texture.uuid].sort(),
         ),
-        geometry: pass(2)?.scene?.children.find(({ isMesh }) => isMesh)
-          ?.geometry.parameters,
+        geometry: mesh(2)?.geometry.parameters,
+        torus: {
+          id: mesh(0)?.uuid,
+          geometry: mesh(0)?.geometry.parameters,
+          rotation: mesh(0)?.rotation.toArray().slice(0, 3),
+        },
         groupRotation:
           pass(0)?.scene?.getObjectByName("preset-motion")?.rotation.y,
         loop: scheduled() != null,
@@ -480,6 +487,92 @@ try {
   assert.equal((await sample(2, 0.575))[3], 0);
   console.log(
     "keyboard control rebuilt setup-time sphere geometry and changed a real pixel with both outputs retained",
+  );
+
+  await open("torus-pulse-jsx");
+  await page.waitForFunction(
+    () => window.parameterProbe.inspect().torus.rotation?.[1] > 0.24,
+  );
+  let beforeTorus = await read();
+  for (const [label, nextRadius, property, publication] of [
+    ["Ring Radius value", 1.1, "radius", 2],
+    ["Tube Radius value", 0.4, "tube", 3],
+  ]) {
+    await page
+      .getByRole("spinbutton", { name: label })
+      .fill(String(nextRadius));
+    await status(`Parameters applied (${publication})`);
+    const after = await read();
+    assert.equal(after.torus.geometry[property], nextRadius);
+    assert.notEqual(after.torus.id, beforeTorus.torus.id);
+    const elapsed = after.time - beforeTorus.time;
+    const angularRates = [0.72, 1.2];
+    for (const [axis, speed] of angularRates.entries()) {
+      const expected = beforeTorus.torus.rotation[axis] + elapsed * speed;
+      assert.ok(
+        Math.abs(after.torus.rotation[axis] - expected) < 0.00001,
+        JSON.stringify({
+          property,
+          axis,
+          expected,
+          actual: after.torus.rotation[axis],
+        }),
+      );
+    }
+    beforeTorus = after;
+  }
+  const manualTorus = (await editor.inputValue())
+    .replace("params.ringRadius", "0.95")
+    .replaceAll("params.spin", "0");
+  await editor.fill(manualTorus);
+  await editor.press("Control+Shift+Enter");
+  await status("Scene committed (4)");
+  const manuallyReplaced = await read();
+  assert.equal(manuallyReplaced.torus.geometry.radius, 0.95);
+  assert.notEqual(manuallyReplaced.torus.id, beforeTorus.torus.id);
+  assert.deepEqual(manuallyReplaced.torus.rotation, [0, 0, 0]);
+  console.log(
+    "Torus Pulse retained continuous x/y rotation through both automatic radius changes and retained the manual reset behavior",
+  );
+
+  await open("textured-box-jsx", { frequency: 11.04 });
+  const frequency = page.getByRole("spinbutton", { name: "Frequency value" });
+  const frequencySlider = page.getByRole("slider", {
+    name: "Frequency",
+    exact: true,
+  });
+  assert.equal(await frequency.inputValue(), "11.04");
+  assert.equal(await frequencySlider.inputValue(), "11");
+  assert.equal((await read()).attempts[0].params.frequency, 11.04);
+  await frequency.fill("11.13");
+  assert.equal(await frequency.inputValue(), "11.13");
+  assert.equal(await frequencySlider.inputValue(), "11");
+  await frequency.press("Tab");
+  assert.equal(await frequency.inputValue(), "11.04");
+  await page.waitForTimeout(120);
+  assert.equal((await read()).attempts.length, 1);
+  assert.equal(
+    new URL(page.url()).searchParams.get("params"),
+    '{"frequency":11.04}',
+  );
+  await frequency.fill("11.1");
+  await status("Parameters applied (2)");
+  assert.equal(await frequencySlider.inputValue(), "11.1");
+  assert.equal((await read()).attempts[1].params.frequency, 11.1);
+  for (const [id, label, param, value] of [
+    ["line-loop-thread-jsx", "Segments value", "segments", 180],
+    ["noise-lines-jsx", "Color Scale value", "colorScale", 400],
+    ["dots-storm-jsx", "Color Scale value", "colorScale", 800],
+  ]) {
+    await open(id);
+    assert.equal(
+      await page.getByRole("spinbutton", { name: label }).inputValue(),
+      String(value),
+    );
+    assert.equal((await read()).attempts[0].params[param], value);
+  }
+  console.log(
+    "new numeric edits followed the slider step; saved precision and existing off-step defaults reached evaluated cues unchanged",
   );
 
   for (const id of ["orbit-cluster-jsx", "world-fog-lattice-jsx"]) {

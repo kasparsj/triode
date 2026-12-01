@@ -77,6 +77,43 @@ async function assertSameCanvas(page, selector) {
   );
 }
 
+async function assertGalleryCanvasSizing(page) {
+  const measurement = await page.waitForFunction(() => {
+    const stage = document.querySelector(".sketch-stage[data-presentation]");
+    const canvas = stage?.querySelector("canvas");
+    if (!canvas) return;
+    const bounds = (element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height];
+    };
+    const stageBounds = bounds(stage);
+    const [, , width, height] = stageBounds;
+    const scale = Math.min(
+      window.devicePixelRatio || 1,
+      960 / Math.max(width, height),
+    );
+    if (
+      canvas.width !== Math.round(width * scale) ||
+      canvas.height !== Math.round(height * scale)
+    )
+      return;
+    return {
+      mode: stage.dataset.presentation,
+      stage: stageBounds,
+      canvas: bounds(canvas),
+      buffer: [canvas.width, canvas.height],
+    };
+  });
+  const sizes = await measurement.jsonValue();
+  assert.deepEqual(
+    sizes.canvas,
+    sizes.stage,
+    "displayed canvas fills the fullscreen stage",
+  );
+  assert.ok(Math.max(...sizes.buffer) <= 960, "drawing buffer stays capped");
+  console.log("Gallery fullscreen sizing", JSON.stringify(sizes));
+}
+
 async function sampleScreenshot(page, buffer, points) {
   return page.evaluate(
     async ({ base64, points }) => {
@@ -254,6 +291,7 @@ async function desktop(browser) {
     await page.bringToFront();
     await enter.press("Enter");
     await assertNative(page, stage);
+    await assertGalleryCanvasSizing(page);
     await assertSource(page);
     assert.equal(page.url(), galleryUrl.href);
     const show = page.getByRole("button", { name: "Code", exact: true });
@@ -349,6 +387,7 @@ async function desktop(browser) {
 async function phone(browser) {
   const context = await browser.newContext({
     viewport: { width: 360, height: 610 },
+    deviceScaleFactor: 2,
     hasTouch: true,
     colorScheme: "dark",
   });
@@ -378,6 +417,8 @@ async function phone(browser) {
       "page",
     );
     assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+    await assertGalleryCanvasSizing(page);
+    await assertSameCanvas(page, ".sketch-stage canvas");
     const box = await page.locator("#sketch-source").boundingBox();
     assert.ok(
       box.y > 55 && box.y + box.height <= 610 && box.x + box.width <= 360,

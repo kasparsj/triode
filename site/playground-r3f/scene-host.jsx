@@ -71,16 +71,20 @@ function copyMesh(target, source) {
   target.onAfterRender = source.onAfterRender;
 }
 
-function prepareVisibleScene(candidate, previous) {
+function prepareVisibleScene(candidate, previous, preserveMeshRotation) {
   const mesh = compatibleMesh(candidate.tree, candidate.scene);
   if (!mesh) return () => {};
-  const compatible = previous?.mesh?.identity === mesh.identity;
-  const visible = compatible ? previous.mesh.visible : mesh.source.clone(false);
+  const previousMesh = previous?.mesh;
+  const compatible = previousMesh?.identity === mesh.identity;
+  const visible = compatible ? previousMesh.visible : mesh.source.clone(false);
   const saved = compatible ? visible.clone(false) : null;
   if (saved) copyMesh(saved, visible);
   try {
     copyMesh(visible, mesh.source);
-    if (compatible && previous.mesh.rotation === mesh.rotation) visible.rotation.copy(saved.rotation);
+    if (previousMesh && previousMesh.rotation === mesh.rotation) {
+      if (compatible) visible.rotation.copy(saved.rotation);
+      else if (preserveMeshRotation) visible.rotation.copy(previousMesh.visible.rotation);
+    }
   } catch (error) {
     if (saved) copyMesh(visible, saved);
     throw error;
@@ -532,12 +536,12 @@ export async function createSceneHost(runtime, onError) {
     if (job.lease.signal.aborted) job.abort();
   }
 
-  function run(lease, evaluate, { preserveGroupRotation } = {}) {
+  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), textureChecks: [],
-      lifetime: new AbortController(), lease, display: null, preserveGroupRotation,
+      lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.targets);
@@ -629,7 +633,7 @@ export async function createSceneHost(runtime, onError) {
         const previousGroup = previous?.scene.getObjectByName(job.preserveGroupRotation);
         if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
       }
-      rollbacks.push(prepareVisibleScene(candidate, previous));
+      rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation));
       if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
     }
   }

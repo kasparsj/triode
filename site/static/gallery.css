@@ -295,6 +295,12 @@
   border-radius: 0;
 }
 
+.sketch-stage[data-presentation] > canvas {
+  /* The renderer sizes its drawing buffer independently of the stage. */
+  width: 100% !important;
+  height: 100% !important;
+}
+
 .sketch-presentation-actions button {
   background: var(--presentation-panel);
 }

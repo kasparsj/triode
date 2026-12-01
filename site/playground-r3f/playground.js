@@ -480,6 +480,7 @@ const createControl = (param) => {
   });
 
   number.addEventListener("input", () => {
+    if (!number.validity.valid) return;
     setValue(number.valueAsNumber);
     slider.value = String(state.values[param.name]);
     updateTrack();
@@ -599,11 +600,9 @@ function prepareCue(status, range, sourceRevision) {
   els.status.dataset.range = range.join(":");
 }
 
-function runCompiledCue(lease, compiled, params, preserveGroupRotation) {
+function runCompiledCue(lease, compiled, params, options) {
   return host.run(lease, (scope) =>
-    evaluate(Object.assign(scope, { params }), "(async () => {\n" + compiled + "\n})()"), {
-      preserveGroupRotation,
-    });
+    evaluate(Object.assign(scope, { params }), "(async () => {\n" + compiled + "\n})()"), options);
 }
 
 function commitCue(id, params, status) {
@@ -625,7 +624,10 @@ async function replayParameters() {
   let lease = null;
   try {
     replayLease = lease = host.admit(destinations);
-    const id = await runCompiledCue(lease, compiled, params, preserveGroupRotation);
+    const id = await runCompiledCue(lease, compiled, params, {
+      preserveMeshRotation: true,
+      preserveGroupRotation,
+    });
     if (attempt === invocation) commitCue(id, params, "Parameters applied");
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision, true);
