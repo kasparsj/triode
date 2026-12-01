@@ -147,6 +147,30 @@ describe.each([
     expect(source).toContain(language === 'glsl' ? 'vec3 rgb;' : 'rgb : vec3<f32>');
   });
 
+  it('initializes omitted matrix members with valid zero constructors', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Sample = struct({ small: 'mat2', medium: 'mat3', large: 'mat4', value: 'float' }, 'Sample');
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(Sample({ value: st.x }).get('value'), st.y, 0, 1) }],
+    ]);
+    const source = emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings });
+    for (const size of [2, 3, 4]) {
+      expect(source).toContain(language === 'glsl' ? `mat${size}(0.0)` : `mat${size}x${size}<f32>()`);
+    }
+  });
+
+  it('rejects generated struct names that Three remaps to backend type names', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    for (const name of language === 'glsl' ? ['color'] : ['color', 'constructor', 'toString']) {
+      const Sample = struct({ value: 'float' }, name);
+      const registry = new Map<string, SignalFunctionTransform>([
+        ['sample', { node: st => vec4(Sample(st.x).get('value'), st.y, 0, 1) }],
+      ]);
+      expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+        .toThrow(`Signal struct ${name} conflicts with a backend type name`);
+    }
+  });
+
   it('rejects conflicting declarations for the same struct name', () => {
     const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
     const First = struct({ red: 'float' }, 'Sample');

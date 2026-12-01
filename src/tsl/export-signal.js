@@ -204,6 +204,9 @@ function withFunctionStructs(builder, code, language) {
     const name = nativeTypeName(tslName, macros);
     if (native.get(name)) throw new TypeError(`Signal function has ambiguous native declarations for struct ${name}`);
     const supplied = native.has(name);
+    if (!supplied && builder.getType(tslName) !== tslName) {
+      throw new TypeError(`Signal struct ${tslName} conflicts with a backend type name`);
+    }
     if (!supplied && members.length === 0) throw new TypeError(`Signal struct ${name} requires at least one member`);
     if (!supplied && name !== tslName) throw new TypeError(`Signal function cannot declare a struct through a macro: ${tslName}`);
     const mappedMembers = members.map(member => {
@@ -243,6 +246,14 @@ export function emitSignalFunction(graph, { language, layout, registry = default
   const Builder = language === 'glsl' ? GLSLNodeBuilder : WGSLNodeBuilder;
   const coordinateSystem = language === 'glsl' ? WebGLCoordinateSystem : WebGPUCoordinateSystem;
   const builder = new Builder(null, { coordinateSystem, backend: {}, debug: { diagnostics: { keywords: false } } });
+  const generateConst = builder.generateConst.bind(builder);
+  builder.generateConst = (type, value = null) => {
+    // Three's default constructor for omitted matrix members is invalid in GLSL and missing for mat2.
+    if (value === null && /^mat[234]$/.test(type)) {
+      return `${builder.getType(type)}(${language === 'glsl' ? '0.0' : ''})`;
+    }
+    return generateConst(type, value);
+  };
   const rejectRendererInput = () => {
     throw new TypeError('Signal function must receive renderer inputs through host bindings');
   };
