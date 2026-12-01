@@ -581,6 +581,18 @@ float early(TYPE data);`;
     .toThrow('Signal function uses GLSL struct Sample before its native declaration');
 });
 
+it('preserves a GLSL prototype reached by converging alias chains', () => {
+  const steps = Array.from({ length: 19 }, (_, step) => `#ifdef GUARD${step}
+#define STEP${step} PATH_A${step}
+#define PATH_A${step} STEP${step + 1}
+#else
+#define STEP${step} PATH_B${step}
+#define PATH_B${step} STEP${step + 1}
+#endif`);
+  const prelude = [...steps, '#define STEP19 float', 'float early(STEP0 data);', nativeType].join('\n');
+  expect(emitNativeDeclaration(prelude)).toContain(prelude);
+});
+
 it('allows a native function macro after the generated GLSL struct insertion point', () => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
@@ -595,6 +607,30 @@ float nativeSample(float x) { return Sample(x) + beforeMacro(); }
   const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
   expect(source).toContain(prelude);
   expect(source.indexOf('struct Sample')).toBeLessThan(source.indexOf(prelude));
+});
+
+it.each([
+  ['explicitly undefined before a conditional lifetime', `#undef Sample
+float beforeMacro() { return 0.0; }
+#if FLAG
+#define Sample(x) (x)
+const float scalar = Sample(0.25);
+#endif
+#undef Sample`],
+  ['invoked before the precision prologue', `#define Sample(x) (x)
+const highp float scalar = Sample(0.25);
+#undef Sample
+precision highp float;`],
+])('allows a native GLSL function macro %s', (_name, prelude) => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const read = glslFn('float readValue(vec2 st) { return st.x; }', [glsl(prelude)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(Sample(read(st)).get('value'), st.y, 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  expect(source).toContain('Sample( readValue( st ) )');
+  if (prelude.endsWith('precision highp float;')) expect(source).toMatch(/precision highp float;\s+struct Sample/);
 });
 
 it('ignores a known inactive use before the GLSL precision prologue', () => {

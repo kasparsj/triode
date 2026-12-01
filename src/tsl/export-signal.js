@@ -16,6 +16,7 @@ const glslConditionChange = new Set(['elif', 'else', 'endif']);
 const glslIdentifier = /^[A-Za-z_]\w*$/;
 const glslParameterQualifiers = new Set(['const', 'in', 'out', 'inout', 'highp', 'mediump', 'lowp', 'precise']);
 const functionLikeMacro = Symbol('function-like macro');
+const undefinedMacro = Symbol('locally undefined macro');
 const plainTypeName = 1;
 const functionMacroName = 2;
 const computeIndexScopes = new Set(['invocationLocal', 'invocationSubgroup', 'subgroup']);
@@ -76,39 +77,89 @@ function nativeTokens(code, language) {
   return tokens;
 }
 
+function normalizedAliases(macros) {
+  const cached = new Map();
+  return name => {
+    const chain = new Set();
+    let current = name;
+    let binding = macros.get(current);
+    while (typeof binding === 'string' && !cached.has(current)) {
+      if (chain.has(current)) {
+        binding = null;
+        break;
+      }
+      chain.add(current);
+      current = binding;
+      binding = macros.get(current);
+    }
+    const target = cached.get(current) ?? { name: current, binding };
+    for (const alias of chain) cached.set(alias, target);
+    cached.set(name, target);
+    return target;
+  };
+}
+
 function macroForms(name, macros) {
   const forms = new Map();
   const resolving = new Set();
   const choices = new Map();
   const pending = [];
+  const normalized = normalizedAliases(macros);
+  const directTarget = (current, binding) => typeof binding === 'string' ? normalized(binding) : { name: current, binding };
+  const targetFor = (current, binding) => {
+    let target = directTarget(current, binding);
+    const visited = new Set();
+    while (target.binding?.alternatives && choices.has(target.binding.join)) {
+      const { join, alternatives } = target.binding;
+      if (visited.has(target.binding)) return { name: current, binding: null };
+      visited.add(target.binding);
+      target = directTarget(target.name, alternatives[choices.get(join)]);
+    }
+    return target;
+  };
   const add = (value, kind) => forms.set(value, (forms.get(value) ?? 0) | kind);
-  const resolve = (current, binding) => {
+  const resolve = ({ name: current, binding }) => {
     if (binding?.alternatives) {
+      if (resolving.has(binding)) {
+        add(null, plainTypeName);
+        return;
+      }
+      resolving.add(binding);
+      pending.push(() => resolving.delete(binding));
       const { join, alternatives } = binding;
       const chosen = choices.get(join);
       if (chosen !== undefined) {
-        pending.push(() => resolve(current, alternatives[chosen]));
+        pending.push(() => resolve(targetFor(current, alternatives[chosen])));
       } else {
-        for (const [arm, alternative] of alternatives.entries()) {
-          pending.push(() => {
-            choices.set(join, arm);
-            pending.push(() => choices.delete(join), () => resolve(current, alternative));
-          });
+        const targets = alternatives.map((alternative, arm) => {
+          choices.set(join, arm);
+          const target = targetFor(current, alternative);
+          choices.delete(join);
+          return target;
+        });
+        const first = targets[0];
+        if (targets.every(target => target.name === first.name && target.binding === first.binding)) {
+          // All arms reach the same target, so resolve it without replaying the join.
+          pending.push(() => resolve(first));
+        } else {
+          for (const [arm, target] of targets.entries()) {
+            pending.push(() => {
+              choices.set(join, arm);
+              pending.push(() => choices.delete(join), () => resolve(target));
+            });
+          }
         }
       }
-    } else if (binding === undefined) {
+    } else if (binding === undefined || binding === undefinedMacro) {
       add(current, plainTypeName);
     } else if (binding === functionLikeMacro) {
       add(current, functionMacroName);
-    } else if (binding === null || resolving.has(current)) {
-      add(null, plainTypeName);
     } else {
-      resolving.add(current);
-      pending.push(() => resolving.delete(current), () => resolve(binding, macros.get(binding)));
+      add(null, plainTypeName);
     }
   };
   // Walk only the joins that an alias references. Keep those arm choices paired.
-  resolve(name, macros.get(name));
+  resolve(normalized(name));
   while (pending.length) pending.pop()();
   return forms;
 }
@@ -147,7 +198,7 @@ function commonBranchFlag(exits, key) {
 }
 
 function affectsBareMacro(binding) {
-  return binding?.alternatives ? binding.affectsBare : binding !== functionLikeMacro;
+  return binding?.alternatives ? binding.affectsBare : binding !== functionLikeMacro && binding !== undefinedMacro;
 }
 
 function commonMacros(exits) {
@@ -240,7 +291,7 @@ function nativeTypes(tokens, language) {
       else macros.set(macro, atom === '0' || atom === '1' ? atom : null);
     } else if (active && directive === 'undef') {
       entry.affectsBare = affectsBareMacro(macros.get(macro));
-      macros.delete(macro);
+      macros.set(macro, undefinedMacro);
     } else if (language === 'glsl' && scope === 0 && token === 'precision') {
       lastPrecision = index;
     }
@@ -395,8 +446,7 @@ function nativeParameterPrefix(entry) {
   return [...possibleNames].some(name => glslParameterQualifiers.has(name));
 }
 
-function validateNativeStructOrder(tokens, native, names, structNames, generatedRanges) {
-  const successors = reachableNextTokens(tokens);
+function validateNativeStructOrder(tokens, successors, native, names, structNames, generatedRanges) {
   const predecessors = new Map();
   let rangeIndex = 0;
   for (const entry of tokens) {
@@ -474,22 +524,27 @@ function withFunctionStructs(builder, helpers, functionCode, language, generated
     }
     declarations.set(name, declaration);
   }
-  if (language === 'glsl') {
+  const successors = language === 'glsl' ? reachableNextTokens(tokens) : undefined;
+  if (successors) {
     const generatedRanges = generatedHelperRanges(builder, generatedFunctions);
     generatedRanges.push({ start: helpers.length, end: code.length });
-    validateNativeStructOrder(tokens, native, nativeNames, declarations, generatedRanges);
+    validateNativeStructOrder(tokens, successors, native, nativeNames, declarations, generatedRanges);
   }
   const generated = new Map([...declarations].filter(([name]) => !native.has(name)));
   if (generated.size === 0) return code;
   const helperTokens = tokens.filter(({ offset }) => offset < helpers.length);
   const end = prologueEnd(helpers, helperTokens, language, lastPrecision);
   const declarationsSource = [...generated.values()].join('');
-  if (language === 'glsl') {
-    for (const { token, forms, offset, inactive } of helperTokens) {
-      if (offset >= end) break;
-      if (inactive) continue;
-      const earlyUse = [token, ...(forms?.keys() ?? [])].find(name => generated.has(name));
-      if (earlyUse) throw new TypeError(`Signal function cannot declare struct ${earlyUse} before its native use`);
+  if (successors) {
+    for (const entry of helperTokens) {
+      if (entry.offset >= end) break;
+      const next = successors.get(entry);
+      if (!next) continue;
+      for (const [name, kind] of entry.forms ?? [[entry.token, plainTypeName]]) {
+        if (kind === functionMacroName && next.length && next.every(item => item.token === '(')) continue;
+        const type = name ?? entry.token;
+        if (generated.has(type)) throw new TypeError(`Signal function cannot declare struct ${type} before its native use`);
+      }
     }
     const macroChange = changingDeclarationMacro(tokens, declarationsSource, end);
     if (macroChange) throw new TypeError(`Signal function cannot declare structs across a change to GLSL macro ${macroChange.words[1]}`);
