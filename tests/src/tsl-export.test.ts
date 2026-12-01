@@ -401,6 +401,7 @@ float localValue(float x) { struct Sample { float x; }; Sample data = Sample(x);
 
 it.each([
   ['prototype', 'float nativeValue(Sample);'],
+  ['prototype shared across conditional arms', '#if defined(USE_F)\nfloat first(\n#else\nfloat second(\n#endif\nSample);'],
   ['struct member', 'struct Frame { Sample data; };'],
   ['interface block member', 'uniform Frame { Sample data; } frame;'],
 ])('checks order of a GLSL %s that uses a native struct', (_name, usage) => {

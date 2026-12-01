@@ -104,6 +104,7 @@ function nativeTypes(tokens, language) {
   let scope = 0;
   let functionBody = false;
   let afterFunctionHeader = false;
+  let parameterDepth = 0;
   let lastPrecision = -1;
   let prior;
   let beforePrior;
@@ -114,8 +115,9 @@ function nativeTypes(tokens, language) {
     if (token) {
       entry.conditional = branches.length > 0;
       entry.inactive = !active;
-      entry.scope = scope;
       entry.functionBody = functionBody;
+      entry.parameterDepth = parameterDepth;
+      entry.previousToken = prior?.token;
       entry.macro = macros.has(token);
       if (entry.macro) entry.nativeName = nativeTypeName(token, macros, false);
     }
@@ -123,25 +125,28 @@ function nativeTypes(tokens, language) {
     if (glslConditionStart.has(directive)) {
       // Only rule out branches with a literal guard. Other conditions may be active.
       const literal = directive === 'if' ? literalGuard(words) : undefined;
-      branches.push({ start: scope, functionBody, afterFunctionHeader, prior, beforePrior,
+      branches.push({ start: scope, functionBody, afterFunctionHeader, parameterDepth, prior, beforePrior,
         ends: new Set(), reachableExits: [], hasElse: false,
         parentActive: active, active: active && literal !== '0', mayReachNext: literal !== '1' });
     } else if (glslConditionChange.has(directive)) {
       const current = branches.at(-1);
       if (!current) failScope();
       current.ends.add(scope);
-      if (current.active) current.reachableExits.push({ functionBody, afterFunctionHeader, prior, beforePrior });
+      if (current.active) {
+        current.reachableExits.push({ functionBody, afterFunctionHeader, parameterDepth, prior, beforePrior });
+      }
       if (directive === 'endif') {
         if (!current.hasElse) current.ends.add(current.start);
         if (current.ends.size !== 1) failScope();
         const exits = current.reachableExits;
         if (!current.hasElse && current.parentActive && current.mayReachNext) {
-          const { functionBody, afterFunctionHeader, prior, beforePrior } = current;
-          exits.push({ functionBody, afterFunctionHeader, prior, beforePrior });
+          const { functionBody, afterFunctionHeader, parameterDepth, prior, beforePrior } = current;
+          exits.push({ functionBody, afterFunctionHeader, parameterDepth, prior, beforePrior });
         }
         if (exits.length) {
           functionBody = commonBranchFlag(exits, 'functionBody');
           afterFunctionHeader = commonBranchFlag(exits, 'afterFunctionHeader');
+          parameterDepth = commonBranchFlag(exits, 'parameterDepth');
           ({ prior, beforePrior } = exits.at(-1));
         }
         branches.pop();
@@ -153,6 +158,7 @@ function nativeTypes(tokens, language) {
         scope = current.start;
         functionBody = current.functionBody;
         afterFunctionHeader = current.afterFunctionHeader;
+        parameterDepth = current.parameterDepth;
         prior = current.prior;
         beforePrior = current.beforePrior;
       }
@@ -165,6 +171,12 @@ function nativeTypes(tokens, language) {
       lastPrecision = index;
     }
     if (token) {
+      if (language === 'glsl' && scope === 0) {
+        if (token === '(' && parameterDepth !== undefined && (parameterDepth ||
+            (glslIdentifier.test(prior?.token ?? '') && glslIdentifier.test(beforePrior?.token ?? '')))) parameterDepth++;
+        if (token === ')' && parameterDepth > 0) parameterDepth--;
+        if (token === ';' || token === '{') parameterDepth = 0;
+      }
       if (scope === 0 && (
         (token === '{' && beforePrior?.token === 'struct') ||
         (language === 'wgsl' && token === '=' && beforePrior?.token === 'alias')
@@ -260,17 +272,12 @@ function generatedHelperRanges(builder, functions) {
 function validateNativeStructOrder(tokens, native, names, generatedRanges) {
   const codeTokens = tokens.filter(({ token, inactive }) => token && !inactive);
   let rangeIndex = 0;
-  let parameters = 0;
   for (let index = 0; index < codeTokens.length; index++) {
-    const { token, nativeName, offset, macro, scope, functionBody } = codeTokens[index];
-    const previous = codeTokens[index - 1]?.token;
+    const { token, nativeName, offset, macro, functionBody, parameterDepth, previousToken: previous } = codeTokens[index];
     while (generatedRanges[rangeIndex]?.end <= offset) rangeIndex++;
     const inGeneratedHelper = generatedRanges[rangeIndex]?.start <= offset;
     // Native bodies can shadow module types. Check only their module-scope declarations.
     if (functionBody && !inGeneratedHelper) continue;
-    if (scope === 0 && token === '(' && (parameters ||
-        (glslIdentifier.test(previous ?? '') && glslIdentifier.test(codeTokens[index - 2]?.token ?? '')))) parameters++;
-    if (token === ')' && parameters) parameters--;
     if (macro && !nativeName && !inGeneratedHelper) continue;
     const name = nativeName ?? names.get(token) ?? token;
     const definition = native.get(name);
@@ -286,10 +293,11 @@ function validateNativeStructOrder(tokens, native, names, generatedRanges) {
       }
     }
     const following = codeTokens[next]?.token;
-    const unnamedParameter = parameters === 1 && (following === ')' || following === ',') &&
+    const parameterPosition = (following === ')' || following === ',') &&
       (previous === '(' || previous === ',' || glslParameterQualifiers.has(previous));
+    const unnamedParameter = parameterPosition && (parameterDepth === 1 || parameterDepth === undefined);
     if (unnamedParameter || following === '(' || glslIdentifier.test(following ?? '')) {
-      if (functionBody === undefined && !inGeneratedHelper) {
+      if (!inGeneratedHelper && (functionBody === undefined || (unnamedParameter && parameterDepth === undefined))) {
         throw new TypeError(`Signal function cannot determine native shader struct scope for ${name}`);
       }
       throw new TypeError(`Signal function uses GLSL struct ${name} before its native declaration`);
