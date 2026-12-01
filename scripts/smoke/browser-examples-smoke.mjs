@@ -587,7 +587,8 @@ const checkPresetOwnership = async (browser, baseUrl) => {
         });
         window.readLensPose = () => {
           const camera = runtime.o[0].passes[0]?.camera;
-          return { fov: camera.fov, zoom: camera.zoom, position: camera.position.toArray() };
+          return { fov: camera.fov, zoom: camera.zoom, aspect: camera.aspect, view: camera.view,
+            position: camera.position.toArray() };
         };
         window.readRttZoom = () => runtime.o[1].passes[0]?.camera?.zoom;
         window.readOrbitFraming = () => {
@@ -723,7 +724,7 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     const lensEdit = morph.replace("fov: 45", "fov: 55")
       .replace("const light = React.useRef(null);", "const light = React.useRef(null); const changedZoom = React.useRef(false);")
       .replace("light.current.position.copy(camera.position);",
-        "light.current.position.copy(camera.position); if (!changedZoom.current) { changedZoom.current = true; camera.zoom = 3; camera.updateProjectionMatrix(); }");
+        "light.current.position.copy(camera.position); if (!changedZoom.current) { changedZoom.current = true; camera.zoom = 3; camera.setViewOffset(640, 480, 160, 120, 320, 240); }");
     assert.notEqual(lensEdit, morph);
     await source.fill(lensEdit + "\nawait new Promise(resolve => window.finishLensEdit = resolve);");
     await source.press("Control+Shift+Enter");
@@ -740,6 +741,10 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     const changedLens = await page.evaluate(() => window.readLensPose());
     assert.equal(changedLens.fov, 55);
     assert.equal(changedLens.zoom, 3);
+    assert.equal(changedLens.aspect, 4 / 3);
+    assert.deepEqual(changedLens.view, {
+      enabled: true, fullWidth: 640, fullHeight: 480, offsetX: 160, offsetY: 120, width: 320, height: 240,
+    });
     assert.ok(Math.hypot(...changedLens.position.map((value, i) => value - movedPose.position[i])) < 1e-8);
 
     await picker.selectOption("render-to-texture-jsx");

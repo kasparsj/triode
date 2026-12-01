@@ -218,6 +218,7 @@ export async function createSceneHost(runtime, onError) {
     if (camera.isPerspectiveCamera) camera.fov = lens.fov;
     for (const [field, value] of changes ?? []) {
       if (value?.isVector3 || value?.isQuaternion) camera[field].copy(value);
+      else if (field === 'view' && value) camera.view = { ...value };
       else camera[field] = value;
     }
     camera.updateProjectionMatrix();
@@ -232,13 +233,24 @@ export async function createSceneHost(runtime, onError) {
 
   function recordCameraChanges(candidate, before) {
     // Preserve camera edits made by the trial callback, including one-time edits.
-    const fields = ['position', 'quaternion', 'scale', 'up', 'near', 'far', 'fov', 'zoom', 'focus', 'filmGauge', 'filmOffset'];
+    const fields = [
+      'position', 'quaternion', 'scale', 'up', 'near', 'far', 'zoom', 'view',
+      'fov', 'aspect', 'focus', 'filmGauge', 'filmOffset', 'left', 'right', 'top', 'bottom',
+    ];
     for (const field of fields) {
       const value = candidate.camera[field];
-      const same = value?.equals ? value.equals(before[field]) : value === before[field];
+      const original = before[field];
+      let same = value?.equals ? value.equals(original) : Object.is(value, original);
+      if (field === 'view' && value && original) {
+        const keys = Object.keys(value);
+        same = keys.length === Object.keys(original).length && keys.every(key => value[key] === original[key]);
+      }
       if (!same) {
+        let saved = value;
+        if (value?.clone) saved = value.clone();
+        else if (field === 'view' && value) saved = { ...value };
         candidate.cameraChanges ??= new Map();
-        candidate.cameraChanges.set(field, value?.clone ? value.clone() : value);
+        candidate.cameraChanges.set(field, saved);
       }
     }
   }
