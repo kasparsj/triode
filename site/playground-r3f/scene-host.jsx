@@ -204,22 +204,40 @@ export async function createSceneHost(runtime, onError) {
     camera.lookAt(0, 0, 0);
   }
 
+  function newSceneCamera(projection, { fov, near, far }) {
+    const camera = projection
+      ? new THREE.OrthographicCamera(-1, 1, 1, -1, near, far)
+      : new THREE.PerspectiveCamera(fov, runtime.width / runtime.height, near, far);
+    camera.userData.orthographic = projection;
+    return camera;
+  }
+
+  function setSceneLens(camera, { near, far, fov }) {
+    camera.near = near;
+    camera.far = far;
+    if (camera.isPerspectiveCamera) camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+
+  function syncCandidatePose(candidate) {
+    const staged = candidate.camera;
+    const { near, far, fov } = staged;
+    staged.copy(getCamera(candidate.output).camera, false);
+    setSceneLens(staged, { near, far, fov });
+  }
+
   function prepareScene(tree, output, options, job) {
     const { camera: hostCamera, retired } = getCamera(output);
     const projection = options.orthographic || false;
     const { fov = 50, near = 0.1, far = projection ? 100 : 1000 } = options;
-    const replaceCamera = projection !== (hostCamera.userData.orthographic ?? false);
+    const replaceCamera = retired || projection !== (hostCamera.userData.orthographic ?? false);
     const changeLens = hostCamera.near !== near || hostCamera.far !== far
       || (!projection && hostCamera.fov !== fov);
     const candidate = {
       id: ++generation,
       tree,
       scene: new THREE.Scene(),
-      camera: replaceCamera && options.orthographic
-        ? new THREE.OrthographicCamera(-1, 1, 1, -1, near, far)
-        : replaceCamera
-          ? new THREE.PerspectiveCamera(fov, runtime.width / runtime.height, near, far)
-          : hostCamera.clone(),
+      camera: replaceCamera ? newSceneCamera(projection, { fov, near, far }) : hostCamera.clone(),
       output,
       options,
       callbacks: new Set(),
@@ -232,7 +250,7 @@ export async function createSceneHost(runtime, onError) {
     candidate.camera.near = near;
     candidate.camera.far = far;
     if (!projection) candidate.camera.fov = fov;
-    candidate.moveCamera = replaceCamera || retired
+    candidate.moveCamera = replaceCamera
       || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) positionSceneCamera(candidate.camera, options);
     sizeCamera(candidate.camera, runtime.width, runtime.height);
@@ -531,6 +549,7 @@ export async function createSceneHost(runtime, onError) {
       for (const { candidate } of job.graphs.values()) {
         if (!candidate) continue;
         if (candidate.error) throw candidate.error;
+        if (candidate.changeLens && !candidate.moveCamera) syncCandidatePose(candidate);
         trialAnimation(candidate, delta / 1000);
       }
       validation = job.graphs.size || job.media.size
@@ -612,8 +631,11 @@ export async function createSceneHost(runtime, onError) {
             const previousPreset = candidate && getCamera(output).preset;
             if (previousPreset && preset !== previousPreset
               && (preset.reference || previousPreset.reference)) {
-              candidate.moveCamera = candidate.replacesPreset = true;
+              candidate.moveCamera = candidate.replaceCamera = true;
+              candidate.camera = newSceneCamera(candidate.camera.userData.orthographic, candidate.camera);
+              candidate.pass.camera = candidate.camera;
               positionSceneCamera(candidate.camera, candidate.options);
+              sizeCamera(candidate.camera, runtime.width, runtime.height);
             }
           }
         }
@@ -675,7 +697,10 @@ export async function createSceneHost(runtime, onError) {
         if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
       }
       rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation));
-      if (!candidate.moveCamera && !candidate.changeLens) candidate.pass.camera = getCamera(output).camera;
+      if (!candidate.moveCamera) {
+        if (candidate.changeLens) syncCandidatePose(candidate);
+        else candidate.pass.camera = getCamera(output).camera;
+      }
     }
   }
 
@@ -769,7 +794,7 @@ export async function createSceneHost(runtime, onError) {
       }
       const { candidate } = graph;
       const host = cameras.get(output);
-      if (host?.controls && (!candidate?.options.controls || candidate.replaceCamera || candidate.replacesPreset)) {
+      if (host?.controls && (!candidate?.options.controls || candidate.replaceCamera)) {
         host.controls.dispose();
         host.controls = null;
       }
@@ -783,7 +808,8 @@ export async function createSceneHost(runtime, onError) {
       candidate.active = true;
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
-      else if (candidate.moveCamera || candidate.changeLens) host.camera.copy(candidate.camera);
+      else if (candidate.moveCamera) host.camera.copy(candidate.camera);
+      else if (candidate.changeLens) setSceneLens(host.camera, candidate.camera);
       candidate.camera = host.camera;
       candidate.pass.camera = host.camera;
       if (candidate.options.controls && !host.controls) {

@@ -585,6 +585,11 @@ const checkPresetOwnership = async (browser, baseUrl) => {
           passes: runtime.o.map(output => output.passes.length),
           cameraZ: runtime.o[2].passes[0]?.camera?.position.z,
         });
+        window.readLensPose = () => {
+          const camera = runtime.o[0].passes[0]?.camera;
+          return { fov: camera.fov, position: camera.position.toArray() };
+        };
+        window.readRttZoom = () => runtime.o[1].passes[0]?.camera?.zoom;
         window.readOrbitFraming = () => {
           const camera = runtime.o[0].passes[0]?.camera;
           return camera.position.clone().set(0, 0, 0).project(camera).x;
@@ -713,6 +718,43 @@ const checkPresetOwnership = async (browser, baseUrl) => {
       return commit === 25 && position === 3;
     });
     assert.equal(await page.locator("#error:visible").count(), 0);
+
+    const morph = await source.inputValue();
+    const lensEdit = morph.replace("fov: 45", "fov: 55");
+    assert.notEqual(lensEdit, morph);
+    await source.fill(lensEdit + "\nawait new Promise(resolve => window.finishLensEdit = resolve);");
+    await source.press("Control+Shift+Enter");
+    await page.waitForFunction(() => Boolean(window.finishLensEdit));
+    const lensCanvas = await page.locator("#playground-canvas").boundingBox();
+    await page.mouse.move(lensCanvas.x + lensCanvas.width / 2, lensCanvas.y + lensCanvas.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(lensCanvas.x + 3 * lensCanvas.width / 4, lensCanvas.y + lensCanvas.height / 2 + 40, { steps: 10 });
+    await page.mouse.up();
+    const movedPose = await page.evaluate(() => window.readLensPose());
+    assert.notDeepEqual(movedPose.position, [0, 0, 10]);
+    await page.evaluate(() => window.finishLensEdit());
+    await waitForCommit(26);
+    const changedLens = await page.evaluate(() => window.readLensPose());
+    assert.equal(changedLens.fov, 55);
+    assert.ok(Math.hypot(...changedLens.position.map((value, i) => value - movedPose.position[i])) < 1e-8);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(27);
+    const stockRtt = await source.inputValue();
+    const zoomedRtt = stockRtt.replace(
+      "useFrame(({ size }, dt) => {",
+      "useFrame(({ camera, size }, dt) => { camera.zoom = 3; camera.updateProjectionMatrix();",
+    );
+    assert.notEqual(zoomedRtt, stockRtt);
+    await source.fill(zoomedRtt);
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(28);
+    await page.waitForFunction(() => window.readRttZoom() === 3);
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(29);
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(30);
+    assert.equal(await page.evaluate(() => window.readRttZoom()), 1);
   } finally {
     await page.close();
   }
