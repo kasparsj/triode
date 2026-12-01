@@ -99,9 +99,25 @@ function normalizedAliases(macros) {
   };
 }
 
+function reachableAliasJoins(binding, normalized) {
+  const joins = new Set();
+  const seen = new Set();
+  const pending = [binding];
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current?.alternatives || seen.has(current)) continue;
+    seen.add(current);
+    joins.add(current.join);
+    for (const alternative of current.alternatives) {
+      pending.push(typeof alternative === 'string' ? normalized(alternative).binding : alternative);
+    }
+  }
+  return [...joins];
+}
+
 function macroForms(name, macros) {
   const forms = new Map();
-  const resolving = new Set();
+  const visited = new Map();
   const choices = new Map();
   const pending = [];
   const normalized = normalizedAliases(macros);
@@ -120,12 +136,23 @@ function macroForms(name, macros) {
   const add = (value, kind) => forms.set(value, (forms.get(value) ?? 0) | kind);
   const resolve = ({ name: current, binding }) => {
     if (binding?.alternatives) {
-      if (resolving.has(binding)) {
+      let state = visited.get(binding);
+      if (!state) {
+        state = { joins: reachableAliasJoins(binding, normalized), active: new Set(), done: new Set() };
+        visited.set(binding, state);
+      }
+      // Earlier choices cannot affect this alias unless it can still reach their joins.
+      const key = state.joins.map(join => choices.get(join) ?? '-').join(',');
+      if (state.done.has(key)) return;
+      if (state.active.has(key)) {
         add(null, plainTypeName);
         return;
       }
-      resolving.add(binding);
-      pending.push(() => resolving.delete(binding));
+      state.active.add(key);
+      pending.push(() => {
+        state.active.delete(key);
+        state.done.add(key);
+      });
       const { join, alternatives } = binding;
       const chosen = choices.get(join);
       if (chosen !== undefined) {

@@ -593,6 +593,20 @@ it('preserves a GLSL prototype reached by converging alias chains', () => {
   expect(emitNativeDeclaration(prelude)).toContain(prelude);
 });
 
+it('preserves a GLSL prototype reached by alternating alias chains', () => {
+  const steps = Array.from({ length: 19 }, (_, step) => `#ifdef GUARD${step}
+#define ALIAS_A${step} ALIAS_A${step + 1}
+#define ALIAS_B${step} ALIAS_B${step + 1}
+#else
+#define ALIAS_A${step} ALIAS_B${step + 1}
+#define ALIAS_B${step} ALIAS_A${step + 1}
+#endif`);
+  const prelude = [...steps, '#define ALIAS_A19 float', '#define ALIAS_B19 vec2', 'float early(ALIAS_A0 data);', nativeType].join('\n');
+  expect(emitNativeDeclaration(prelude)).toContain(prelude);
+  expect(() => emitNativeDeclaration(prelude.replace('ALIAS_B19 vec2', 'ALIAS_B19 Sample')))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+});
+
 it('allows a native function macro after the generated GLSL struct insertion point', () => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
