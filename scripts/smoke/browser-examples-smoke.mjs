@@ -24,12 +24,8 @@ const contentTypes = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
-};
-
-const BENIGN_CONSOLE_ERROR_PATTERNS = [/dat\.gui/i, /favicon\.ico/i];
-
-const isBenignConsoleError = (value) => {
-  return BENIGN_CONSOLE_ERROR_PATTERNS.some((pattern) => pattern.test(value));
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
 };
 
 const resolvePath = (requestPath) => {
@@ -119,8 +115,9 @@ const collectExamplePages = async () => {
   return files.sort((left, right) => left.localeCompare(right));
 };
 
-const attachErrorCollectors = (page) => {
+const attachErrorCollectors = (page, siteUrl) => {
   const runtimeErrors = [];
+  const implicitFavicon = new URL("/favicon.ico", siteUrl).href;
 
   page.on("pageerror", (error) => {
     runtimeErrors.push(`pageerror: ${error.message}`);
@@ -131,10 +128,10 @@ const attachErrorCollectors = (page) => {
       return;
     }
     const message = msg.text();
-    if (isBenignConsoleError(message)) {
-      return;
-    }
-    runtimeErrors.push(`console error: ${message}`);
+    const { url } = msg.location();
+    const missingResource = /status of 404\b/.test(message);
+    if (missingResource ? url === implicitFavicon : /dat\.gui/i.test(message)) return;
+    runtimeErrors.push(`console error: ${message}${url ? ` (${url})` : ""}`);
   });
 
   return runtimeErrors;
@@ -146,7 +143,7 @@ const runGeneratedExampleChecks = async (browser, baseUrl, pages) => {
   for (let index = 0; index < pages.length; index += 1) {
     const relativePage = pages[index];
     const page = await browser.newPage();
-    const runtimeErrors = attachErrorCollectors(page);
+    const runtimeErrors = attachErrorCollectors(page, baseUrl);
 
     try {
       await page.goto(`${baseUrl}/${relativePage}`, {
@@ -198,7 +195,7 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
   for (let index = 0; index < presetIds.length; index += 1) {
     const presetId = presetIds[index];
     const page = await browser.newPage();
-    const runtimeErrors = attachErrorCollectors(page);
+    const runtimeErrors = attachErrorCollectors(page, playgroundUrl);
 
     try {
       const url = new URL(playgroundUrl);
@@ -364,7 +361,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
   for (const { id, params } of jsxPresets) {
     const [control, value, minContrast, minSpan, minMotion] = visibilityCases[id];
     const page = await browser.newPage();
-    const runtimeErrors = attachErrorCollectors(page);
+    const runtimeErrors = attachErrorCollectors(page, baseUrl);
     const status = page.locator("#status");
     const waitForCommit = (previous = "") => page.waitForFunction((old) => {
       const current = document.getElementById("status").textContent;
@@ -437,22 +434,120 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     const response = await page.goto(`${baseUrl}/examples/index.html`);
     assert.equal(response.status(), 200);
     const links = await page.locator(".examples-grid a").evaluateAll((anchors) =>
-      anchors.map((anchor) => [anchor.textContent.trim(), anchor.href]),
+      anchors.map((anchor) => [anchor.querySelector("h3").textContent, anchor.href]),
     );
     assert.deepEqual(
-      links,
-      [mixedSketch, ...editorExamples].map(({ id, label }) => [
+      new Map(links),
+      new Map([mixedSketch, ...editorExamples].map(({ id, label }) => [
         label,
-        `${baseUrl}/playground/index.html?example=${id}`,
-      ]),
+        `${baseUrl}/examples/index.html?example=${id}`,
+      ])),
     );
+    assert.equal(links.length, editorExamples.length + 1);
+    assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
+
+    const search = page.getByRole("searchbox", { name: "Search sketches" });
+    await search.fill("no sketch matches this");
+    await page.getByRole("heading", { name: "No sketches found" }).waitFor();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    assert.equal(await search.inputValue(), "");
+
     await page.getByRole("link", { name: "Scene Texture Bridge", exact: true }).click();
-    await page.waitForFunction(
+    await page.locator('.sketch-stage[data-preview-state="playing"] canvas').waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const [editor] = await Promise.all([
+      page.context().waitForEvent("page"),
+      page.getByRole("link", { name: "Open in Playground" }).click(),
+    ]);
+    await editor.waitForFunction(
       () => document.querySelector("#status")?.textContent.startsWith("Scene committed"),
       null,
       { timeout: PAGE_TIMEOUT_MS },
     );
-    assert.equal(await page.locator("#example-select").inputValue(), "scene-texture-bridge-jsx");
+    assert.equal(await editor.locator("#example-select").inputValue(), "scene-texture-bridge-jsx");
+    await editor.close();
+    await page.getByRole("link", { name: "Back to Examples" }).click();
+    await page.getByRole("link", { name: "Scene Texture Bridge", exact: true }).waitFor();
+    assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
+  } finally {
+    await page.close();
+  }
+};
+
+const checkGalleryRecovery = async (browser, baseUrl) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      const probe = { blocked: true, contextAttempts: 0, captures: 0 };
+      const keyListeners = new Map([
+        ["keydown", new Set()],
+        ["keyup", new Set()],
+      ]);
+      probe.listenerCount = () => [...keyListeners.values()].reduce((sum, listeners) => sum + listeners.size, 0);
+      const add = document.addEventListener;
+      const remove = document.removeEventListener;
+      document.addEventListener = function (type, listener, options) {
+        keyListeners.get(type)?.add(listener);
+        return add.call(this, type, listener, options);
+      };
+      document.removeEventListener = function (type, listener, options) {
+        keyListeners.get(type)?.delete(listener);
+        return remove.call(this, type, listener, options);
+      };
+      const getContext = window.HTMLCanvasElement.prototype.getContext;
+      const captureStream = window.HTMLCanvasElement.prototype.captureStream;
+      window.HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+        if (kind.includes("webgl") && this.closest(".sketch-stage")) {
+          probe.contextAttempts++;
+          if (probe.blocked) return null;
+        }
+        return getContext.call(this, kind, ...options);
+      };
+      window.HTMLCanvasElement.prototype.captureStream = function (...options) {
+        if (this.closest(".sketch-stage")) probe.captures++;
+        return captureStream?.apply(this, options);
+      };
+      window.galleryProbe = probe;
+    });
+
+    await page.goto(`${baseUrl}/examples/index.html`);
+    const filters = page.locator(".sketch-filter-list button");
+    await filters.first().focus();
+    let previous = -Infinity;
+    for (const filter of await filters.all()) {
+      const left = await filter.evaluate((button) => {
+        if (document.activeElement !== button) throw new Error("Keyboard order differs from DOM order");
+        return button.offsetLeft;
+      });
+      assert.ok(left > previous, "Keyboard order must follow visible filter order");
+      previous = left;
+      await page.keyboard.press("Tab");
+    }
+
+    await page.getByRole("link", { name: "Textured Box", exact: true }).click();
+    const failed = page.locator('.sketch-stage[data-preview-state="failed"]');
+    const retry = page.getByRole("button", { name: "Retry preview" });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await failed.waitFor({ timeout: PAGE_TIMEOUT_MS });
+      await page.waitForFunction(() => window.galleryProbe.listenerCount() === 0);
+      assert.equal(await failed.locator("canvas").count(), 0);
+      assert.equal(await failed.locator("img").isVisible(), true);
+      const contexts = await page.evaluate(() => window.galleryProbe.contextAttempts);
+      if (attempt < 2) {
+        await retry.click();
+        await page.waitForFunction((count) => window.galleryProbe.contextAttempts > count, contexts);
+      }
+    }
+
+    await page.evaluate(() => { window.galleryProbe.blocked = false; });
+    await retry.click();
+    await page.locator('.sketch-stage[data-preview-state="playing"] canvas').waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.ok(await page.evaluate(() => window.galleryProbe.listenerCount() >= 2),
+      "the live stage owns at least the runtime's keydown and keyup listeners");
+    assert.equal(await page.evaluate(() => window.galleryProbe.captures), 0);
+    await page.getByRole("button", { name: "Pause preview" }).click();
+    await page.waitForFunction(() => window.galleryProbe.listenerCount() === 0);
+    assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
   } finally {
     await page.close();
   }
@@ -482,6 +577,7 @@ const main = async () => {
   try {
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
+    await checkGalleryRecovery(browser, baseUrl);
     const generatedFailures = await runGeneratedExampleChecks(
       browser,
       baseUrl,

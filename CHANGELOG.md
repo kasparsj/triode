@@ -21,6 +21,7 @@
 ### Changed
 - Initialize library clients with `await Triode.create(options)`. The `rendering` property reports the actual backend and adapter.
 - Define custom transforms with `setFunction({ name, type, inputs, node })`. Raw GLSL and composer effects run in the archived editor. WebGL 1, shader precision options, and the GLSL registry package entry were removed.
+- Redesigned the Triode site, docs, Examples, and JSX Playground with persistent themes and a live example viewer.
 - Package name is now `triode` (repository distribution remains Git tags + GitHub artifacts).
 - Browser bundle filename is now `dist/triode.js` (replacing `dist/hydra-synth.js`).
 - Documentation now positions triode as a standalone 3D live coding engine with Hydra editor/REPL drop-in compatibility.

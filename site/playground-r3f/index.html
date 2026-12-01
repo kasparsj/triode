@@ -2,218 +2,87 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>triode playground</title>
-    <link rel="stylesheet" href="../static/site.css" />
-    <style>
-      .playground-layout {
-        display: grid;
-        grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.1fr);
-        gap: 0.9rem;
-      }
-
-      .play-panel {
-        border: 1px solid var(--line);
-        border-radius: var(--radius-md);
-        background: var(--surface-strong);
-        padding: 0.9rem;
-      }
-
-      .panel-title {
-        margin: 0 0 0.6rem;
-      }
-
-      .toolbar {
-        display: flex;
-        align-items: center;
-        gap: 0.45rem;
-        flex-wrap: wrap;
-        margin-bottom: 0.65rem;
-      }
-
-      .toolbar select,
-      .toolbar button {
-        font: inherit;
-      }
-
-      .toolbar button {
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: #fff;
-        padding: 0.35rem 0.6rem;
-        cursor: pointer;
-      }
-
-      #share-status {
-        margin-left: auto;
-        font-size: 12px;
-        color: var(--ink-muted);
-      }
-
-      #share-status[data-state="error"] {
-        color: #8d1e1e;
-      }
-
-      #status[data-state="error"] {
-        color: #8d1e1e;
-        font-weight: 600;
-      }
-
-      #code-editor {
-        width: 100%;
-        min-height: 340px;
-        font-family: var(--mono);
-        font-size: 13px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        padding: 0.75rem;
-        resize: vertical;
-        background: #121316;
-        color: #f2f2f2;
-      }
-
-      #controls {
-        display: grid;
-        gap: 0.5rem;
-      }
-
-      .param-row {
-        display: grid;
-        gap: 0.2rem;
-        grid-template-columns: 1fr;
-      }
-
-      .param-row label {
-        font-size: 0.9rem;
-        color: var(--ink-muted);
-      }
-
-      .param-row input[type="range"] {
-        width: 100%;
-      }
-
-      .param-row input[type="number"] {
-        width: 120px;
-      }
-
-      .playground-layout .play-panel.viewer {
-        background: var(--surface-strong);
-      }
-
-      .viewer {
-        min-height: 560px;
-        display: grid;
-        grid-template-rows: 1fr auto;
-        gap: 0.55rem;
-      }
-
-      #stage-frame {
-        position: relative;
-        height: 480px;
-      }
-
-      #playground-canvas {
-        position: absolute;
-        inset: 0;
-        width: 100% !important;
-        height: 100% !important;
-        border-radius: 12px;
-        border: 1px solid var(--line);
-        background: #000;
-      }
-
-      #error {
-        margin: 0;
-        padding: 0.6rem;
-        border-radius: 8px;
-        border: 1px solid #efb0b0;
-        background: #fff0f0;
-        color: #7f1515;
-        font-size: 12px;
-        white-space: pre-wrap;
-      }
-
-      @media (max-width: 980px) {
-        .playground-layout {
-          grid-template-columns: 1fr;
-        }
-
-        .viewer {
-          min-height: 440px;
-        }
-
-        #stage-frame {
-          height: 360px;
-        }
-      }
-    </style>
+    <title>Playground | Triode</title>
+    <!-- site:head -->
+    <link rel="stylesheet" href="./playground.css" />
   </head>
   <body>
     <div class="site-shell">
-      <header class="topbar">
-        <div class="topbar-inner">
-          <a class="brand" href="../index.html">
-            <span class="brand-dot" aria-hidden="true"></span>
-            <span>triode</span>
+      <!-- site:header -->
+
+      <main id="main-content" class="playground-page" data-panel="code" tabindex="-1">
+        <div class="playground-heading">
+          <h1>Playground</h1>
+          <a id="example-details" class="playground-quiet" href="../examples/index.html">
+            <span class="example-details-wide">Example details</span>
+            <span class="example-details-short" aria-hidden="true">Example</span>
           </a>
-          <nav class="nav">
-            <a href="../index.html">Home</a>
-            <a href="../docs/getting-started.html">Start</a>
-            <a href="../docs/api.html">API</a>
-            <a class="active" href="./index.html">Playground</a>
-            <a href="../examples/index.html">Examples</a>
-            <a class="repo" href="https://github.com/kasparsj/triode"
-              >GitHub</a
-            >
-          </nav>
         </div>
-      </header>
 
-      <main class="page doc-main">
-        <section class="hero">
-          <h1>Interactive Playground</h1>
-          <p>
-            Run Hydra chains and JSX scenes on the same stage.
-          </p>
-        </section>
+        <div class="playground-toolbar">
+          <div class="playground-selection">
+            <select id="example-select" aria-label="Example"></select>
+            <span id="editor-output-label" class="playground-output" aria-hidden="true"></span>
+          </div>
+          <div class="playground-actions">
+            <button id="run-btn" type="button" class="playground-primary" disabled>Run</button>
+            <button id="copy-link-btn" type="button" class="playground-secondary">Copy link</button>
+          </div>
+        </div>
+        <span id="share-status" aria-live="polite"></span>
 
-        <section class="playground-layout">
-          <article class="play-panel">
-            <h2 class="panel-title">Sketch</h2>
-            <div class="toolbar">
-              <label for="example-select">Example:</label>
-              <select id="example-select"></select>
-              <button id="run-btn" type="button">Run</button>
-              <button id="retry-renderer-btn" type="button" hidden>Reload renderer</button>
-          <button id="reset-btn" type="button">Reset Sketch</button>
-              <label for="scene-output">Scene output</label>
-              <select id="scene-output">
-                <option>o0</option><option>o1</option><option selected>o2</option><option>o3</option>
-              </select>
-              <button id="clear-scene-btn" type="button">Clear Scene</button>
-              <button id="shutdown-btn" type="button">Shutdown</button>
-              <button id="copy-link-btn" type="button">Copy Link</button>
-              <output id="status" aria-live="polite">Starting</output>
-              <span id="share-status" aria-live="polite"></span>
+        <div class="playground-panels" role="group" aria-label="Playground view">
+          <button type="button" class="playground-quiet" data-playground-panel="code"
+            aria-controls="playground-code" aria-pressed="true">Code</button>
+          <button type="button" class="playground-quiet" data-playground-panel="preview"
+            aria-controls="playground-preview" aria-pressed="false">Preview</button>
+        </div>
+
+        <div class="cue-feedback" role="alert" hidden>
+          <pre id="error" hidden></pre>
+          <p id="cue-feedback-hint"></p>
+          <button id="retry-renderer-btn" type="button" class="playground-secondary" hidden>Reload renderer</button>
+        </div>
+
+        <div class="playground-layout">
+          <section id="playground-code" aria-label="Sketch editor">
+            <div class="playground-editor">
+              <div class="editor-heading" aria-hidden="true"><span>Sketch.jsx</span><span>JSX</span></div>
+              <textarea id="code-editor" aria-label="Scene cue" aria-describedby="run-help"
+                spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
             </div>
-            <p id="run-help">Run or Alt+Enter takes the selection or block. Ctrl+Enter takes the selection or line. Ctrl+Shift+Enter takes the whole sketch.</p>
-            <textarea id="code-editor" aria-label="Scene cue" aria-describedby="run-help" spellcheck="false"></textarea>
-            <a id="legacy-link" href="../legacy-playground/playground/index.html" hidden>Open original sketch in the legacy Playground</a>
-          <a id="glsl-archive-link" href="../glsl-playground/playground/index.html">Open GLSL archive</a>
-          </article>
+            <div class="editor-footer">
+              <p id="run-help">Alt+Enter applies the selection or block. Ctrl+Enter applies the selection or line. Ctrl+Shift+Enter applies the entire sketch.</p>
+              <button id="reset-btn" class="playground-quiet" type="button">Reset sketch</button>
+            </div>
+          </section>
 
-          <article class="play-panel viewer">
-            <div>
-              <h2 class="panel-title">Parameters</h2>
+          <section id="playground-preview" aria-label="Live preview and parameters">
+            <div class="playground-stage">
+              <div id="stage-frame"><canvas id="playground-canvas" aria-label="Triode stage"></canvas></div>
+            </div>
+            <div class="stage-caption">
+              <output id="status" aria-live="polite">Starting</output>
+              <span id="stage-output-label"></span>
+            </div>
+            <div class="playground-parameters">
+              <h2>Parameters</h2>
               <div id="controls"></div>
             </div>
-            <div>
-              <div id="stage-frame"><canvas id="playground-canvas" aria-label="Triode stage"></canvas></div>
-              <pre id="error" hidden></pre>
-            </div>
-          </article>
-        </section>
+          </section>
+        </div>
+
+        <div class="playground-tools" role="group" aria-label="Scene controls">
+          <label for="scene-output">Scene output</label>
+          <select id="scene-output">
+            <option>o0</option><option>o1</option><option selected>o2</option><option>o3</option>
+          </select>
+          <button id="clear-scene-btn" class="playground-quiet" type="button" disabled>Clear Scene</button>
+          <button id="shutdown-btn" class="playground-quiet" type="button">Shutdown</button>
+          <a id="legacy-link" href="../legacy-playground/playground/index.html" hidden>Open original sketch in the legacy Playground</a>
+          <a id="glsl-archive-link" href="../glsl-playground/playground/index.html">Open GLSL archive</a>
+        </div>
       </main>
       <p class="footer-note">
         Source code:

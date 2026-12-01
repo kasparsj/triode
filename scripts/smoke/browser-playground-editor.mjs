@@ -7,7 +7,7 @@ function observePlayground() {
   const requestFrame = window.requestAnimationFrame.bind(window);
   const cancelFrame = window.cancelAnimationFrame.bind(window);
   window.requestAnimationFrame = (callback) => {
-    const owned = /\/assets\/index-[^\s]+\.js/.test(new Error().stack ?? "");
+    const owned = /\/playground\/assets\/[^\s)]+\.js/.test(new Error().stack ?? "");
     const id = requestFrame((time) => {
       pendingFrames.delete(id);
       callback(time);
@@ -794,6 +794,91 @@ cueBlue().out(o1);`, "Scene committed");
   // R3F 9.8.2 calls reportError even for errors caught by a React boundary.
   assert.deepEqual(errors, ["bad JSX render"]);
 
+  const delayedEditor = await browser.newPage({ viewport: page.viewportSize() });
+  try {
+    await delayedEditor.addInitScript(() => {
+      if (window.sessionStorage.getItem("test-released-renderer")) return;
+      const gpu = navigator.gpu;
+      const requestAdapter = gpu?.requestAdapter.bind(gpu);
+      const delayed = async (...args) => {
+        await new Promise((resolve) => { window.releaseDraftRenderer = resolve; });
+        return requestAdapter ? requestAdapter(...args) : null;
+      };
+      if (gpu) Object.defineProperty(gpu, "requestAdapter", { value: delayed });
+      else Object.defineProperty(navigator, "gpu", { value: { requestAdapter: delayed } });
+    });
+    const startingCode = delayedEditor.getByLabel("Scene cue");
+    const run = delayedEditor.getByRole("button", { name: "Run", exact: true });
+    const picker = delayedEditor.getByRole("combobox", { name: "Example", exact: true });
+    const startupStatus = delayedEditor.locator("#status");
+    const releaseRenderer = () => delayedEditor.evaluate(() => window.releaseDraftRenderer());
+    async function openDuringStartup(test, example = "textured-box-jsx") {
+      const query = new URLSearchParams({ example, startup: test });
+      await delayedEditor.goto(new URL("?" + query + "#startup-draft", url).href);
+      await delayedEditor.waitForFunction(() => Boolean(window.releaseDraftRenderer));
+      assert.equal(await run.isEnabled(), false);
+    }
+
+    await openDuringStartup("preset");
+    await picker.selectOption("scene-texture-bridge-jsx");
+    await releaseRenderer();
+    await startupStatus.filter({ hasText: "Scene committed (1)" }).waitFor();
+    assert.equal(await picker.inputValue(), "scene-texture-bridge-jsx");
+    assert.equal(await delayedEditor.locator("#stage-output-label").textContent(), "Output o2");
+
+    await openDuringStartup("reset");
+    const presetSource = await startingCode.inputValue();
+    const frequency = delayedEditor.getByRole("spinbutton", { name: "Frequency value" });
+    const presetFrequency = await frequency.inputValue();
+    await startingCode.fill("throw Error('reset should discard this edited cue');");
+    await frequency.fill("13");
+    await delayedEditor.getByRole("button", { name: "Reset sketch", exact: true }).click();
+    assert.equal(await startingCode.inputValue(), presetSource);
+    assert.equal(await frequency.inputValue(), presetFrequency);
+    await releaseRenderer();
+    await startupStatus.filter({ hasText: "Scene committed (1)" }).waitFor();
+    assert.equal(await delayedEditor.locator("#stage-output-label").textContent(), "Output o0");
+
+    await openDuringStartup("params", "scene-texture-bridge-jsx");
+    await picker.selectOption("textured-box-jsx");
+    await frequency.fill("13");
+    await releaseRenderer();
+    await startupStatus.filter({ hasText: "Draft ready" }).waitFor();
+    assert.equal(await startingCode.inputValue(), presetSource);
+    assert.equal(await frequency.inputValue(), "13");
+
+    await openDuringStartup("draft", "scene-texture-bridge-jsx");
+    await picker.selectOption("textured-box-jsx");
+    assert.equal(await startingCode.inputValue(), presetSource);
+
+    const draft = "window.startupDraftRuns = (window.startupDraftRuns || 0) + 1; solid(params.frequency / 24).out(o0); render(o0);";
+    await startingCode.fill(draft);
+    await frequency.fill("13");
+    await delayedEditor.evaluate(() => {
+      window.sessionStorage.setItem("test-released-renderer", "1");
+      window.releaseDraftRenderer();
+    });
+    await delayedEditor.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Draft ready"));
+    assert.equal(await startingCode.inputValue(), draft);
+    assert.equal(await frequency.inputValue(), "13");
+    assert.equal(await delayedEditor.evaluate(() => window.startupDraftRuns), undefined);
+    await startingCode.press("Control+Shift+Enter");
+    await delayedEditor.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Scene committed"));
+    assert.equal(await delayedEditor.evaluate(() => window.startupDraftRuns), 1);
+    await delayedEditor.waitForURL((href) => href.searchParams.get("code") === draft);
+    await delayedEditor.reload();
+    await delayedEditor.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Shared sketch loaded"));
+    assert.equal(await startingCode.inputValue(), draft);
+    assert.equal(await frequency.inputValue(), "13");
+    assert.equal(await delayedEditor.evaluate(() => window.startupDraftRuns), undefined);
+    editorIntegration.startupDraft = {
+      cleanPresetRan: true, defaultsRanAfterReset: true, paramsStayedUnevaluated: true,
+      preserved: true, explicitRun: true, restoredUnevaluated: true,
+    };
+  } finally {
+    await delayedEditor.close();
+  }
+
   let startupShutdown;
   if (baseline.backend === "webgpu") {
     const startup = await browser.newPage({ viewport: page.viewportSize() });
@@ -888,6 +973,122 @@ cueBlue().out(o1);`, "Scene committed");
     links.exampleOnly = { ...exampleOnly, archivedFrequency: 9, originalSha };
   } finally {
     await legacy.close();
+  }
+
+  const historyPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await historyPage.goto(new URL("?example=textured-box-jsx&mode=restart#review", url).href);
+    const historyEditor = historyPage.getByLabel("Scene cue");
+    const picker = historyPage.locator("#example-select");
+    const status = historyPage.locator("#status");
+    await status.filter({ hasText: "Scene committed" }).waitFor({ state: "attached" });
+    const firstDraft = "solid(params.frequency / 24, 0, 1).out(o0); render(o0);";
+    await historyEditor.fill(firstDraft);
+    const stage = historyPage.locator("#playground-canvas");
+    const dimensions = () => stage.evaluate((canvas) => [canvas.width, canvas.height]);
+    const hiddenSize = await dimensions();
+    assert.ok(hiddenSize.every((value) => value > 200));
+    assert.equal(await stage.isVisible(), false);
+    await historyPage.getByRole("button", { name: "Preview", exact: true }).click();
+    assert.deepEqual(await dimensions(), hiddenSize);
+    const frequency = historyPage.getByRole("spinbutton", { name: "Frequency value" });
+    await frequency.fill("14");
+    await historyPage.getByRole("button", { name: "Code", exact: true }).click();
+
+    await Promise.all([
+      historyPage.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
+      picker.selectOption("scene-texture-bridge-jsx"),
+    ]);
+    assert.equal(await picker.inputValue(), "textured-box-jsx");
+    assert.equal(await historyEditor.inputValue(), firstDraft);
+    await Promise.all([
+      historyPage.waitForEvent("dialog").then((dialog) => dialog.accept()),
+      picker.selectOption("scene-texture-bridge-jsx"),
+    ]);
+    await historyPage.waitForURL(/example=scene-texture-bridge-jsx/);
+
+    const latestDraft = "// café 🎛️\nsolid(0, 1, 1).out(o0); render(o0);";
+    const hadDebounced = await historyEditor.evaluate((editor, code) => {
+      editor.value = code;
+      editor.dispatchEvent(new window.Event("input", { bubbles: true }));
+      const saved = new URLSearchParams(window.location.search).has("code");
+      window.history.back();
+      return saved;
+    }, latestDraft);
+    assert.equal(hadDebounced, false);
+    await historyPage.waitForURL(/example=textured-box-jsx/);
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ state: "attached" });
+    assert.equal(await historyEditor.inputValue(), firstDraft);
+    assert.equal(new URL(historyPage.url()).searchParams.get("params"), '{"frequency":14}');
+    await historyPage.goForward();
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ state: "attached" });
+    assert.equal(await historyEditor.inputValue(), latestDraft);
+    await historyPage.reload();
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ state: "attached" });
+    assert.equal(await historyEditor.inputValue(), latestDraft);
+    assert.equal(new URL(historyPage.url()).searchParams.get("mode"), "restart");
+    assert.equal(new URL(historyPage.url()).hash, "#review");
+    await historyPage.goto(new URL("?example=textured-box-jsx&mode=restart#review", url).href);
+    await status.filter({ hasText: "Scene committed" }).waitFor({ state: "attached" });
+    const defaults = await historyEditor.inputValue();
+    const reset = historyPage.getByRole("button", { name: "Reset sketch", exact: true });
+    const originalHistoryLength = await historyPage.evaluate(() => window.history.length);
+    await reset.click();
+    assert.equal(await historyPage.evaluate(() => window.history.length), originalHistoryLength);
+
+    const resetDraft = "// keep this 🎛️\nsolid(1).out(o0); render(o0);";
+    const hadResetDebounced = await historyEditor.evaluate((editor, code) => {
+      editor.value = code;
+      editor.dispatchEvent(new window.Event("input", { bubbles: true }));
+      const frequency = document.querySelector("#param-frequency");
+      frequency.value = "13";
+      frequency.dispatchEvent(new window.Event("input", { bubbles: true }));
+      const saved = new URLSearchParams(window.location.search).has("code");
+      document.querySelector("#reset-btn").click();
+      return saved;
+    }, resetDraft);
+    assert.equal(hadResetDebounced, false);
+    await status.filter({ hasText: "Scene committed" }).waitFor({ state: "attached" });
+    assert.equal(await historyEditor.inputValue(), defaults);
+    assert.equal(new URL(historyPage.url()).searchParams.has("params"), false);
+    assert.equal(new URL(historyPage.url()).searchParams.has("code"), false);
+    await historyPage.goBack();
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ state: "attached" });
+    assert.equal(await historyEditor.inputValue(), resetDraft);
+    assert.equal(await historyPage.locator("#param-frequency").inputValue(), "13");
+    assert.equal(new URL(historyPage.url()).searchParams.get("mode"), "restart");
+    assert.equal(new URL(historyPage.url()).hash, "#review");
+    await historyPage.goForward();
+    await status.filter({ hasText: "Scene committed" }).waitFor({ state: "attached" });
+    assert.equal(await historyEditor.inputValue(), defaults);
+
+    await historyPage.getByRole("button", { name: "Preview", exact: true }).click();
+    await frequency.fill("12");
+    await historyPage.getByRole("button", { name: "Code", exact: true }).click();
+    await reset.evaluate((button) => {
+      const pushState = window.history.pushState;
+      try {
+        window.history.pushState = () => { throw new Error("History unavailable"); };
+        button.click();
+      } finally {
+        window.history.pushState = pushState;
+      }
+    });
+    await historyPage.getByText("Could not open a new history entry. Your draft is still here.").waitFor();
+    assert.equal(await historyPage.locator("#param-frequency").inputValue(), "12");
+    await reset.click();
+    assert.equal(await historyPage.locator("#param-frequency").inputValue(), "8");
+    await historyPage.goBack();
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ state: "attached" });
+    assert.equal(new URL(historyPage.url()).searchParams.has("code"), false);
+    assert.equal(await historyPage.locator("#param-frequency").inputValue(), "12");
+
+    editorIntegration.history = {
+      canceled: true, beforeDebounce: true, restoredAfterReload: true, hiddenSize,
+      resetDraft: true, resetWithParamsOnly: true, retainedWhenPushFails: true,
+    };
+  } finally {
+    await historyPage.close();
   }
 
   console.log(JSON.stringify({

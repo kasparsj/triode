@@ -1,6 +1,6 @@
 # Quickstart
 
-This is the shortest path to a visible 3D triode sketch.
+Draw a Hydra signal, then use it in a 3D scene.
 
 ## 1. Create a runtime
 
@@ -18,7 +18,13 @@ osc(8, 0.1, 0.8).rotateDeg(45).out(o0);
 render(o0);
 ```
 
-To animate 3D objects and sample a Hydra signal on their surface, open the [Playground guide](../playground.md) and try Textured Box.
+## Try a 3D sketch
+
+Open Textured Box to see the shader on a rotating mesh and change its parameters.
+
+[Open in Playground](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx)
+
+Read the [Playground guide](../playground.md) for cue shortcuts and how to share a sketch.
 
 ## Next
 

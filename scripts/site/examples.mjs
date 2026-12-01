@@ -1,0 +1,163 @@
+import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
+
+const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
+const repo = "https://github.com/kasparsj/triode";
+const presets = new Map(
+  [...editorExamples, mixedSketch].map(({ id, label }) => [id, label]),
+);
+const techniques = ["Geometry", "Textures", "Feedback", "Lines", "Points"];
+const entries = [
+  ["textured-box-jsx", "Geometry", "Wrap a Hydra signal around a spinning JSX mesh.", "box-tex.js"],
+  ["feedback-kaleid", "Feedback", "Fold a kaleidoscopic signal back into its own output."],
+  ["scene-texture-bridge-jsx", "Textures", "Use one scene's output as the texture for another scene."],
+  ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
+  ["mixed-sketch", "Geometry", "Composite a shader background and a rotating JSX cube."],
+  ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
+  ["points-trail-jsx", "Points", "Draw a field of color-shifting points with feedback trails."],
+  ["terrain-displacement-jsx", "Textures", "Use a noise signal as the height map for a mesh.", "tex-map.js"],
+  ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
+  ["instanced-columns-jsx", "Geometry", "Vary the height of instanced columns and texture them with an oscillator.", "box-instanced-grid.js"],
+  ["noise-lines-jsx", "Lines", "Animate colored lines through a noise field.", "lines/noise.js"],
+  ["kaleid-plane-jsx", "Textures", "Map a modulated kaleidoscope onto a plane."],
+  ["world-fog-lattice-jsx", "Geometry", "Use fog and lighting to give a rotating lattice depth."],
+  ["dots-storm-jsx", "Points", "Animate a dense cloud of procedural dots."],
+  ["repeat-plane-jsx", "Textures", "Tile a generated texture and mix in an oscillator."],
+];
+
+export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
+  const label = presets.get(id);
+  if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
+  const source = id === "mixed-sketch"
+    ? "site/playground-r3f/mixed-sketch.js"
+    : id === "feedback-kaleid"
+      ? "site/playground/examples.js"
+      : "site/playground-r3f/example-ports.js";
+  return {
+    id, label, technique, description, archive, source,
+    kind: id === "feedback-kaleid" ? "Hydra" : "JSX",
+    image: `assets/examples/${id}.webp`,
+  };
+});
+
+if (new Set(exampleCatalog.map(({ id }) => id)).size !== presets.size) {
+  throw new Error("The gallery must cover every shipped Playground preset");
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
+
+function sourceHref(sourceTreeUrl, source) {
+  const tree = sourceTreeUrl.includes("/tree/")
+    ? sourceTreeUrl.replace("/tree/", "/blob/")
+    : `${sourceTreeUrl}/blob/main`;
+  return `${tree}/${source}`;
+}
+
+export function renderExampleCards({ base = "", entries = exampleCatalog, sourceTreeUrl }) {
+  return entries.map((entry) => `
+    <article class="sketch-card" data-sketch="${escapeHtml(entry.id)}" data-technique="${escapeHtml(entry.technique)}"${sourceTreeUrl
+      ? ` data-source="${escapeHtml(sourceHref(sourceTreeUrl, entry.source))}"`
+      : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
+      <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}">
+        <img alt="" src="${base}${escapeHtml(entry.image)}" width="543" height="411" loading="lazy" decoding="async">
+        <h3 id="sketch-title-${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</h3>
+        <p class="sketch-tags">${escapeHtml(entry.technique)} · ${entry.kind}</p>
+        <p class="sketch-description">${escapeHtml(entry.description)}</p>
+      </a>
+    </article>`).join("");
+}
+
+export function renderExamples({ sourceTreeUrl }) {
+  const filterButtons = [["", "All examples"], ...techniques.map((name) => [name, name])]
+    .map(([value, name]) => `<button type="button" class="sketch-filter" data-filter="${value}" aria-pressed="${!value}">${value
+      ? name
+      : '<span class="sketch-filter-wide">All examples</span><span class="sketch-filter-short" aria-hidden="true">All</span>'}</button>`)
+    .join("");
+  return {
+    styles: '<link rel="stylesheet" href="../assets/gallery.css">',
+    scripts: '<script type="module" src="../assets/gallery.js"></script>',
+    content: `
+      <main class="gallery-page" id="main-content" tabindex="-1">
+        <section id="sketch-library">
+          <h1 tabindex="-1">Examples</h1>
+          <p class="gallery-intro">Find a sketch, see it run, and open the editable version in the Playground.</p>
+          <div class="gallery-layout">
+            <form class="sketch-search" role="search" aria-label="Examples" action="index.html">
+              <input type="search" name="q" aria-label="Search sketches" placeholder="Search by title or technique">
+              <span class="sketch-count" role="status">${exampleCatalog.length} sketches</span>
+            </form>
+            <div class="sketch-filters" hidden>
+              <h2>Browse by technique</h2>
+              <div class="sketch-filter-list" role="group" aria-label="Browse by technique">${filterButtons}</div>
+            </div>
+            <div class="examples-grid">
+              ${renderExampleCards({ base: "../", sourceTreeUrl })}
+            </div>
+            <div class="gallery-empty gallery-panel" hidden>
+              <h2>No sketches found</h2>
+              <p>Try a different title or technique, or clear your search.</p>
+              <button class="gallery-secondary" type="button" data-clear-search>Clear search</button>
+            </div>
+            <aside class="gallery-archive">
+              <section class="gallery-panel">
+                <h2>Original examples</h2>
+                <p>Runs in the archived Triode gallery.</p>
+                <a class="gallery-quiet" href="../legacy-playground/examples/index.html">Browse archive</a>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <section id="sketch-viewer" hidden>
+          <a class="gallery-quiet sketch-back" href="index.html">Back to Examples</a>
+          <div class="sketch-heading"><h1 tabindex="-1"></h1><p class="sketch-tags"></p></div>
+          <div class="sketch-viewer-layout">
+            <figure class="sketch-figure">
+              <div class="sketch-stage">
+                <img alt="" width="543" height="411">
+              </div>
+              <figcaption class="sketch-caption">
+                <span class="sketch-preview-status" role="status"></span>
+                <button class="gallery-quiet" type="button" data-preview-action hidden>Play preview</button>
+                <button class="gallery-quiet sketch-copy-wide" type="button" data-copy-link>Copy link</button>
+                <span class="sketch-copy-status" role="status"></span>
+              </figcaption>
+            </figure>
+            <section class="gallery-panel sketch-edit">
+              <h2>Edit this sketch</h2>
+              <p class="sketch-summary"></p>
+              <div class="sketch-edit-actions">
+                <a class="gallery-primary" data-editor-link target="_blank" rel="noopener"
+                   aria-describedby="sketch-editor-note">Open in Playground</a>
+                <span class="sketch-editor-note" id="sketch-editor-note">Opens in a new tab.</span>
+                <button class="gallery-quiet sketch-copy-short" type="button" data-copy-link>Copy link</button>
+              </div>
+              <a class="gallery-quiet" data-source-link>View source</a>
+            </section>
+            <section class="gallery-panel sketch-learn">
+              <h2>Learn how it works</h2>
+              <p>Start with a Hydra signal and route it onto a Three.js scene.</p>
+              <a class="gallery-quiet" href="../docs/getting-started/quickstart.html">Read the quickstart</a>
+            </section>
+            <section class="gallery-panel sketch-original" hidden>
+              <h2>Original demo</h2>
+              <p>Run the original demo from the <a href="${repo}/tree/${archiveRevision}">d8a4d2c archive</a>.</p>
+              <div class="sketch-original-actions">
+                <a class="gallery-quiet" data-archive-link>Open archived demo</a>
+                <a class="gallery-quiet" data-archive-source data-revision-url="${repo}/blob/${archiveRevision}/examples/">Original source</a>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="gallery-unavailable" hidden>
+          <h1 tabindex="-1">Sketch not found</h1>
+          <p>Choose an available sketch from the Examples gallery.</p>
+          <a class="gallery-secondary sketch-back" href="index.html">Back to Examples</a>
+        </section>
+      </main>`,
+  };
+}
