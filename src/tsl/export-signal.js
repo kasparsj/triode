@@ -54,8 +54,7 @@ function nativeStructs(code, language) {
       while (end < tokens.length && tokens[end].token !== '}') end++;
       if (end === tokens.length) break;
       const name = tokens[index + 1].token;
-      const members = tokens.slice(index + 3, end).map(entry => entry.token).join(' ');
-      definitions.set(name, { members, ambiguous: conditional || definitions.has(name) });
+      definitions.set(name, conditional || definitions.has(name));
       index = end;
     } else if (token === '{') {
       scope++;
@@ -66,17 +65,6 @@ function nativeStructs(code, language) {
   return definitions;
 }
 
-function normalizeMembers(members, language) {
-  if (language === 'glsl') {
-    members = members.replace(/\b(?:highp|mediump|lowp)\b/g, '');
-  } else {
-    members = members.replace(/:\s*vec\s*([234])([fiu])\b/g, (_, size, type) =>
-      `:vec${size}<${{ f: 'f32', i: 'i32', u: 'u32' }[type]}>`,
-    ).replace(/:\s*mat\s*([234])x([234])f\b/g, ':mat$1x$2<f32>').replace(/,\s*$/, '');
-  }
-  return members.replace(/\s+/g, '');
-}
-
 function getFunctionStructs(builder, code, language) {
   const structs = builder.structs.fragment;
   if (structs.length === 0) return '';
@@ -85,28 +73,24 @@ function getFunctionStructs(builder, code, language) {
   const declarations = new Map();
   for (const { name, members } of structs) {
     if (members.length === 0) throw new TypeError(`Signal struct ${name} requires at least one member`);
-    const supplied = native.get(name);
+    if (native.get(name)) throw new TypeError(`Signal function has ambiguous native declarations for struct ${name}`);
+    const supplied = native.has(name);
     const mappedMembers = members.map(member => {
       if (member.atomic) throw new TypeError(`Signal struct ${name} cannot contain atomic members`);
-      if (!supplied && !structValueType.test(member.type) && !declarations.has(member.type)) {
+      const alreadyDeclared = declarations.has(member.type) && !native.has(member.type);
+      if (!supplied && !structValueType.test(member.type) && !alreadyDeclared) {
         throw new TypeError(`Signal struct ${name} requires a declared TSL member type: ${member.type}`);
       }
       return { ...member, type: builder.getType(member.type) };
     });
     const memberCode = builder.getStructMembers({ members: mappedMembers });
-    if (supplied) {
-      if (supplied.ambiguous || normalizeMembers(supplied.members, language) !== normalizeMembers(memberCode, language)) {
-        throw new TypeError(`Signal function has conflicting declarations for struct ${name}`);
-      }
-      continue;
-    }
     const declaration = `struct ${name} {\n${memberCode}\n};\n`;
     if (declarations.has(name) && declarations.get(name) !== declaration) {
       throw new TypeError(`Signal function has conflicting declarations for struct ${name}`);
     }
     declarations.set(name, declaration);
   }
-  return [...declarations.values()].join('');
+  return [...declarations].filter(([name]) => !native.has(name)).map(([, declaration]) => declaration).join('');
 }
 
 // The host supplies its shader ABI through the function layout and node bindings.

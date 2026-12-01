@@ -176,14 +176,15 @@ describe.each([
     expect(source).toMatch(/^struct Sample \{[\s\S]+nativeScale[\s\S]+getRgb/);
   });
 
-  it('rejects a conflicting native struct declaration', () => {
+  it('rejects conflicting TSL definitions even when a native helper owns the declaration', () => {
     const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
     const Sample = struct({ value: 'float' }, 'Sample');
+    const Conflict = struct({ other: 'float' }, 'Sample');
     const native = language === 'glsl'
-      ? glslFn('float getNative(Sample inputValue) { return float(inputValue.value); }', [glsl('struct Sample { int value; };')])
-      : wgslFn('fn getNative(inputValue: Sample) -> f32 { return f32(inputValue.value); }', [wgsl('struct Sample { value: i32, };')]);
+      ? glslFn('float getNative(Sample inputValue) { return inputValue.value; }', [glsl('struct Sample { float value; };')])
+      : wgslFn('fn getNative(inputValue: Sample) -> f32 { return inputValue.value; }', [wgsl('struct Sample { value: f32, };')]);
     const registry = new Map<string, SignalFunctionTransform>([
-      ['sample', { node: st => vec4(native(Sample(st.x)), st.y, 0, 1) }],
+      ['sample', { node: st => vec4(native(Sample(st.x)), native(Conflict(st.y)), 0, 1) }],
     ]);
     expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
       .toThrow('conflicting declarations for struct Sample');
@@ -272,6 +273,19 @@ describe.each([
       bindings: p => ({ ...frameBindings(p), coordinates: pointUV }),
     })).toThrow('through host bindings');
   });
+});
+
+it('preserves grouped GLSL members in a host-owned native declaration', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ x: 'float', y: 'float' }, 'Sample');
+  const declaration = 'struct Sample { float x, y; };';
+  const getNative = glslFn('vec2 getNative(Sample inputValue) { return vec2(inputValue.x, inputValue.y); }', [glsl(declaration)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(getNative(Sample(st.x, st.y)), 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  expect(source).toContain(declaration);
+  expect(source.match(/struct Sample \{/g)).toHaveLength(1);
 });
 
 it('rejects a struct member declared only in a native GLSL helper', () => {
