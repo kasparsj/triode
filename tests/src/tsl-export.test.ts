@@ -275,17 +275,39 @@ describe.each([
   });
 });
 
-it('preserves grouped GLSL members in a host-owned native declaration', () => {
+it.each([
+  { name: 'direct', prelude: '' },
+  { name: 'after conditional branches', prelude: `#if 1
+float nativeScale() {
+#else
+float nativeScale() {
+#endif
+  return 1.0;
+}
+` },
+])('preserves a $name grouped GLSL declaration', ({ prelude }) => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ x: 'float', y: 'float' }, 'Sample');
   const declaration = 'struct Sample { float x, y; };';
-  const getNative = glslFn('vec2 getNative(Sample inputValue) { return vec2(inputValue.x, inputValue.y); }', [glsl(declaration)]);
+  const getNative = glslFn('vec2 getNative(Sample inputValue) { return vec2(inputValue.x, inputValue.y); }', [glsl(prelude + declaration)]);
   const registry = new Map<string, SignalFunctionTransform>([
     ['sample', { node: st => vec4(getNative(Sample(st.x, st.y)), 0, 1) }],
   ]);
   const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
-  expect(source).toContain(declaration);
+  expect(source).toContain(prelude + declaration);
   expect(source.match(/struct Sample \{/g)).toHaveLength(1);
+});
+
+it('keeps WGSL module directives before generated struct declarations', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const directive = 'diagnostic(off, derivative_uniformity);';
+  const read = wgslFn('fn readValue(st: vec2f) -> f32 { return st.x; }', [wgsl(directive)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(Sample(read(st)).get('value'), st.y, 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'wgsl', layout, registry, bindings: frameBindings });
+  expect(source).toMatch(/^\s*diagnostic\(off, derivative_uniformity\);\s+struct Sample \{[\s\S]+fn readValue/);
 });
 
 it('rejects a struct member declared only in a native GLSL helper', () => {

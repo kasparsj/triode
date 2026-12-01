@@ -8,16 +8,18 @@ import { tslTransforms } from './transforms.js';
 const defaultRegistry = new Map(tslTransforms.map(transform => [transform.name, transform]));
 const structValueType = /^(?:bool|int|uint|float|color|[biu]?vec[234]|mat[234])$/;
 const shaderTokens = /\/\*|\*\/|\/\/|\r\n|[\r\n]|[A-Za-z_]\w*|[^\s]/g;
+const wgslDirectives = new Set(['diagnostic', 'enable', 'requires']);
 
-function nativeStructs(code, language) {
+function nativeTokens(code, language) {
   // Only identify module-level struct definitions. Native helpers keep their original code and order.
   const tokens = [];
   let blockDepth = 0;
   let lineComment = false;
   let directive = null;
+  let directiveStart = 0;
   let continued = false;
-  let conditionalDepth = 0;
-  for (const [token] of code.matchAll(shaderTokens)) {
+  for (const match of code.matchAll(shaderTokens)) {
+    const [token] = match;
     if (token.endsWith('\n') || token === '\r') {
       lineComment = false;
       if (!continued) directive = null;
@@ -33,43 +35,76 @@ function nativeStructs(code, language) {
       blockDepth++;
     } else if (token === '#' && language === 'glsl') {
       directive = '';
+      directiveStart = match.index;
     } else if (directive !== null) {
       continued = token === '\\';
       if (directive === '') {
-        if (token === 'if' || token === 'ifdef' || token === 'ifndef') conditionalDepth++;
-        if (token === 'endif') conditionalDepth--;
+        if (token === 'if' || token === 'ifdef' || token === 'ifndef') {
+          tokens.push({ branch: 'if', offset: directiveStart });
+        } else if (token === 'elif' || token === 'else' || token === 'endif') {
+          tokens.push({ branch: token, offset: directiveStart });
+        }
         directive = token;
       }
     } else {
-      tokens.push({ token, conditional: conditionalDepth > 0 });
+      tokens.push({ token, offset: match.index });
     }
   }
+  return tokens;
+}
 
+function nativeStructs(tokens) {
   const definitions = new Map();
+  const branches = [];
+  const failScope = () => { throw new TypeError('Signal function cannot determine native shader struct scope'); };
   let scope = 0;
   for (let index = 0; index < tokens.length; index++) {
-    const { token, conditional } = tokens[index];
-    if (scope === 0 && token === 'struct' && tokens[index + 2]?.token === '{') {
-      let end = index + 3;
-      while (end < tokens.length && tokens[end].token !== '}') end++;
-      if (end === tokens.length) break;
+    const { token, branch } = tokens[index];
+    if (branch === 'if') {
+      branches.push({ start: scope, ends: new Set(), hasElse: false });
+    } else if (branch) {
+      const current = branches.at(-1);
+      if (!current) failScope();
+      current.ends.add(scope);
+      if (branch === 'endif') {
+        if (!current.hasElse) current.ends.add(current.start);
+        if (current.ends.size !== 1) failScope();
+        branches.pop();
+      } else {
+        if (branch === 'else') current.hasElse = true;
+        scope = current.start;
+      }
+    } else if (scope === 0 && token === 'struct' && tokens[index + 2]?.token === '{') {
       const name = tokens[index + 1].token;
-      definitions.set(name, conditional || definitions.has(name));
-      index = end;
+      definitions.set(name, branches.length > 0 || definitions.has(name));
     } else if (token === '{') {
       scope++;
     } else if (token === '}') {
       scope--;
     }
   }
+  if (scope !== 0 || branches.length !== 0) failScope();
   return definitions;
 }
 
-function getFunctionStructs(builder, code, language) {
+function prologueEnd(code, tokens, language) {
+  if (language === 'glsl') return tokens[0]?.offset ?? code.length;
+  let end = 0;
+  let index = 0;
+  while (wgslDirectives.has(tokens[index]?.token)) {
+    while (index < tokens.length && tokens[index].token !== ';') index++;
+    if (index === tokens.length) throw new TypeError('Signal function has an unterminated WGSL directive');
+    end = tokens[index++].offset + 1;
+  }
+  return end;
+}
+
+function withFunctionStructs(builder, code, language) {
   const structs = builder.structs.fragment;
-  if (structs.length === 0) return '';
+  if (structs.length === 0) return code;
   // The full GLSL struct section also declares fragment outputs, which belong to the host.
-  const native = nativeStructs(code, language);
+  const tokens = nativeTokens(code, language);
+  const native = nativeStructs(tokens);
   const declarations = new Map();
   for (const { name, members } of structs) {
     if (members.length === 0) throw new TypeError(`Signal struct ${name} requires at least one member`);
@@ -90,7 +125,10 @@ function getFunctionStructs(builder, code, language) {
     }
     declarations.set(name, declaration);
   }
-  return [...declarations].filter(([name]) => !native.has(name)).map(([, declaration]) => declaration).join('');
+  const generated = [...declarations].filter(([name]) => !native.has(name)).map(([, declaration]) => declaration).join('');
+  if (!generated) return code;
+  const end = prologueEnd(code, tokens, language);
+  return code.slice(0, end) + (language === 'wgsl' && end > 0 ? '\n' : '') + generated + code.slice(end);
 }
 
 // The host supplies its shader ABI through the function layout and node bindings.
@@ -127,7 +165,7 @@ export function emitSignalFunction(graph, { language, layout, registry = default
         usesBuiltins || usesPointUV || usesOutputStruct)
       rejectRendererInput();
     const helpers = builder.getCodes('fragment');
-    return getFunctionStructs(builder, helpers, language) + helpers + code;
+    return withFunctionStructs(builder, helpers, language) + code;
   } finally {
     // Three keeps the active TSL stack in module state while building a function.
     setCurrentStack(incomingStack);
