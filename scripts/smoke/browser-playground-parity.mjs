@@ -485,6 +485,25 @@ try {
   trailSwitch.historyBack = await stageSample();
   assert.deepEqual(trailSwitch.historyBack.corner, [0, 0, 0], "Back restores the stock trail with clean history");
 
+  await page.getByRole("spinbutton", { name: "Trail value", exact: true }).fill("0.12");
+  await waitStatus("Parameters applied");
+  await selectPreset("line-loop-thread", "Original sketch loaded");
+  await page.evaluate(() => {
+    window.trailCueGate = new Promise(resolve => { window.releaseTrailCue = resolve; });
+  });
+  await editor.fill("await window.trailCueGate; solid(0, 1, 0).out(o2); render(o2);");
+  await editor.press("Control+Shift+Enter");
+  await waitStatus("Preparing cue");
+  await page.goBack();
+  await waitStatus("Shared sketch loaded");
+  await page.evaluate(() => window.releaseTrailCue());
+  await page.waitForFunction(() => window.readPlayground().rgba?.[0]?.[1] > 250);
+  assert.match(await page.locator("#status").textContent(), /^Shared sketch loaded/);
+  await editor.press("Control+Shift+Enter");
+  await waitStatus("Scene committed");
+  trailSwitch.delayedBack = await stageSample();
+  assert.deepEqual(trailSwitch.delayedBack.corner, [0, 0, 0], "A late publishing cue cannot seed the restored trail");
+
   await selectPreset("instanced-columns-jsx");
   for (const control of ["Width", "Depth"]) {
     await page.getByRole("spinbutton", { name: control + " value", exact: true }).fill("0.3");

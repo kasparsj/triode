@@ -612,7 +612,6 @@ function runCompiledCue(lease, compiled, params, options) {
 
 function commitCue(id, params, status) {
   hasWorkingOutput = true;
-  committedEntry = draftEntry;
   appliedParams = params;
   updateParameterStatus();
   setStatus(status + " (" + id + ")");
@@ -634,6 +633,7 @@ async function replayParameters() {
       preserveMeshRotation: true,
       preserveGroupRotation,
     });
+    committedEntry = target.entry;
     if (attempt === invocation) commitCue(id, params, "Parameters applied");
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision, true);
@@ -667,9 +667,11 @@ async function runSketch(gesture) {
     lease = host.admit(destinations);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
-    const resetHistory = eligible && hasWorkingOutput && entry !== committedEntry
+    const resetHistory = eligible && committedEntry !== undefined && entry !== committedEntry
       ? state.runtime.synth[trailHistory.get(example.id)] : undefined;
     const id = await runCompiledCue(lease, compiled, params, { resetHistory });
+    // The host can publish a cue after navigation has moved the editor to another draft.
+    committedEntry = entry;
     if (attempt !== invocation) return;
     // A previous disjoint cue may still replace a stock transform after this cue commits.
     if (eligible && pendingRegistryCues.size === 0 && host.hasStockTransforms()) {
