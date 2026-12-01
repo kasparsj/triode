@@ -78,28 +78,38 @@ function nativeTokens(code, language) {
 
 function macroForms(name, macros) {
   const forms = new Map();
-  const visited = new Set();
   const resolving = new Set();
-  const pending = [{ name, entering: true }];
+  const choices = new Map();
+  const pending = [];
   const add = (value, kind) => forms.set(value, (forms.get(value) ?? 0) | kind);
-  while (pending.length) {
-    const { name: current, entering } = pending.pop();
-    if (!entering) {
-      resolving.delete(current);
-      visited.add(current);
-    } else if (resolving.has(current)) {
-      add(null, plainTypeName);
-    } else if (!visited.has(current)) {
-      resolving.add(current);
-      pending.push({ name: current, entering: false });
-      for (const replacement of macros.get(current) ?? [undefined]) {
-        if (replacement === undefined) add(current, plainTypeName);
-        else if (replacement === functionLikeMacro) add(current, functionMacroName);
-        else if (replacement === null) add(null, plainTypeName);
-        else pending.push({ name: replacement, entering: true });
+  const resolve = (current, binding) => {
+    if (binding?.alternatives) {
+      const { join, alternatives } = binding;
+      const chosen = choices.get(join);
+      if (chosen !== undefined) {
+        pending.push(() => resolve(current, alternatives[chosen]));
+      } else {
+        for (const [arm, alternative] of alternatives.entries()) {
+          pending.push(() => {
+            choices.set(join, arm);
+            pending.push(() => choices.delete(join), () => resolve(current, alternative));
+          });
+        }
       }
+    } else if (binding === undefined) {
+      add(current, plainTypeName);
+    } else if (binding === functionLikeMacro) {
+      add(current, functionMacroName);
+    } else if (binding === null || resolving.has(current)) {
+      add(null, plainTypeName);
+    } else {
+      resolving.add(current);
+      pending.push(() => resolving.delete(current), () => resolve(binding, macros.get(binding)));
     }
-  }
+  };
+  // Walk only the joins that an alias references. Keep those arm choices paired.
+  resolve(name, macros.get(name));
+  while (pending.length) pending.pop()();
   return forms;
 }
 
@@ -116,15 +126,18 @@ function nativeTypeName(name, macros) {
   return resolved;
 }
 
-function literalGuard(words, macros) {
-  let start = 1;
+function parenthesizedAtom(words, start) {
   let end = words.length - 1;
   while (words[start] === '(' && words[end] === ')') {
     start++;
     end--;
   }
-  if (start !== end) return undefined;
-  const word = words[start];
+  return start === end ? words[start] : undefined;
+}
+
+function literalGuard(words, macros) {
+  const word = parenthesizedAtom(words, 1);
+  if (!word) return undefined;
   return word === '0' || word === '1' ? word : resolvedAtom(macroForms(word, macros));
 }
 
@@ -133,10 +146,20 @@ function commonBranchFlag(exits, key) {
   return exits.every(exit => exit[key] === flag) ? flag : undefined;
 }
 
+function affectsBareMacro(binding) {
+  return binding?.alternatives ? binding.affectsBare : binding !== functionLikeMacro;
+}
+
 function commonMacros(exits) {
   if (exits.length === 1) return exits[0].macros;
+  const join = {};
   const names = new Set(exits.flatMap(({ macros }) => [...macros.keys()]));
-  return new Map([...names].map(name => [name, new Set(exits.flatMap(({ macros }) => [...(macros.get(name) ?? [undefined])]))]));
+  return new Map([...names].map(name => {
+    const alternatives = exits.map(({ macros }) => macros.get(name));
+    const binding = alternatives[0];
+    if (alternatives.every(alternative => alternative === binding)) return [name, binding];
+    return [name, { join, alternatives, affectsBare: alternatives.some(affectsBareMacro) }];
+  }));
 }
 
 function nativeTypes(tokens, language) {
@@ -209,9 +232,14 @@ function nativeTypes(tokens, language) {
         macros = new Map(current.macros);
       }
     } else if (active && directive === 'define') {
-      const atom = replacement && !extra && (glslIdentifier.test(replacement) || /^[01]$/.test(replacement));
-      macros.set(macro, [entry.functionLike ? functionLikeMacro : atom ? replacement : null]);
+      const atom = parenthesizedAtom(words, 2);
+      const alias = replacement && !extra && glslIdentifier.test(replacement);
+      entry.affectsBare = !entry.functionLike;
+      if (entry.functionLike) macros.set(macro, functionLikeMacro);
+      else if (alias) macros.set(macro, replacement);
+      else macros.set(macro, atom === '0' || atom === '1' ? atom : null);
     } else if (active && directive === 'undef') {
+      entry.affectsBare = affectsBareMacro(macros.get(macro));
       macros.delete(macro);
     } else if (language === 'glsl' && scope === 0 && token === 'precision') {
       lastPrecision = index;
@@ -287,8 +315,8 @@ function prologueEnd(code, tokens, language, lastPrecision) {
 
 function changingDeclarationMacro(tokens, declarations, insertionOffset) {
   const dependencies = new Map();
-  for (const { words } of tokens) {
-    if (words?.[0] !== 'define') continue;
+  for (const { words, affectsBare } of tokens) {
+    if (words?.[0] !== 'define' || !affectsBare) continue;
     const [, name, ...replacement] = words;
     const identifiers = dependencies.get(name) ?? new Set();
     for (const word of replacement) {
@@ -301,8 +329,7 @@ function changingDeclarationMacro(tokens, declarations, insertionOffset) {
   for (const identifier of identifiers) {
     for (const dependency of dependencies.get(identifier) ?? []) identifiers.add(dependency);
   }
-  return tokens.find(({ words, offset }) => offset >= insertionOffset &&
-    (words?.[0] === 'define' || words?.[0] === 'undef') && identifiers.has(words[1]));
+  return tokens.find(({ words, offset, affectsBare }) => offset >= insertionOffset && affectsBare && identifiers.has(words[1]));
 }
 
 function generatedHelperRanges(builder, functions) {
@@ -458,8 +485,9 @@ function withFunctionStructs(builder, helpers, functionCode, language, generated
   const end = prologueEnd(helpers, helperTokens, language, lastPrecision);
   const declarationsSource = [...generated.values()].join('');
   if (language === 'glsl') {
-    for (const { token, forms, offset } of helperTokens) {
+    for (const { token, forms, offset, inactive } of helperTokens) {
       if (offset >= end) break;
+      if (inactive) continue;
       const earlyUse = [token, ...(forms?.keys() ?? [])].find(name => generated.has(name));
       if (earlyUse) throw new TypeError(`Signal function cannot declare struct ${earlyUse} before its native use`);
     }

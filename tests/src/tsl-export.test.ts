@@ -547,7 +547,7 @@ it('recognizes a simple qualifier macro on a GLSL array-return prototype', () =>
     .toThrow('Signal function uses GLSL struct Sample before its native declaration');
 });
 
-it.each([0, 1])('preserves a GLSL field split across matching local guards with FLAG=%s', flag => {
+it.each(['0', '1', '(0)', '(1)'])('preserves a GLSL field split across matching local guards with FLAG=%s', flag => {
   const source = `#define FLAG ${flag}
 #define ACTIVE FLAG
 struct Frame {
@@ -564,6 +564,52 @@ other;
 };
 ${nativeType}`;
   expect(emitNativeDeclaration(source)).toContain(source);
+});
+
+it('keeps aliases from the same GLSL arm together when the host sets the guard', () => {
+  const usage = `#if FLAG
+#define TYPE TARGET
+#define TARGET float
+#else
+#define TYPE float
+#define TARGET Sample
+#endif
+float early(TYPE data);`;
+  expect(emitNativeDeclaration(`${usage}\n${nativeType}`)).toContain(usage);
+  const realForward = usage.replace('TARGET float', 'TARGET Sample');
+  expect(() => emitNativeDeclaration(`${realForward}\n${nativeType}`))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+});
+
+it('allows a native function macro after the generated GLSL struct insertion point', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const prelude = `float beforeMacro() { return 0.0; }
+#define Sample(x) (x)
+float nativeSample(float x) { return Sample(x) + beforeMacro(); }
+#undef Sample`;
+  const read = glslFn('float readValue(vec2 st) { return nativeSample(st.x); }', [glsl(prelude)]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(Sample(read(st)).get('value'), st.y, 0, 1) }],
+  ]);
+  const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  expect(source).toContain(prelude);
+  expect(source.indexOf('struct Sample')).toBeLessThan(source.indexOf(prelude));
+});
+
+it('ignores a known inactive use before the GLSL precision prologue', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const emit = (flag: number) => {
+    const prelude = `#define FLAG (${flag})\n#if FLAG\nfloat unused(Sample data);\n#endif\nprecision highp float;`;
+    const read = glslFn('float readValue(vec2 st) { return st.x; }', [glsl(prelude)]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(Sample(read(st)).get('value'), st.y, 0, 1) }],
+    ]);
+    return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  };
+  expect(emit(0)).toMatch(/precision highp float;\s+struct Sample/);
+  expect(() => emit(1)).toThrow('Signal function cannot declare struct Sample before its native use');
 });
 
 it.each([
