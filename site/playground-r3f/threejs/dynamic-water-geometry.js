@@ -12,10 +12,11 @@ export const dynamicWaterGeometry = {
 const image = "https://raw.githubusercontent.com/mrdoob/three.js/181e04eea8b569dc09048f9dc644310ed6b745a6/examples/textures/water.jpg";
 const bitmap = await new THREE.ImageLoader().loadAsync(image);
 const sky = new THREE.Color(0xaaccff);
+const skyDisplay = sky.clone().convertLinearToSRGB();
 function Water() {
   const surface = React.useRef(null);
   const input = React.useRef(null);
-  const waterDisplay = React.useRef(null);
+  const display = TSL.vec4(TSL.sRGBTransferOETF(TSL.output.rgb), TSL.output.a);
   const elapsed = React.useRef(0);
   const map = React.useMemo(() => {
     const texture = new THREE.Texture(bitmap);
@@ -41,9 +42,7 @@ function Water() {
     }
     position.needsUpdate = true;
     const drawsWater = o0.passes.some(pass => pass.scene === scene);
-    if (drawsWater && !waterDisplay.current) waterDisplay.current = o1.passes;
-    const displayedOutput = o0.synth.output;
-    const showsWater = displayedOutput === o0 || (displayedOutput === o1 && o1.passes === waterDisplay.current);
+    const showsWater = o0.synth.output === o0;
     if (!drawsWater || !showsWater || o0.synth.isRenderingAll) {
       input.current?.dispose();
       input.current = null;
@@ -93,22 +92,15 @@ function Water() {
     camera.rotation.copy(direction);
   });
   return <>
-    <primitive attach="background" object={sky} />
+    <primitive attach="background" object={skyDisplay} />
     <fogExp2 attach="fog" args={[sky, 0.07]} />
     <mesh ref={surface} frustumCulled={false}>
       <planeGeometry args={[200, 200, 127, 127]} />
-      <meshBasicMaterial color={0x0044ff} map={map} />
+      <meshBasicNodeMaterial color={0x0044ff} map={map} outputNode={display} />
     </mesh>
   </>;
 }
 renderScene(<Water />, o0, { cameraPosition: [0, 2, 0], fov: 60, near: 0.01, far: 200, clearAlpha: 1 });
-setFunction({
-  name: "waterDisplay",
-  type: "color",
-  inputs: [],
-  node: color => TSL.vec4(TSL.sRGBTransferOETF(color.rgb), color.a),
-});
-src(o0).waterDisplay().out(o1);
-render(o1);
+render(o0);
 `,
 };

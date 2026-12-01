@@ -124,6 +124,7 @@ export async function createSceneHost(runtime, onError) {
   const mounted = new Map();
   const committed = new Map();
   const presetOwners = new Map();
+  let publishedPreset;
   const cameras = new Map();
   let store;
   let generation = 0;
@@ -200,7 +201,8 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function prepareScene(tree, output, options, job) {
-    const hostCamera = getCamera(output).camera;
+    const { camera: hostCamera, preset: cameraPreset } = getCamera(output);
+    const preset = job.presetDestinations.includes(output.label) ? job.preset : undefined;
     const projection = options.orthographic || false;
     const { fov = 50, near = 0.1, far = projection ? 100 : 1000 } = options;
     const replaceCamera = projection !== (hostCamera.userData.orthographic ?? false);
@@ -227,7 +229,9 @@ export async function createSceneHost(runtime, onError) {
     candidate.camera.near = near;
     candidate.camera.far = far;
     if (!projection) candidate.camera.fov = fov;
-    candidate.replacesPreset = job.retirePreset && presetOwners.get(output) === job.retirePreset;
+    candidate.preset = preset;
+    candidate.replacesPreset = preset && cameraPreset && preset !== cameraPreset
+      && (preset.reference || cameraPreset.reference);
     candidate.moveCamera = replaceCamera || candidate.replacesPreset
       || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) {
@@ -596,7 +600,9 @@ export async function createSceneHost(runtime, onError) {
           ...Array.from(job.media.values(), async (entry) => { entry.resource = await entry.pending; }),
         ]);
         lease.signal.throwIfAborted();
-        if (retirePreset) {
+        job.publishesPreset = job.display && [...job.graphs.keys()].some(({ label }) =>
+          presetDestinations.includes(label));
+        if (job.publishesPreset && retirePreset) {
           for (const [output, owner] of presetOwners) {
             if (owner === retirePreset && !job.graphs.has(output)) {
               lease.claim(output.label);
@@ -744,8 +750,7 @@ export async function createSceneHost(runtime, onError) {
       const previous = committed.get(output);
       if (previous) remove(previous);
       output.installGraph(graph);
-      const staysOwned = job.preset && presetOwners.get(output) === job.preset;
-      if (job.preset && graph.passes.length && (staysOwned || job.presetDestinations.includes(output.label))) {
+      if (job.preset && graph.passes.length && job.presetDestinations.includes(output.label)) {
         presetOwners.set(output, job.preset);
       } else {
         presetOwners.delete(output);
@@ -762,6 +767,7 @@ export async function createSceneHost(runtime, onError) {
         continue;
       }
       committed.set(output, candidate);
+      if (candidate.preset) host.preset = candidate.preset;
       candidate.active = true;
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
@@ -795,6 +801,7 @@ export async function createSceneHost(runtime, onError) {
       }
     }
     if (job.display) runtime.synth.render(job.display.output);
+    if (job.publishesPreset) publishedPreset = job.preset;
     job.finished = true;
     job.resolve(id);
     return true;
@@ -819,7 +826,7 @@ export async function createSceneHost(runtime, onError) {
     const { orthographic, cameraPosition, fov, near, far } = committed.get(output)?.options ?? {};
     return run(admissions.admit([output.label]), ({ renderScene }) => (
       renderScene(null, output, { orthographic, cameraPosition, fov, near, far })
-    ), { preset: presetOwners.get(output) });
+    ), { preset: presetOwners.get(output), presetDestinations: [output.label] });
   }
 
   function resize(width, height) {
@@ -886,5 +893,8 @@ export async function createSceneHost(runtime, onError) {
     return [...presetOwners].filter(([, owner]) => owner === preset).map(([output]) => output.label);
   }
 
-  return { admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms, presetOutputs };
+  return {
+    admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms,
+    presetOutputs, currentPreset: () => publishedPreset,
+  };
 }

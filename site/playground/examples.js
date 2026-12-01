@@ -350,6 +350,7 @@ osc(params.freq, params.sync, params.offset)
   .modulate(noise(params.noiseScale), params.amount)
   .layer(src(o0).scale(params.feedbackScale))
   .render();
+render(o0);
 `,
   },
   {

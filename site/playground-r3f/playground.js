@@ -55,7 +55,6 @@ let invocation = 0;
 let hasWorkingOutput = false;
 let parameterError = false;
 let replayTarget, replayTimer, replayLease;
-let committedPreset;
 let appliedParams = {};
 const pendingRegistryCues = new Set();
 
@@ -691,9 +690,10 @@ async function runSketch(gesture) {
       const stockSource = preset.code.trimStart();
       presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
-    const publishesPreset = state.runtime.o.some(({ label }) =>
+    const mayPublishPreset = state.runtime.o.some(({ label }) =>
       destinations.has(label) && presetDestinations.includes(label));
-    const retirePreset = publishesPreset && committedPreset && committedPreset !== preset
+    const committedPreset = host.currentPreset();
+    const retirePreset = mayPublishPreset && committedPreset && committedPreset !== preset
       && (committedPreset.reference || preset.reference) ? committedPreset : undefined;
     const footprint = retirePreset ? [...destinations, ...host.presetOutputs(retirePreset)] : destinations;
     lease = host.admit(footprint);
@@ -702,7 +702,6 @@ async function runSketch(gesture) {
     const id = await runCompiledCue(lease, compiled, params, {
       preset, presetDestinations, retirePreset,
     });
-    if (publishesPreset) committedPreset = preset;
     pendingRegistryCues.delete(lease);
     if (attempt !== invocation) return;
     // A previous disjoint cue may still replace a stock transform after this cue commits.

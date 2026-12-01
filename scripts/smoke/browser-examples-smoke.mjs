@@ -644,6 +644,34 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await picker.selectOption("mixed-sketch");
     await waitForCommit(12);
     assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
+
+    // A display-only draft can mention outputs that its evaluated code never writes.
+    await source.fill("if (false) renderScene(null, o2);\nrender(o1);");
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(13);
+    await page.goBack();
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(14);
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
+
+    await picker.selectOption("textured-box-jsx");
+    await waitForCommit(15);
+    assert.deepEqual((await readOutputs()).passes, [1, 0, 0, 1]);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(16);
+    const original = await source.inputValue();
+    const scoped = "solid(0.8, 0.1, 0.2, 1).out(o1);";
+    await source.fill(original + "\n" + scoped);
+    await source.evaluate((editor, length) => {
+      editor.setSelectionRange(editor.value.length - length, editor.value.length);
+    }, scoped.length);
+    await source.press("Alt+Enter");
+    await waitForCommit(17);
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(18);
+    assert.deepEqual((await readOutputs()).passes, [1, 1, 0, 1]);
   } finally {
     await page.close();
   }
