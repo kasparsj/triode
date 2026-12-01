@@ -227,8 +227,8 @@ export async function createSceneHost(runtime, onError) {
     candidate.camera.near = near;
     candidate.camera.far = far;
     if (!projection) candidate.camera.fov = fov;
-    const replacesPreset = job.retirePreset && presetOwners.get(output) === job.retirePreset;
-    candidate.moveCamera = replaceCamera || replacesPreset
+    candidate.replacesPreset = job.retirePreset && presetOwners.get(output) === job.retirePreset;
+    candidate.moveCamera = replaceCamera || candidate.replacesPreset
       || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) {
       candidate.camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
@@ -548,13 +548,15 @@ export async function createSceneHost(runtime, onError) {
     if (job.lease.signal.aborted) job.abort();
   }
 
-  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation, preset, retirePreset } = {}) {
+  function run(lease, evaluate, {
+    preserveGroupRotation, preserveMeshRotation, preset, presetDestinations = [], retirePreset,
+  } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), textureChecks: [],
       lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
-      preset, retirePreset,
+      preset, presetDestinations, retirePreset,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.targets);
@@ -742,11 +744,15 @@ export async function createSceneHost(runtime, onError) {
       const previous = committed.get(output);
       if (previous) remove(previous);
       output.installGraph(graph);
-      if (job.preset && graph.passes.length) presetOwners.set(output, job.preset);
-      else presetOwners.delete(output);
+      const staysOwned = job.preset && presetOwners.get(output) === job.preset;
+      if (job.preset && graph.passes.length && (staysOwned || job.presetDestinations.includes(output.label))) {
+        presetOwners.set(output, job.preset);
+      } else {
+        presetOwners.delete(output);
+      }
       const { candidate } = graph;
       const host = cameras.get(output);
-      if (host?.controls && (!candidate?.options.controls || candidate.replaceCamera)) {
+      if (host?.controls && (!candidate?.options.controls || candidate.replaceCamera || candidate.replacesPreset)) {
         host.controls.dispose();
         host.controls = null;
       }

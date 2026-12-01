@@ -651,6 +651,7 @@ async function replayParameters() {
       preserveMeshRotation: true,
       preserveGroupRotation,
       preset: target.example,
+      presetDestinations: destinations,
     });
     if (attempt === invocation) commitCue(id, params, "Parameters applied");
   } catch (error) {
@@ -674,25 +675,34 @@ async function runSketch(gesture) {
   const sourceRevision = revision;
   const attempt = ++invocation;
   const example = state.selectedExample;
-  const isPreset = runnableExamples.includes(example) && source === example.code.trimStart()
-    && range[0] === 0 && range[1] === source.length;
+  const preset = runnableExamples.includes(example) ? example : undefined;
+  const wholeSource = range[0] === 0 && range[1] === source.length;
+  const isPreset = preset && wholeSource && source === preset.code.trimStart();
   const eligible = isPreset && gesture === "buffer"
     && reviewedParameterPresets.has(example.id) && example.params.length > 0;
-  const retirePreset = isPreset && committedPreset && committedPreset !== example
-    && (committedPreset.reference || example.reference) ? committedPreset : undefined;
   prepareCue("Preparing cue", range, sourceRevision);
   let lease;
   try {
     const destinations = cueDestinations(source, range, gesture);
+    let presetDestinations = [];
+    if (isPreset) presetDestinations = [...destinations];
+    else if (preset && wholeSource && destinations.has("display")) {
+      // An edited full cue can own the preset's outputs. Extra outputs remain independent.
+      const stockSource = preset.code.trimStart();
+      presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
+    }
+    const publishesPreset = state.runtime.o.some(({ label }) =>
+      destinations.has(label) && presetDestinations.includes(label));
+    const retirePreset = publishesPreset && committedPreset && committedPreset !== preset
+      && (committedPreset.reference || preset.reference) ? committedPreset : undefined;
     const footprint = retirePreset ? [...destinations, ...host.presetOutputs(retirePreset)] : destinations;
     lease = host.admit(footprint);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
     const id = await runCompiledCue(lease, compiled, params, {
-      preset: isPreset ? example : undefined,
-      retirePreset,
+      preset, presetDestinations, retirePreset,
     });
-    if (isPreset) committedPreset = example;
+    if (publishesPreset) committedPreset = preset;
     pendingRegistryCues.delete(lease);
     if (attempt !== invocation) return;
     // A previous disjoint cue may still replace a stock transform after this cue commits.

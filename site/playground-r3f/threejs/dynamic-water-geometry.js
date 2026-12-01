@@ -39,7 +39,15 @@ function Water() {
       position.setY(i, 0.35 * Math.sin(i / 5 + (elapsed.current + i) / 7));
     }
     position.needsUpdate = true;
-    if (!input.current && o0.passes.some(pass => pass.scene === scene)) {
+    const drawsWater = o0.passes.some(pass => pass.scene === scene);
+    const displayedOutput = o0.synth.output;
+    if (!drawsWater || (displayedOutput !== o0 && displayedOutput !== o1)) {
+      input.current?.dispose();
+      input.current = null;
+      if (!drawsWater) camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 1);
+      return;
+    }
+    if (!input.current) {
       const canvas = gl.domElement;
       const oldTabIndex = canvas.getAttribute("tabindex");
       const keys = new Set();
@@ -69,10 +77,6 @@ function Water() {
           else canvas.setAttribute("tabindex", oldTabIndex);
         },
       };
-    }
-    if (!input.current) {
-      camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 1);
-      return;
     }
     const { keys, direction } = input.current;
     const forward = Number(keys.has("KeyW") || keys.has("ArrowUp"))

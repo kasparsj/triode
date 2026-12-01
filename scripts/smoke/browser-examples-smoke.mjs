@@ -581,6 +581,10 @@ const checkPresetOwnership = async (browser, baseUrl) => {
           passes: runtime.o.map(output => output.passes.length),
           cameraZ: runtime.o[2].passes[0]?.camera?.position.z,
         });
+        window.readOrbitFraming = () => {
+          const camera = runtime.o[0].passes[0]?.camera;
+          return camera.position.clone().set(0, 0, 0).project(camera).x;
+        };
       };
     });
     await page.goto(`${baseUrl}/playground/index.html?example=render-to-texture-jsx&backend=webgl2`);
@@ -601,9 +605,37 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await picker.selectOption("render-to-texture-jsx");
     await waitForCommit(4);
     assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
-    await picker.selectOption("mixed-sketch");
+    const rtt = await source.inputValue();
+    const editedRtt = rtt.replace("elapsed.current * 1.5", "elapsed.current * 1.6");
+    assert.notEqual(editedRtt, rtt);
+    await source.fill(editedRtt);
+    await source.press("Control+Shift+Enter");
     await waitForCommit(5);
+
+    await picker.selectOption("mixed-sketch");
+    await waitForCommit(6);
     assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
+
+    await picker.selectOption("spline-extrusion-jsx");
+    await waitForCommit(7);
+    const canvas = await page.locator("#playground-canvas").boundingBox();
+    await page.mouse.move(canvas.x + canvas.width / 4, canvas.y + canvas.height / 2);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(canvas.x + 3 * canvas.width / 4, canvas.y + canvas.height / 2, { steps: 10 });
+    await page.mouse.up({ button: "right" });
+    const panned = await page.evaluate(() => window.readOrbitFraming());
+    assert.ok(Math.abs(panned) > 0.1, "The right-button drag should pan the spline");
+
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(8);
+    assert.ok(Math.abs(await page.evaluate(() => window.readOrbitFraming()) - panned) < 0.01,
+      "Rerunning the same preset should keep its orbit target");
+
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(9);
+    const morphFraming = await page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.readOrbitFraming())))));
+    assert.ok(Math.abs(morphFraming) < 0.01, "Morph Targets should open centered after leaving the panned spline");
   } finally {
     await page.close();
   }
