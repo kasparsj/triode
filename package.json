@@ -14,6 +14,10 @@
     "./graph": {
       "types": "./src/graph/index.d.ts",
       "import": "./src/graph/index.js"
+    },
+    "./tsl": {
+      "types": "./src/tsl/export-signal.d.ts",
+      "import": "./src/tsl/export-signal.js"
     }
   },
   "unpkg": "./dist/triode.js",

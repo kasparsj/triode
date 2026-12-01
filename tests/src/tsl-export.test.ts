@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { attribute, float, getCurrentStack, glslFn, screenCoordinate, uniform, vec2, wgslFn } from 'three/tsl';
+import type { SignalGraph } from 'triode/graph';
+import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
-import { emitSignalFunction } from '../../src/tsl/export-signal.js';
 import { compileSignal } from '../../src/tsl/signal-node.js';
 import { tslTransforms } from '../../src/tsl/transforms.js';
 
@@ -12,7 +13,7 @@ const layout = {
     { name: 'resolution', type: 'vec2' },
     { name: 'historyMix', type: 'float' },
   ],
-};
+} as const satisfies SignalFunctionLayout;
 
 const slot = { id: 'output' };
 const mix = { binding: 'historyMix' };
@@ -27,6 +28,26 @@ describe.each([
   { language: 'wgsl', entry: 'fn shade(', dependency: 'fn previous',
     helper: () => wgslFn('fn previous(st: vec2<f32>) -> vec4<f32> { return vec4<f32>(st, 0.0, 1.0); }') },
 ])('$language signal function export', ({ language, entry, dependency, helper }) => {
+  it('emits a plain graph with a host sampler and custom source transform', () => {
+    const graph: SignalGraph<'o0'> = { version: 1, swizzle: null, operations: [{
+      name: 'src', type: 'src', inputs: [{
+        name: 'tex', type: 'sampler2D', value: { kind: 'texture', reference: 'o0' },
+      }],
+    }] };
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['src', { node: (st, sample) => sample(st) }],
+    ]);
+    const previous = helper();
+    const sampleReference = vi.fn(() => st => previous(st));
+    const source = emitSignalFunction(graph, { language, layout, registry,
+      bindings: parameters => ({ ...frameBindings(parameters), sampleReference }),
+    });
+    expect(source).toContain(entry);
+    expect(source).toContain('previous( st )');
+    expect(source).not.toContain('fract( st )');
+    expect(sampleReference.mock.calls).toEqual([['o0']]);
+  });
+
   it('lowers built-in Triode operations with host frame, scalar and texture bindings', () => {
     const graph = osc(8, 0.2, 0.25).modulateHue(src(slot).rotate(13), 0.25)
       .blend(src(slot), mix).toGraph();

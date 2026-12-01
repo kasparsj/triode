@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const guide = readFileSync(join(root, "docs/workflows/signal-graph.md"), "utf8");
-const snippet = guide.match(/```ts\n([\s\S]*?)```/)?.[1];
+const [snippet, emitter] = Array.from(guide.matchAll(/```ts\n([\s\S]*?)```/g), (match) => match[1]);
 assert.ok(snippet?.includes("from 'triode/graph'"), "Expected the TypeScript graph guide example");
+assert.ok(emitter?.includes("from 'triode/tsl'"), "Expected the TypeScript emitter guide example");
 
 const consumer = mkdtempSync(join(tmpdir(), "triode-graph-consumer-"));
 try {
@@ -31,12 +32,43 @@ const { generators: { only } } = createSignalFactory([{ name: 'only', type: 'src
 only().blend(only());
 `;
   writeFileSync(join(consumer, "consumer.ts"), consumerCode);
+  writeFileSync(join(consumer, "emitter.ts"), `${emitter}
+import type { SignalFunctionLayout, SignalFunctionBindings } from 'triode/tsl';
+
+const layout = {
+  name: 'shade', type: 'vec4', inputs: [
+    { name: 'st', type: 'vec2' },
+    { name: 'time', type: 'float' },
+    { name: 'resolution', type: 'vec2' },
+    { name: 'trail', type: 'float' },
+  ],
+} as const satisfies SignalFunctionLayout;
+
+declare const graph: SignalGraph<'o0'>;
+const wgsl: string = emitSignalFunction(graph, { language: 'wgsl', layout, bindings: p => {
+  // @ts-expect-error Only names in the layout are available.
+  p.missing;
+  return {
+    coordinates: p.st, frame: { time: p.time, resolution: p.resolution },
+    sampleReference: reference => {
+      const history: 'o0' = reference;
+      return () => p.st;
+    },
+    resolveConstant: (_value, type) => type === 'float' ? p.trail : undefined,
+  };
+} });
+
+// @ts-expect-error Layouts use TSL type names rather than language-specific names.
+const invalidLayout: SignalFunctionLayout = { name: 'shade', type: 'f32', inputs: [] };
+// @ts-expect-error Headless emission requires explicit frame bindings.
+const invalidBindings: SignalFunctionBindings = { coordinates: { isNode: true } };
+`);
   execFileSync(process.execPath, [
     join(root, "node_modules/typescript/bin/tsc"),
-    "--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext", "consumer.ts",
+    "--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext", "consumer.ts", "emitter.ts",
   ], { cwd: consumer, stdio: "inherit" });
 } finally {
   rmSync(consumer, { recursive: true, force: true });
 }
 
-console.log("Packed TypeScript consumer compiled the public graph guide and sketch helpers");
+console.log("Packed TypeScript consumer compiled the public graph and emitter examples and sketch helpers");

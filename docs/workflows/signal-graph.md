@@ -32,3 +32,35 @@ Each graph has `version: 1`, an ordered `operations` array and an optional final
 `toGraph()` snapshots chain structure and literal arrays. It preserves live functions and texture references. Pass a `textureReference` adapter that returns stable identifiers to store graphs in JSON. A direct output operand such as `blend(o0)` and the texture inside `blend(src(o0))` both use that adapter. Hosts that call external shaders need to supply their own bindings for live functions and easing callbacks.
 
 Apply coordinate operations to the input coordinates of the preceding chain. Apply color operations to the preceding color. Apply combine operations to both signals at the same coordinates. For feedback, resolve a reference to the active destination against its prior frame. The host decides when other outputs have drawn their next frame.
+
+## Emit a shader function in Node
+
+Import `emitSignalFunction` from `triode/tsl` to compile a `SignalGraph` to GLSL or WGSL without creating a renderer. Pass `language`, a `layout` with the function name, return type and ordered inputs, and a `bindings` callback. Use unique input names that are valid identifiers in the target language. Layout types use TSL names such as `float`, `vec2` and `vec4` in both languages.
+
+```ts
+import type { SignalGraph } from 'triode/graph';
+import { emitSignalFunction } from 'triode/tsl';
+
+export function emitOscillator(graph: SignalGraph) {
+  return emitSignalFunction(graph, {
+    language: 'wgsl',
+    layout: {
+      name: 'shade',
+      type: 'vec4',
+      inputs: [
+        { name: 'uv', type: 'vec2' },
+        { name: 'clock', type: 'float' },
+        { name: 'size', type: 'vec2' },
+      ],
+    },
+    bindings: ({ uv, clock, size }) => ({
+      coordinates: uv,
+      frame: { time: clock, resolution: size },
+    }),
+  });
+}
+```
+
+The callback receives named TSL parameter nodes. Use `sampleReference` to bind a graph's texture references to functions that take coordinates and return RGBA TSL nodes. Set `previousOutput` to the reference for `prev()`. Use `resolveConstant` to bind a host-defined value, such as a named control, to a TSL node. Return `undefined` to keep ordinary literal handling. The optional `registry` replaces the built-in registry for hosts that supply custom TSL transforms or sampling behavior.
+
+The return value contains the function and any helper code it uses. The host supplies shader entry points, resource declarations and bindings. Headless compilation rejects dynamic inputs, sequences and nodes that depend on renderer attributes, uniforms or built-ins. Validate untrusted graph data before passing it to the emitter.
