@@ -55,6 +55,8 @@ const wgsl: string = emitSignalFunction(graph, { language: 'wgsl', layout, bindi
     previousOutput: 'o0',
     sampleReference: reference => {
       const history: 'o0' | undefined = reference;
+      // @ts-expect-error A sampler must handle top-level prev without an output reference.
+      const requiredHistory: 'o0' = reference;
       return () => p.st;
     },
     resolveConstant: (_value, type) => type === 'float' ? p.trail : undefined,

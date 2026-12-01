@@ -17,9 +17,10 @@ const layout = {
 
 const slot = { id: 'output' };
 const mix = { binding: 'historyMix' };
-const { generators: { osc, shape, src, prev } } = createSignalFactory(transformDefinitions, {
+const { generators: { osc, shape, src } } = createSignalFactory(transformDefinitions, {
   textureReference: value => value === slot ? slot.id : null,
 });
+const { generators: { prev, osc: historyOsc } } = createSignalFactory<number>(transformDefinitions);
 const frameBindings = ({ st, time, resolution }) => ({ coordinates: st, frame: { time, resolution } });
 
 describe.each([
@@ -27,7 +28,7 @@ describe.each([
     helper: () => glslFn('vec4 previous(vec2 st) { return vec4(st, 0.0, 1.0); }') },
   { language: 'wgsl', entry: 'fn shade(', dependency: 'fn previous',
     helper: () => wgslFn('fn previous(st: vec2<f32>) -> vec4<f32> { return vec4<f32>(st, 0.0, 1.0); }') },
-])('$language signal function export', ({ language, entry, dependency, helper }) => {
+] as const)('$language signal function export', ({ language, entry, dependency, helper }) => {
   it('emits a plain graph with a host sampler and custom source transform', () => {
     const graph: SignalGraph<'o0'> = { version: 1, swizzle: null, operations: [{
       name: 'src', type: 'src', inputs: [{
@@ -84,7 +85,7 @@ describe.each([
   it('uses the supplied history reference for prev inside a branch', () => {
     const previous = helper();
     const sampleReference = vi.fn(() => st => previous(st));
-    const source = emitSignalFunction(osc().blend(prev()).toGraph(), { language, layout,
+    const source = emitSignalFunction(historyOsc().blend(prev()).toGraph(), { language, layout,
       bindings: parameters => ({ ...frameBindings(parameters), sampleReference, previousOutput: 0 }),
     });
     expect(source).toContain('previous( fract( st ) )');
@@ -145,7 +146,7 @@ describe.each([
 });
 
 it('rejects graphs that need browser-side updates or an unbound texture', () => {
-  const options = { language: 'glsl', layout,
+  const options = { language: 'glsl' as const, layout,
     bindings: ({ st, time, resolution }) => ({ coordinates: st, frame: { time, resolution } }),
   };
   expect(() => emitSignalFunction(osc(() => 8).toGraph(), options)).toThrow('runtime uniform updates');
