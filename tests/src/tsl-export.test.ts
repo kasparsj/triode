@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { attribute, float, getCurrentStack, glslFn, screenCoordinate, uniform, vec2, wgslFn } from 'three/tsl';
+import { attribute, float, getCurrentStack, glslFn, int, screenCoordinate, uniform, vec2, wgslFn } from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
@@ -71,16 +71,24 @@ describe.each([
     expect(source).not.toMatch(/\b(?:uniform|attribute|nodeUniform\w*)\b/);
   });
 
-  it('uses the explicit previous-frame reference for the built-in prev operation', () => {
+  it.each([0, undefined])('passes the previous-frame reference %s to the host sampler', previousOutput => {
     const previous = helper();
     const sampleReference = vi.fn(() => st => previous(st));
     const source = emitSignalFunction(prev().toGraph(), { language, layout,
-      bindings: ({ st, time, resolution }) => ({
-        coordinates: st, frame: { time, resolution }, sampleReference, previousOutput: 0,
-      }),
+      bindings: parameters => ({ ...frameBindings(parameters), sampleReference, previousOutput }),
     });
     expect(source).toContain('previous( fract( st ) )');
-    expect(sampleReference).toHaveBeenCalledWith(0);
+    expect(sampleReference).toHaveBeenCalledWith(previousOutput);
+  });
+
+  it('emits an integer return from a custom transform registry', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'level', type: 'src', inputs: [] }] };
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['level', { node: () => int(7), returnType: 'int' }],
+    ]);
+    const source = emitSignalFunction(graph, { language, layout: { ...layout, type: 'int' }, registry, bindings: frameBindings });
+    expect(source).toContain(language === 'glsl' ? 'int shade(' : '-> i32');
+    expect(source).toContain('return 7');
   });
 
   it('uses the language-specific two-input arctangent', () => {

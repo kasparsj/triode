@@ -18,8 +18,8 @@ export interface SignalFunctionNode {
 export interface SignalFunctionBindings<Reference = unknown, Node extends SignalFunctionNode = SignalFunctionNode> {
   coordinates: Node;
   frame: { time: Node; resolution: Node };
-  /** Resolve a texture reference to an RGBA sampler at the given coordinates. */
-  sampleReference?: (reference: Reference) => (coordinates: Node) => Node;
+  /** Resolve a texture reference, or undefined for prev without a previousOutput, to an RGBA sampler. */
+  sampleReference?: (reference: Reference | undefined) => (coordinates: Node) => Node;
   /** Texture reference for the built-in prev transform. */
   previousOutput?: Reference;
   /** Return undefined to use the graph's ordinary literal value. */
@@ -31,7 +31,7 @@ type SignalFunctionTransformNode = (...args: any[]) => SignalFunctionNode;
 
 export interface SignalFunctionTransform {
   node: SignalFunctionTransformNode | Partial<Record<TransformType, SignalFunctionTransformNode>>;
-  returnType?: 'float' | 'vec2' | 'vec3' | 'vec4';
+  returnType?: 'float' | 'int' | 'vec2' | 'vec3' | 'vec4';
 }
 
 export interface SignalFunctionOptions<
@@ -43,12 +43,12 @@ export interface SignalFunctionOptions<
   layout: SignalFunctionLayout<Name>;
   /** Optional complete transform registry, keyed by operation name. */
   registry?: ReadonlyMap<string, SignalFunctionTransform>;
-  bindings(parameters: Readonly<Record<Name, Node>>): SignalFunctionBindings<Reference, Node>;
+  bindings: (parameters: Readonly<Record<NoInfer<Name>, Node>>) => SignalFunctionBindings<Reference, Node>;
 }
 
 /** Emit helper code and a named shader function from a graph, without creating a renderer. */
 export function emitSignalFunction<
-  Reference,
+  const Reference,
   const Name extends string,
   Node extends SignalFunctionNode = SignalFunctionNode,
 >(graph: SignalGraph<Reference>, options: SignalFunctionOptions<NoInfer<Reference>, Name, Node>): string;

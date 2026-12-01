@@ -33,7 +33,9 @@ only().blend(only());
 `;
   writeFileSync(join(consumer, "consumer.ts"), consumerCode);
   writeFileSync(join(consumer, "emitter.ts"), `${emitter}
-import type { SignalFunctionLayout, SignalFunctionBindings } from 'triode/tsl';
+import type {
+  SignalFunctionLayout, SignalFunctionBindings, SignalFunctionNode, SignalFunctionTransform,
+} from 'triode/tsl';
 
 const layout = {
   name: 'shade', type: 'vec4', inputs: [
@@ -50,13 +52,39 @@ const wgsl: string = emitSignalFunction(graph, { language: 'wgsl', layout, bindi
   p.missing;
   return {
     coordinates: p.st, frame: { time: p.time, resolution: p.resolution },
+    previousOutput: 'o0',
     sampleReference: reference => {
-      const history: 'o0' = reference;
+      const history: 'o0' | undefined = reference;
       return () => p.st;
     },
     resolveConstant: (_value, type) => type === 'float' ? p.trail : undefined,
   };
 } });
+
+const needsMissing = ({ missing, time, resolution }: Readonly<
+  Record<'missing' | 'time' | 'resolution', SignalFunctionNode>
+>) => ({ coordinates: missing, frame: { time, resolution } });
+// @ts-expect-error An explicit callback cannot require a binding outside the layout.
+emitSignalFunction(graph, { language: 'glsl', layout, bindings: needsMissing });
+
+emitSignalFunction(graph, { language: 'glsl', layout, bindings: p => ({
+  coordinates: p.st, frame: { time: p.time, resolution: p.resolution },
+  // @ts-expect-error The reference must match the graph's reference type.
+  previousOutput: 'o1',
+}) });
+
+interface HostNode extends SignalFunctionNode {
+  clamp(minimum: number, maximum: number): HostNode;
+}
+const registry = new Map<string, SignalFunctionTransform>([
+  ['level', { returnType: 'int', node: (st: HostNode) => st }],
+]);
+emitSignalFunction(graph, { language: 'glsl', layout, registry,
+  bindings: (p: Readonly<Record<typeof layout.inputs[number]['name'], HostNode>>) => ({
+    coordinates: p.st, frame: { time: p.time, resolution: p.resolution },
+    resolveConstant: (_value, type) => type === 'float' ? p.trail.clamp(0, 1) : undefined,
+  }),
+});
 
 // @ts-expect-error Layouts use TSL type names rather than language-specific names.
 const invalidLayout: SignalFunctionLayout = { name: 'shade', type: 'f32', inputs: [] };
