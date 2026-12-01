@@ -50,7 +50,7 @@ let hasWorkingOutput = false;
 let parameterError = false;
 let replayTarget, replayTimer, replayLease;
 let appliedParams = {};
-let committedPresetEntry;
+let committedEntry;
 const pendingRegistryCues = new Set();
 
 const URL_KEYS = Object.freeze({
@@ -612,6 +612,7 @@ function runCompiledCue(lease, compiled, params, options) {
 
 function commitCue(id, params, status) {
   hasWorkingOutput = true;
+  committedEntry = draftEntry;
   appliedParams = params;
   updateParameterStatus();
   setStatus(status + " (" + id + ")");
@@ -666,11 +667,10 @@ async function runSketch(gesture) {
     lease = host.admit(destinations);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
-    const resetHistory = eligible && hasWorkingOutput && entry !== committedPresetEntry
+    const resetHistory = eligible && hasWorkingOutput && entry !== committedEntry
       ? state.runtime.synth[trailHistory.get(example.id)] : undefined;
     const id = await runCompiledCue(lease, compiled, params, { resetHistory });
     if (attempt !== invocation) return;
-    if (eligible) committedPresetEntry = entry;
     // A previous disjoint cue may still replace a stock transform after this cue commits.
     if (eligible && pendingRegistryCues.size === 0 && host.hasStockTransforms()) {
       replayTarget = Object.freeze({

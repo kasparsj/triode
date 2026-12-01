@@ -196,8 +196,9 @@ const rows = Math.ceil(count / grid);
 const fieldWidth = grid * params.width;
 const fieldDepth = rows * params.depth;
 const cameraZoom = Math.min(1.15, 3.6 / Math.max(fieldWidth, fieldDepth));
-// Pull back along the same viewing angle when the field grows past the near plane.
-const eye = Math.max(3, (fieldWidth + fieldDepth) / 6 + 1);
+// Leave room to orbit the field when its diagonal grows past the default view.
+const fieldRadius = Math.hypot(fieldWidth, fieldDepth) / 2;
+const eye = Math.max(3, (fieldRadius + 2) / Math.sqrt(3));
 
 function Columns() {
   const mesh = React.useRef(null);

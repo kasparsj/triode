@@ -473,6 +473,18 @@ try {
     assert.ok(trailSwitch[id].visible > 0, id + " draws immediately after the switch");
   }
 
+  await selectPreset("line-loop-thread", "Original sketch loaded");
+  await cue("solid(0.9, 0.2, 0.3).out(o2); render(o2);");
+  assert.ok((await stageSample()).corner[0] > 200, "The custom cue writes a colored history");
+  const beforeBack = await page.locator("#status").textContent();
+  await page.goBack();
+  await page.waitForFunction(previous => {
+    const current = document.querySelector("#status").textContent;
+    return current !== previous && current.startsWith("Scene committed");
+  }, beforeBack);
+  trailSwitch.historyBack = await stageSample();
+  assert.deepEqual(trailSwitch.historyBack.corner, [0, 0, 0], "Back restores the stock trail with clean history");
+
   await selectPreset("instanced-columns-jsx");
   for (const control of ["Width", "Depth"]) {
     await page.getByRole("spinbutton", { name: control + " value", exact: true }).fill("0.3");
@@ -484,16 +496,26 @@ try {
     const mesh = scene.children.find(object => object.isInstancedMesh);
     mesh.computeBoundingBox();
     const { min, max } = mesh.boundingBox;
-    const depths = [];
-    for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
-      depths.push(-synth.vec3(x, y, z).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z);
-    }
-    return { near: camera.near, far: camera.far, closest: Math.min(...depths), furthest: Math.max(...depths),
+    const boundsInView = (view) => {
+      const depths = [];
+      for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+        depths.push(-synth.vec3(x, y, z).applyMatrix4(mesh.matrixWorld).applyMatrix4(view.matrixWorldInverse).z);
+      }
+      return { closest: Math.min(...depths), furthest: Math.max(...depths) };
+    };
+    const horizontal = camera.clone();
+    const diagonal = camera.position.length() / Math.sqrt(2);
+    horizontal.position.set(diagonal, 0, diagonal);
+    horizontal.lookAt(0, 0, 0);
+    horizontal.updateMatrixWorld(true);
+    return { near: camera.near, far: camera.far, elevated: boundsInView(camera), horizontal: boundsInView(horizontal),
       position: camera.position.toArray() };
   });
-  assert.ok(columnDepths.position[0] > 23, JSON.stringify(columnDepths));
-  assert.ok(columnDepths.closest > columnDepths.near && columnDepths.furthest < columnDepths.far,
-    "The 50,000-column landscape fits between clipping planes at maximum Width and Depth");
+  assert.ok(columnDepths.position[0] > 28, JSON.stringify(columnDepths));
+  for (const { closest, furthest } of [columnDepths.elevated, columnDepths.horizontal]) {
+    assert.ok(closest > columnDepths.near && furthest < columnDepths.far,
+      "The 50,000-column landscape fits between clipping planes at maximum Width and Depth");
+  }
 
   async function audioTrace(targetPage, bundle) {
     await targetPage.goto(new URL("../index.html", bundle).href);
