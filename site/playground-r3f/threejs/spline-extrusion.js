@@ -38,18 +38,25 @@ const endTangent = closed ? null : path.getTangentAt(1);
 const scale = 4;
 const geometry = new THREE.TubeGeometry(path, Math.floor(params.segments), 2, Math.floor(params.sides), closed);
 function Tube() {
-  const elapsed = React.useRef(0);
+  const ride = React.useRef(null);
   const display = TSL.vec4(TSL.sRGBTransferOETF(TSL.output.rgb), TSL.output.a);
   const { position, direction, normal, binormal, target, rotation } = React.useMemo(() => ({
     position: new THREE.Vector3(), direction: new THREE.Vector3(), normal: new THREE.Vector3(),
     binormal: new THREE.Vector3(), target: new THREE.Vector3(), rotation: new THREE.Matrix4(),
   }), []);
   React.useLayoutEffect(() => () => geometry.dispose(), []);
-  useFrame(({ camera }, dt) => {
+  useFrame(({ camera, clock, scene }) => {
     if (!params.ride) return;
-    elapsed.current += dt / 20;
-    // On the open pipe, stop at the end instead of jumping to the start.
-    const t = closed ? elapsed.current % 1 : Math.min(elapsed.current, 1);
+    if (!ride.current) {
+      // Keep the published timeline when a parameter edit stays on the same path.
+      const previous = o0.passes[0]?.scene?.userData.splineRide;
+      const start = previous?.path === params.path ? previous.start : clock.elapsedTime;
+      ride.current = { path: params.path, start };
+      scene.userData.splineRide = ride.current;
+    }
+    const phase = Math.max(0, clock.elapsedTime - ride.current.start) / 20;
+    // The open ride stops at the endpoint.
+    const t = closed ? phase % 1 : Math.min(phase, 1);
     const segments = geometry.parameters.tubularSegments;
     const frame = t * segments;
     const index = Math.min(Math.floor(frame), segments - 1);

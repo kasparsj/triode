@@ -636,6 +636,14 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     const morphFraming = await page.evaluate(() => new Promise(resolve =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.readOrbitFraming())))));
     assert.ok(Math.abs(morphFraming) < 0.01, "Morph Targets should open centered after leaving the panned spline");
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(10);
+    await page.locator("#clear-scene-btn").click();
+    await status.filter({ hasText: "Scene cleared (11)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    await picker.selectOption("mixed-sketch");
+    await waitForCommit(12);
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
   } finally {
     await page.close();
   }

@@ -15,6 +15,7 @@ const sky = new THREE.Color(0xaaccff);
 function Water() {
   const surface = React.useRef(null);
   const input = React.useRef(null);
+  const waterDisplay = React.useRef(null);
   const elapsed = React.useRef(0);
   const map = React.useMemo(() => {
     const texture = new THREE.Texture(bitmap);
@@ -40,8 +41,10 @@ function Water() {
     }
     position.needsUpdate = true;
     const drawsWater = o0.passes.some(pass => pass.scene === scene);
+    if (drawsWater && !waterDisplay.current) waterDisplay.current = o1.passes;
     const displayedOutput = o0.synth.output;
-    if (!drawsWater || (displayedOutput !== o0 && displayedOutput !== o1)) {
+    const showsWater = displayedOutput === o0 || (displayedOutput === o1 && o1.passes === waterDisplay.current);
+    if (!drawsWater || !showsWater || o0.synth.isRenderingAll) {
       input.current?.dispose();
       input.current = null;
       if (!drawsWater) camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 1);

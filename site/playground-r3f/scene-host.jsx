@@ -819,7 +819,7 @@ export async function createSceneHost(runtime, onError) {
     const { orthographic, cameraPosition, fov, near, far } = committed.get(output)?.options ?? {};
     return run(admissions.admit([output.label]), ({ renderScene }) => (
       renderScene(null, output, { orthographic, cameraPosition, fov, near, far })
-    ));
+    ), { preset: presetOwners.get(output) });
   }
 
   function resize(width, height) {
