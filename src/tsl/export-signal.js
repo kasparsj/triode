@@ -38,6 +38,7 @@ function nativeTokens(code, language) {
     }
     const offset = match.index + offsetAdjustment;
     if (newline.test(token)) {
+      if (language === 'glsl' && blockDepth) continue;
       lineComment = false;
       if (directive) {
         tokens.push(directive);
@@ -85,13 +86,19 @@ function nativeTypes(tokens, language) {
   const failScope = () => { throw new TypeError('Signal function cannot determine native shader struct scope'); };
   let scope = 0;
   let lastPrecision = -1;
+  let prior;
+  let beforePrior;
   for (let index = 0; index < tokens.length; index++) {
     const entry = tokens[index];
     const { token, words = [] } = entry;
-    if (macros.has(token)) entry.nativeName = nativeTypeName(token, macros, false);
+    if (token) {
+      entry.conditional = branches.length > 0;
+      entry.macro = macros.has(token);
+      if (entry.macro) entry.nativeName = nativeTypeName(token, macros, false);
+    }
     const [directive, macro, replacement, extra] = words;
     if (glslConditionStart.has(directive)) {
-      branches.push({ start: scope, ends: new Set(), hasElse: false });
+      branches.push({ start: scope, prior, beforePrior, ends: new Set(), hasElse: false });
     } else if (glslConditionChange.has(directive)) {
       const current = branches.at(-1);
       if (!current) failScope();
@@ -103,6 +110,8 @@ function nativeTypes(tokens, language) {
       } else {
         if (directive === 'else') current.hasElse = true;
         scope = current.start;
+        prior = current.prior;
+        beforePrior = current.beforePrior;
       }
     } else if (directive === 'define') {
       macros.set(macro, branches.length === 0 && replacement && !extra && glslIdentifier.test(replacement) ? replacement : null);
@@ -111,16 +120,22 @@ function nativeTypes(tokens, language) {
       else macros.set(macro, null);
     } else if (language === 'glsl' && scope === 0 && token === 'precision') {
       lastPrecision = index;
-    } else if (scope === 0 && (
-      (token === 'struct' && tokens[index + 2]?.token === '{') ||
-      (language === 'wgsl' && token === 'alias' && tokens[index + 2]?.token === '=')
-    )) {
-      const name = nativeTypeName(tokens[index + 1].token, macros);
-      definitions.set(name, branches.length > 0 || definitions.has(name));
-    } else if (token === '{') {
-      scope++;
-    } else if (token === '}') {
-      scope--;
+    }
+    if (token) {
+      if (scope === 0 && (
+        (token === '{' && beforePrior?.token === 'struct') ||
+        (language === 'wgsl' && token === '=' && beforePrior?.token === 'alias')
+      )) {
+        if (prior.macro && !prior.nativeName) {
+          throw new TypeError(`Signal function cannot resolve native shader type name: ${prior.token}`);
+        }
+        const name = prior.nativeName ?? prior.token;
+        definitions.set(name, entry.conditional || prior.conditional || beforePrior.conditional || definitions.has(name));
+      }
+      if (token === '{') scope++;
+      if (token === '}') scope--;
+      beforePrior = prior;
+      prior = entry;
     }
   }
   if (scope !== 0 || branches.length !== 0) failScope();
@@ -190,11 +205,16 @@ function withFunctionStructs(builder, code, language) {
   const generated = new Map([...declarations].filter(([name]) => !native.has(name)));
   if (generated.size === 0) return code;
   const end = prologueEnd(code, tokens, language, lastPrecision);
+  const declarationsSource = [...generated.values()].join('');
   if (language === 'glsl') {
     const earlyUse = tokens.find(({ token, nativeName, offset }) => offset < end && (generated.has(token) || generated.has(nativeName)));
     if (earlyUse) throw new TypeError(`Signal function cannot declare struct ${earlyUse.nativeName ?? earlyUse.token} before its native use`);
+    const identifiers = new Set(declarationsSource.match(/[A-Za-z_]\w*/g));
+    const macroChange = tokens.find(({ words, offset }) => offset >= end &&
+      (words?.[0] === 'define' || words?.[0] === 'undef') && identifiers.has(words[1]));
+    if (macroChange) throw new TypeError(`Signal function cannot declare structs across a change to GLSL macro ${macroChange.words[1]}`);
   }
-  return code.slice(0, end) + (language === 'wgsl' && end > 0 ? '\n' : '') + [...generated.values()].join('') + code.slice(end);
+  return code.slice(0, end) + (language === 'wgsl' && end > 0 ? '\n' : '') + declarationsSource + code.slice(end);
 }
 
 // The host supplies its shader ABI through the function layout and node bindings.

@@ -344,6 +344,8 @@ it.each([
   '#define HOST_VALUE Sam\\\nple\nstruct HOST_VALUE { float value; };',
   'str\\\nuct Sample { float value; };',
   '// continued comment \\\nstruct Sample { float value; };\nstruct Sample { float value; };',
+  '#define HOST_VALUE /* a block\ncomment */ Sample\nstruct HOST_VALUE { float value; };',
+  'struct Sample\n#if 1\n#endif\n{ float value; };',
 ])('preserves the GLSL declaration %s', declaration => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
@@ -388,6 +390,21 @@ float nativeValue(SAMPLE_TYPE inputValue) { return inputValue.value; }
   ]);
   expect(() => emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings }))
     .toThrow('Signal function cannot declare struct Sample before its native use');
+});
+
+it('rejects a change to a GLSL macro that shadows a generated struct', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const prelude = glsl(`precision highp float;
+#define Sample Different
+float nativeScale() { return 1.0; }
+#undef Sample`);
+  const read = glslFn('float readValue(vec2 st) { return st.x * nativeScale(); }', [prelude]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(Sample(read(st)).get('value'), st.y, 0, 1) }],
+  ]);
+  expect(() => emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings }))
+    .toThrow('Signal function cannot declare structs across a change to GLSL macro Sample');
 });
 
 it('rejects a struct member declared only in a native GLSL helper', () => {
