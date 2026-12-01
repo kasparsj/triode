@@ -15,6 +15,12 @@ export function emitSignalFunction(graph, { language, layout, registry = default
   const Builder = language === 'glsl' ? GLSLNodeBuilder : WGSLNodeBuilder;
   const coordinateSystem = language === 'glsl' ? WebGLCoordinateSystem : WebGPUCoordinateSystem;
   const builder = new Builder(null, { coordinateSystem, backend: {}, debug: { diagnostics: { keywords: false } } });
+  const rejectRendererInput = () => {
+    throw new TypeError('Signal function must receive renderer inputs through host bindings');
+  };
+  // AttributeNode otherwise substitutes a constant when geometry is absent.
+  builder.hasGeometryAttribute = rejectRendererInput;
+  builder.getFragCoord = rejectRendererInput;
   builder.setShaderStage('fragment');
 
   const shader = Fn(parameters => {
@@ -27,9 +33,9 @@ export function emitSignalFunction(graph, { language, layout, registry = default
   const incomingStack = getCurrentStack();
   try {
     const code = builder.buildFunctionCode(shader.shaderNode);
-    if (builder.uniforms.fragment.length || builder.getAttributesArray().length || builder.varyings.length) {
-      throw new TypeError('Signal function must receive renderer inputs through host bindings');
-    }
+    const usesBuiltins = Object.values(builder.builtins).some(stage => (stage.size ?? stage.length) > 0);
+    if (builder.uniforms.fragment.length || builder.getAttributesArray().length || builder.varyings.length || usesBuiltins)
+      rejectRendererInput();
     return builder.getCodes('fragment') + code;
   } finally {
     // Three keeps the active TSL stack in module state while building a function.

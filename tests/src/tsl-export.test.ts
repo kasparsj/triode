@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { float, getCurrentStack, glslFn, uniform, vec2, wgslFn } from 'three/tsl';
+import { attribute, float, getCurrentStack, glslFn, screenCoordinate, uniform, vec2, wgslFn } from 'three/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
 import { emitSignalFunction } from '../../src/tsl/export-signal.js';
 import { compileSignal } from '../../src/tsl/signal-node.js';
@@ -87,9 +87,13 @@ describe.each([
     expect(getCurrentStack()).toBe(incoming);
   });
 
-  it('rejects uniforms that would be undeclared in the host function', () => {
+  it.each([
+    ['uniform', () => uniform(1)],
+    ['screen coordinate', () => screenCoordinate.x],
+    ['geometry attribute', () => attribute('weight', 'float')],
+  ])('rejects an unbound %s', (_name, node) => {
     expect(() => emitSignalFunction(osc(13).toGraph(), { language, layout, bindings: parameters => ({
-      ...frameBindings(parameters), resolveConstant: value => value === 13 ? uniform(1) : undefined,
+      ...frameBindings(parameters), resolveConstant: value => value === 13 ? node() : undefined,
     }) })).toThrow('through host bindings');
   });
 });
