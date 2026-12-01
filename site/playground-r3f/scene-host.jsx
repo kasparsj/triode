@@ -212,10 +212,14 @@ export async function createSceneHost(runtime, onError) {
     return camera;
   }
 
-  function setSceneLens(camera, { near, far, fov }) {
-    camera.near = near;
-    camera.far = far;
-    if (camera.isPerspectiveCamera) camera.fov = fov;
+  function applyCandidateLens(camera, lens, changes) {
+    camera.near = lens.near;
+    camera.far = lens.far;
+    if (camera.isPerspectiveCamera) camera.fov = lens.fov;
+    for (const [field, value] of changes ?? []) {
+      if (value?.isVector3 || value?.isQuaternion) camera[field].copy(value);
+      else camera[field] = value;
+    }
     camera.updateProjectionMatrix();
   }
 
@@ -223,7 +227,20 @@ export async function createSceneHost(runtime, onError) {
     const staged = candidate.camera;
     const { near, far, fov } = staged;
     staged.copy(getCamera(candidate.output).camera, false);
-    setSceneLens(staged, { near, far, fov });
+    applyCandidateLens(staged, { near, far, fov }, candidate.cameraChanges);
+  }
+
+  function recordCameraChanges(candidate, before) {
+    // Preserve camera edits made by the trial callback, including one-time edits.
+    const fields = ['position', 'quaternion', 'scale', 'up', 'near', 'far', 'fov', 'zoom', 'focus', 'filmGauge', 'filmOffset'];
+    for (const field of fields) {
+      const value = candidate.camera[field];
+      const same = value?.equals ? value.equals(before[field]) : value === before[field];
+      if (!same) {
+        candidate.cameraChanges ??= new Map();
+        candidate.cameraChanges.set(field, value?.clone ? value.clone() : value);
+      }
+    }
   }
 
   function prepareScene(tree, output, options, job) {
@@ -549,8 +566,13 @@ export async function createSceneHost(runtime, onError) {
       for (const { candidate } of job.graphs.values()) {
         if (!candidate) continue;
         if (candidate.error) throw candidate.error;
-        if (candidate.changeLens && !candidate.moveCamera) syncCandidatePose(candidate);
+        let before;
+        if (candidate.changeLens && !candidate.moveCamera) {
+          syncCandidatePose(candidate);
+          before = candidate.camera.clone();
+        }
         trialAnimation(candidate, delta / 1000);
+        if (before) recordCameraChanges(candidate, before);
       }
       validation = job.graphs.size || job.media.size
         ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0)
@@ -629,8 +651,8 @@ export async function createSceneHost(runtime, onError) {
             graph.preset = preset;
             const candidate = graph.candidate;
             const previousPreset = candidate && getCamera(output).preset;
-            if (previousPreset && preset !== previousPreset
-              && (preset.reference || previousPreset.reference)) {
+            if (candidate && previousPreset !== undefined && preset !== previousPreset
+              && (previousPreset === null || preset.reference || previousPreset.reference)) {
               candidate.moveCamera = candidate.replaceCamera = true;
               candidate.camera = newSceneCamera(candidate.camera.userData.orthographic, candidate.camera);
               candidate.pass.camera = candidate.camera;
@@ -804,12 +826,12 @@ export async function createSceneHost(runtime, onError) {
       }
       committed.set(output, candidate);
       host.retired = false;
-      if (graph.preset) host.preset = graph.preset;
+      host.preset = graph.preset ?? null;
       candidate.active = true;
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
       else if (candidate.moveCamera) host.camera.copy(candidate.camera);
-      else if (candidate.changeLens) setSceneLens(host.camera, candidate.camera);
+      else if (candidate.changeLens) applyCandidateLens(host.camera, candidate.camera, candidate.cameraChanges);
       candidate.camera = host.camera;
       candidate.pass.camera = host.camera;
       if (candidate.options.controls && !host.controls) {

@@ -587,7 +587,7 @@ const checkPresetOwnership = async (browser, baseUrl) => {
         });
         window.readLensPose = () => {
           const camera = runtime.o[0].passes[0]?.camera;
-          return { fov: camera.fov, position: camera.position.toArray() };
+          return { fov: camera.fov, zoom: camera.zoom, position: camera.position.toArray() };
         };
         window.readRttZoom = () => runtime.o[1].passes[0]?.camera?.zoom;
         window.readOrbitFraming = () => {
@@ -720,7 +720,10 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     assert.equal(await page.locator("#error:visible").count(), 0);
 
     const morph = await source.inputValue();
-    const lensEdit = morph.replace("fov: 45", "fov: 55");
+    const lensEdit = morph.replace("fov: 45", "fov: 55")
+      .replace("const light = React.useRef(null);", "const light = React.useRef(null); const changedZoom = React.useRef(false);")
+      .replace("light.current.position.copy(camera.position);",
+        "light.current.position.copy(camera.position); if (!changedZoom.current) { changedZoom.current = true; camera.zoom = 3; camera.updateProjectionMatrix(); }");
     assert.notEqual(lensEdit, morph);
     await source.fill(lensEdit + "\nawait new Promise(resolve => window.finishLensEdit = resolve);");
     await source.press("Control+Shift+Enter");
@@ -736,6 +739,7 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await waitForCommit(26);
     const changedLens = await page.evaluate(() => window.readLensPose());
     assert.equal(changedLens.fov, 55);
+    assert.equal(changedLens.zoom, 3);
     assert.ok(Math.hypot(...changedLens.position.map((value, i) => value - movedPose.position[i])) < 1e-8);
 
     await picker.selectOption("render-to-texture-jsx");
@@ -754,6 +758,23 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await waitForCommit(29);
     await picker.selectOption("render-to-texture-jsx");
     await waitForCommit(30);
+    assert.equal(await page.evaluate(() => window.readRttZoom()), 1);
+
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(31);
+    await source.fill(`
+      function Zoom() {
+        useFrame(({ camera }) => { camera.zoom = 3; camera.updateProjectionMatrix(); });
+        return null;
+      }
+      renderScene(<Zoom />, o1, { orthographic: "pixels", cameraPosition: [0, 0, 400], far: 1000 });
+      render(o1);
+    `);
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(32);
+    await page.waitForFunction(() => window.readRttZoom() === 3);
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(33);
     assert.equal(await page.evaluate(() => window.readRttZoom()), 1);
   } finally {
     await page.close();
