@@ -377,13 +377,13 @@ describe.each([
 it('preserves preceding GLSL that does not use a registered native struct as a type', () => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
-  const prelude = `#if 0
+  const prelude = `#if (0)
 float disabled(Sample data) { return data.value; }
 #endif
 #define Sample(x) (x)
 float macroValue(float x) { return Sample(x); }
 #undef Sample
-float localValue(float x) { float Sample = x; return Sample; }`;
+float localValue(float x) { struct Sample { float x; }; Sample data = Sample(x); return data.x; }`;
   const early = glslFn('float earlyValue(vec2 st) { return macroValue(localValue(st.x)); }', [glsl(prelude)]);
   const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl('struct Sample { float value; };')]);
   const registry = new Map<string, SignalFunctionTransform>([
@@ -392,6 +392,38 @@ float localValue(float x) { float Sample = x; return Sample; }`;
   const source = emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
   expect(source).toContain(prelude);
   expect(source.indexOf(prelude)).toBeLessThan(source.indexOf('struct Sample'));
+});
+
+it('rejects a GLSL prototype with an unnamed parameter before its native struct declaration', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const prototype = 'float nativeValue(Sample);';
+  const declaration = 'struct Sample { float value; };';
+  const emit = (source: string) => {
+    const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl(source)]);
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: st => vec4(native(Sample(st.x)), st.y, 0, 1) }],
+    ]);
+    return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
+  };
+  expect(emit(`${declaration}\n${prototype}`)).toContain(`${declaration}\n${prototype}`);
+  expect(() => emit(`${prototype}\n${declaration}`))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
+});
+
+it('does not let a dead GLSL macro hide a real generated forward use', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const Sample = struct({ value: 'float' }, 'Sample');
+  const prepare = glslFn('float prepare(vec2 st) { return 0.0; }', [glsl('#if 0\n#define Sample(x) (x)\n#endif')]);
+  const first = Fn(({ st }) => Sample(st.x).get('value')).setLayout({
+    name: 'first', type: 'float', inputs: [{ name: 'st', type: 'vec2' }],
+  });
+  const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl('#undef Sample\nstruct Sample { float value; };')]);
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(prepare(st).add(first(st)), native(Sample(st.y)), 0, 1) }],
+  ]);
+  expect(() => emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings }))
+    .toThrow('Signal function uses GLSL struct Sample before its native declaration');
 });
 
 it.each([
