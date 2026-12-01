@@ -526,7 +526,7 @@ export async function createSceneHost(runtime, onError) {
         trialAnimation(candidate, delta / 1000);
       }
       validation = job.graphs.size || job.media.size
-        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0)
+        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0, job.resetHistory)
         : Promise.resolve();
     } finally {
       drawingJob = null;
@@ -541,12 +541,12 @@ export async function createSceneHost(runtime, onError) {
     if (job.lease.signal.aborted) job.abort();
   }
 
-  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation } = {}) {
+  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation, resetHistory } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), textureChecks: [],
-      lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
+      lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation, resetHistory,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.targets);
@@ -688,7 +688,7 @@ export async function createSceneHost(runtime, onError) {
       prepareVisibleScenes(job, rollbacks);
       if (!job.frame && (job.graphs.size || job.media.size)) {
         job.historyVersion = historyVersion;
-        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job));
+        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.resetHistory);
         if (job.frame.validation) {
           job.checkingFrame = true;
           job.frame.validation.then(() => {

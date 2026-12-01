@@ -193,7 +193,11 @@ render(o0);
 const count = Math.max(1, Math.floor(params.count));
 const grid = Math.ceil(Math.sqrt(count));
 const rows = Math.ceil(count / grid);
-const cameraZoom = Math.min(1.15, 3.6 / Math.max(grid * params.width, rows * params.depth));
+const fieldWidth = grid * params.width;
+const fieldDepth = rows * params.depth;
+const cameraZoom = Math.min(1.15, 3.6 / Math.max(fieldWidth, fieldDepth));
+// Pull back along the same viewing angle when the field grows past the near plane.
+const eye = Math.max(3, (fieldWidth + fieldDepth) / 6 + 1);
 
 function Columns() {
   const mesh = React.useRef(null);
@@ -230,7 +234,7 @@ renderScene(
     <Columns />
   </>,
   o0,
-  { cameraPosition: [3, 3, 3], orthographic: true, cameraZoom, controls: true },
+  { cameraPosition: [eye, eye, eye], orthographic: true, cameraZoom, controls: true },
 );
 render(o0);
 `, {

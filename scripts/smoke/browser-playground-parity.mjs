@@ -428,6 +428,73 @@ try {
   assert.deepEqual(await retainedOutputCamera(), terrainTextureCamera,
     "A malformed displaced material leaves the last committed output intact");
 
+  async function selectPreset(id, status = "Scene committed") {
+    const previous = await page.locator("#status").textContent();
+    const accept = dialog => dialog.accept();
+    page.on("dialog", accept);
+    try {
+      await page.locator("#example-select").selectOption(id);
+      await page.waitForFunction(({ previous, status }) => {
+        const current = document.querySelector("#status").textContent;
+        return current !== previous && current.startsWith(status);
+      }, { previous, status });
+    } finally {
+      page.off("dialog", accept);
+    }
+  }
+
+  const stageSample = () => page.evaluate(() => {
+    window.stepPreset(1);
+    const { bytes, visible } = window.readFullFrame();
+    return { corner: Array.from(bytes.slice(0, 3)), visible };
+  });
+  const terrainCorner = (await stageSample()).corner;
+  assert.ok(terrainCorner.some(channel => channel > 32));
+  await page.evaluate(() => {
+    const output = window.fixtureRuntime.o[2];
+    const prepare = output.prepareGraph;
+    output.prepareGraph = (...args) => {
+      output.prepareGraph = prepare;
+      const graph = prepare.apply(output, args);
+      graph.passes[0].draw = () => { throw new Error("Injected trail draw failure"); };
+      return graph;
+    };
+  });
+  await selectPreset("line-loop-thread-jsx", "Draw:");
+  assert.match(await page.locator("#error").textContent(), /Injected trail draw failure/);
+  assert.deepEqual((await stageSample()).corner, terrainCorner, "Rejected trail cue leaves the terrain history on screen");
+
+  const trailSwitch = {};
+  for (const id of ["line-loop-thread-jsx", "dots-storm-jsx"]) {
+    await selectPreset("terrain-displacement-jsx");
+    await selectPreset(id);
+    trailSwitch[id] = await stageSample();
+    assert.deepEqual(trailSwitch[id].corner, [0, 0, 0], id + " begins with clean history after Terrain");
+    assert.ok(trailSwitch[id].visible > 0, id + " draws immediately after the switch");
+  }
+
+  await selectPreset("instanced-columns-jsx");
+  for (const control of ["Width", "Depth"]) {
+    await page.getByRole("spinbutton", { name: control + " value", exact: true }).fill("0.3");
+  }
+  await waitStatus("Parameters applied");
+  const columnDepths = await page.evaluate(() => {
+    const { o, synth } = window.fixtureRuntime;
+    const { scene, camera } = o[0].passes[0];
+    const mesh = scene.children.find(object => object.isInstancedMesh);
+    mesh.computeBoundingBox();
+    const { min, max } = mesh.boundingBox;
+    const depths = [];
+    for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+      depths.push(-synth.vec3(x, y, z).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z);
+    }
+    return { near: camera.near, far: camera.far, closest: Math.min(...depths), furthest: Math.max(...depths),
+      position: camera.position.toArray() };
+  });
+  assert.ok(columnDepths.position[0] > 23, JSON.stringify(columnDepths));
+  assert.ok(columnDepths.closest > columnDepths.near && columnDepths.furthest < columnDepths.far,
+    "The 50,000-column landscape fits between clipping planes at maximum Width and Depth");
+
   async function audioTrace(targetPage, bundle) {
     await targetPage.goto(new URL("../index.html", bundle).href);
     return targetPage.evaluate(async (src) => {
@@ -639,7 +706,7 @@ try {
     bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
     lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse, saturatedStrokes },
     dotsStorm: { firstFrame: dotsFirst.image, blueDots },
-    terrainTextureCamera: { before: columnsCamera, after: terrainTextureCamera },
+    terrainTextureCamera: { before: columnsCamera, after: terrainTextureCamera }, trailSwitch, columnDepths,
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },
     capture: {

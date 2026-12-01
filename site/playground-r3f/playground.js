@@ -27,6 +27,10 @@ const reviewedParameterPresets = new Map([
   ["repeat-plane-jsx", null],
   ["feedback-kaleid", null],
 ]);
+const trailHistory = new Map([
+  ["line-loop-thread-jsx", "o2"],
+  ["dots-storm-jsx", "o2"],
+]);
 const PARAMETER_UPDATE_INTERVAL = 80;
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...runnableExamples, ...archivedExamples];
@@ -46,6 +50,7 @@ let hasWorkingOutput = false;
 let parameterError = false;
 let replayTarget, replayTimer, replayLease;
 let appliedParams = {};
+let committedPresetEntry;
 const pendingRegistryCues = new Set();
 
 const URL_KEYS = Object.freeze({
@@ -650,6 +655,7 @@ async function runSketch(gesture) {
   const sourceRevision = revision;
   const attempt = ++invocation;
   const example = state.selectedExample;
+  const entry = draftEntry;
   const eligible = gesture === "buffer" && runnableExamples.includes(example)
     && reviewedParameterPresets.has(example.id) && example.params.length > 0
     && source === example.code.trimStart();
@@ -660,8 +666,11 @@ async function runSketch(gesture) {
     lease = host.admit(destinations);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
-    const id = await runCompiledCue(lease, compiled, params);
+    const resetHistory = eligible && hasWorkingOutput && entry !== committedPresetEntry
+      ? state.runtime.synth[trailHistory.get(example.id)] : undefined;
+    const id = await runCompiledCue(lease, compiled, params, { resetHistory });
     if (attempt !== invocation) return;
+    if (eligible) committedPresetEntry = entry;
     // A previous disjoint cue may still replace a stock transform after this cue commits.
     if (eligible && pendingRegistryCues.size === 0 && host.hasStockTransforms()) {
       replayTarget = Object.freeze({
