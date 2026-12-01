@@ -655,12 +655,18 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await waitForCommit(14);
     assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
 
-    await picker.selectOption("textured-box-jsx");
+    // A hand-edited cue may write one output and explicitly display another retained graph.
+    await source.fill("solid(0.7, 0.1, 0.2, 1).out(o0);\nrender(o1);");
+    await source.press("Control+Shift+Enter");
     await waitForCommit(15);
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 100 });
+
+    await picker.selectOption("textured-box-jsx");
+    await waitForCommit(16);
     assert.deepEqual((await readOutputs()).passes, [1, 0, 0, 1]);
 
     await picker.selectOption("render-to-texture-jsx");
-    await waitForCommit(16);
+    await waitForCommit(17);
     const original = await source.inputValue();
     const scoped = "solid(0.8, 0.1, 0.2, 1).out(o1);";
     await source.fill(original + "\n" + scoped);
@@ -668,9 +674,9 @@ const checkPresetOwnership = async (browser, baseUrl) => {
       editor.setSelectionRange(editor.value.length - length, editor.value.length);
     }, scoped.length);
     await source.press("Alt+Enter");
-    await waitForCommit(17);
-    await picker.selectOption("morph-targets-jsx");
     await waitForCommit(18);
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(19);
     assert.deepEqual((await readOutputs()).passes, [1, 1, 0, 1]);
   } finally {
     await page.close();

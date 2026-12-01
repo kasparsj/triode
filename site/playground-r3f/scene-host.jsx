@@ -124,7 +124,6 @@ export async function createSceneHost(runtime, onError) {
   const mounted = new Map();
   const committed = new Map();
   const presetOwners = new Map();
-  let publishedPreset;
   const cameras = new Map();
   let store;
   let generation = 0;
@@ -200,9 +199,13 @@ export async function createSceneHost(runtime, onError) {
     camera.updateProjectionMatrix();
   }
 
+  function positionSceneCamera(camera, options) {
+    camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
+    camera.lookAt(0, 0, 0);
+  }
+
   function prepareScene(tree, output, options, job) {
-    const { camera: hostCamera, preset: cameraPreset } = getCamera(output);
-    const preset = job.presetDestinations.includes(output.label) ? job.preset : undefined;
+    const { camera: hostCamera } = getCamera(output);
     const projection = options.orthographic || false;
     const { fov = 50, near = 0.1, far = projection ? 100 : 1000 } = options;
     const replaceCamera = projection !== (hostCamera.userData.orthographic ?? false);
@@ -229,15 +232,8 @@ export async function createSceneHost(runtime, onError) {
     candidate.camera.near = near;
     candidate.camera.far = far;
     if (!projection) candidate.camera.fov = fov;
-    candidate.preset = preset;
-    candidate.replacesPreset = preset && cameraPreset && preset !== cameraPreset
-      && (preset.reference || cameraPreset.reference);
-    candidate.moveCamera = replaceCamera || candidate.replacesPreset
-      || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
-    if (candidate.moveCamera) {
-      candidate.camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
-      candidate.camera.lookAt(0, 0, 0);
-    }
+    candidate.moveCamera = replaceCamera || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
+    if (candidate.moveCamera) positionSceneCamera(candidate.camera, options);
     sizeCamera(candidate.camera, runtime.width, runtime.height);
     candidate.pass = new ScenePass(candidate.scene, candidate.camera, options.clearAlpha ?? 0);
     candidate.acknowledged = new Promise((resolve, reject) => {
@@ -553,14 +549,13 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function run(lease, evaluate, {
-    preserveGroupRotation, preserveMeshRotation, preset, presetDestinations = [], retirePreset,
+    preserveGroupRotation, preserveMeshRotation, preset, presetDestinations = [], retireOutputs = [], keepPreset = false,
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), textureChecks: [],
       lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
-      preset, presetDestinations, retirePreset,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.targets);
@@ -600,11 +595,25 @@ export async function createSceneHost(runtime, onError) {
           ...Array.from(job.media.values(), async (entry) => { entry.resource = await entry.pending; }),
         ]);
         lease.signal.throwIfAborted();
-        job.publishesPreset = job.display && [...job.graphs.keys()].some(({ label }) =>
-          presetDestinations.includes(label));
-        if (job.publishesPreset && retirePreset) {
-          for (const [output, owner] of presetOwners) {
-            if (owner === retirePreset && !job.graphs.has(output)) {
+        const display = job.display?.output;
+        const publishesPreset = preset && display && job.graphs.has(display)
+          && presetDestinations.includes(display.label);
+        if (publishesPreset || keepPreset) {
+          for (const [output, graph] of job.graphs) {
+            if (!presetDestinations.includes(output.label)) continue;
+            graph.preset = preset;
+            const candidate = graph.candidate;
+            const previousPreset = candidate && getCamera(output).preset;
+            if (previousPreset && preset !== previousPreset
+              && (preset.reference || previousPreset.reference)) {
+              candidate.moveCamera = candidate.replacesPreset = true;
+              positionSceneCamera(candidate.camera, candidate.options);
+            }
+          }
+        }
+        if (publishesPreset) {
+          for (const output of runtime.o) {
+            if (retireOutputs.includes(output.label) && !job.graphs.has(output)) {
               lease.claim(output.label);
               setGraph(job, output, { passes: [] });
             }
@@ -750,8 +759,8 @@ export async function createSceneHost(runtime, onError) {
       const previous = committed.get(output);
       if (previous) remove(previous);
       output.installGraph(graph);
-      if (job.preset && graph.passes.length && job.presetDestinations.includes(output.label)) {
-        presetOwners.set(output, job.preset);
+      if (graph.preset && graph.passes.length) {
+        presetOwners.set(output, graph.preset);
       } else {
         presetOwners.delete(output);
       }
@@ -767,7 +776,7 @@ export async function createSceneHost(runtime, onError) {
         continue;
       }
       committed.set(output, candidate);
-      if (candidate.preset) host.preset = candidate.preset;
+      if (graph.preset) host.preset = graph.preset;
       candidate.active = true;
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
@@ -801,7 +810,6 @@ export async function createSceneHost(runtime, onError) {
       }
     }
     if (job.display) runtime.synth.render(job.display.output);
-    if (job.publishesPreset) publishedPreset = job.preset;
     job.finished = true;
     job.resolve(id);
     return true;
@@ -824,9 +832,10 @@ export async function createSceneHost(runtime, onError) {
 
   function clear(output) {
     const { orthographic, cameraPosition, fov, near, far } = committed.get(output)?.options ?? {};
+    const preset = presetOwners.get(output);
     return run(admissions.admit([output.label]), ({ renderScene }) => (
       renderScene(null, output, { orthographic, cameraPosition, fov, near, far })
-    ), { preset: presetOwners.get(output), presetDestinations: [output.label] });
+    ), { preset, presetDestinations: [output.label], keepPreset: Boolean(preset) });
   }
 
   function resize(width, height) {
@@ -889,12 +898,14 @@ export async function createSceneHost(runtime, onError) {
     return ![...functions.keys()].some(name => stockTransforms.has(name));
   }
 
-  function presetOutputs(preset) {
-    return [...presetOwners].filter(([, owner]) => owner === preset).map(([output]) => output.label);
+  function retirablePresetOutputs(preset) {
+    return [...presetOwners]
+      .filter(([, owner]) => owner !== preset && (owner.reference || preset.reference))
+      .map(([output]) => output.label);
   }
 
   return {
     admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms,
-    presetOutputs, currentPreset: () => publishedPreset,
+    retirablePresetOutputs,
   };
 }

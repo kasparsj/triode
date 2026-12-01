@@ -690,17 +690,14 @@ async function runSketch(gesture) {
       const stockSource = preset.code.trimStart();
       presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
-    const mayPublishPreset = state.runtime.o.some(({ label }) =>
-      destinations.has(label) && presetDestinations.includes(label));
-    const committedPreset = host.currentPreset();
-    const retirePreset = mayPublishPreset && committedPreset && committedPreset !== preset
-      && (committedPreset.reference || preset.reference) ? committedPreset : undefined;
-    const footprint = retirePreset ? [...destinations, ...host.presetOutputs(retirePreset)] : destinations;
+    // Custom cues can layer over outputs from another sketch. A stock cue owns its full preview.
+    const retireOutputs = isPreset ? host.retirablePresetOutputs(preset) : [];
+    const footprint = [...destinations, ...retireOutputs];
     lease = host.admit(footprint);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
     const id = await runCompiledCue(lease, compiled, params, {
-      preset, presetDestinations, retirePreset,
+      preset, presetDestinations, retireOutputs,
     });
     pendingRegistryCues.delete(lease);
     if (attempt !== invocation) return;
