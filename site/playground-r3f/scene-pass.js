@@ -18,9 +18,15 @@ export class ScenePass {
       if (this.staticScene) {
         const { width, height } = target;
         if (this.cache?.width !== width || this.cache?.height !== height) {
+          const cache = createTarget(width, height);
+          try {
+            this.render(renderer, cache, frame);
+          } catch (error) {
+            cache.dispose();
+            throw error;
+          }
           this.cache?.dispose();
-          this.cache = createTarget(width, height);
-          this.render(renderer, this.cache, frame);
+          this.cache = cache;
         }
         renderer.copyTextureToTexture(this.cache.texture, target.texture);
         return;

@@ -220,12 +220,14 @@ export async function createSceneHost(runtime, onError) {
     const previousPosition = previous?.cameraPosition;
     candidate.camera.userData.orthographic = projection;
     candidate.replaceCamera = replaceCamera;
-    candidate.moveCamera = replaceCamera || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
+    // A baked scene must start from its stated pose even if the output previously carried an orbit camera.
+    candidate.moveCamera = replaceCamera || options.staticScene ||
+      options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) {
       candidate.camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
       candidate.camera.lookAt(0, 0, 0);
     }
-    candidate.zoomCamera = replaceCamera || options.cameraZoom !== previous?.cameraZoom;
+    candidate.zoomCamera = replaceCamera || options.staticScene || options.cameraZoom !== previous?.cameraZoom;
     if (candidate.zoomCamera) candidate.camera.zoom = options.cameraZoom ?? 1;
     sizeCamera(candidate.camera, runtime.width, runtime.height);
     candidate.pass = new ScenePass(candidate.scene, candidate.camera, options);

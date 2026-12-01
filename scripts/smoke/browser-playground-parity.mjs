@@ -402,6 +402,32 @@ try {
   assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0],
     "a higher fade darkens accumulated strokes");
 
+  await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
+    { dimensions: lineArchive.image.dimensions });
+  const retainedOutputCamera = () => page.evaluate(() => {
+    const { camera } = window.fixtureRuntime.o[0].passes[0];
+    return { position: camera.position.toArray(), zoom: camera.zoom };
+  });
+  const columnsCamera = await retainedOutputCamera();
+  assert.ok(columnsCamera.position[0] > 2, "Columns starts with an oblique orthographic camera");
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#example-select").selectOption("terrain-displacement-jsx");
+  await page.waitForFunction(() => {
+    const status = document.querySelector("#status").textContent;
+    return /^Scene committed/.test(status) &&
+      window.fixtureRuntime.o[0].passes[0]?.scene?.children.some(object => object.isSprite);
+  }).catch(async error => {
+    throw new Error("Columns to Terrain cue: " + await page.locator("#status").textContent(), { cause: error });
+  });
+  const terrainTextureCamera = await retainedOutputCamera();
+  assert.deepEqual(terrainTextureCamera, { position: [0, 0, 1], zoom: 1 },
+    "Terrain bakes the color map from its own pose after switching from Columns");
+  await cue("renderScene(<mesh><planeGeometry /><DisplacedMaterial source={null} amount={1} /></mesh>, o0);",
+    "Control+Shift+Enter", "JSX:");
+  assert.match(await page.locator("#error").textContent(), /DisplacedMaterial source expects an output or texture/);
+  assert.deepEqual(await retainedOutputCamera(), terrainTextureCamera,
+    "A malformed displaced material leaves the last committed output intact");
+
   async function audioTrace(targetPage, bundle) {
     await targetPage.goto(new URL("../index.html", bundle).href);
     return targetPage.evaluate(async (src) => {
@@ -613,6 +639,7 @@ try {
     bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
     lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse, saturatedStrokes },
     dotsStorm: { firstFrame: dotsFirst.image, blueDots },
+    terrainTextureCamera: { before: columnsCamera, after: terrainTextureCamera },
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },
     capture: {

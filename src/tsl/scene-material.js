@@ -26,18 +26,26 @@ export function createHydraMaterial(runtime, signal, { lighting, output } = {}) 
   return { material, update: compiled.update };
 }
 
+function readDisplacementTexture(source, input) {
+  const resolved = source?.getTexture?.() ?? source;
+  if (!resolved?.isTexture) throw new TypeError(`DisplacedMaterial ${input} expects an output or texture`);
+  return resolved;
+}
+
 export function createDisplacedMaterial(source, amount, wireframe, colorSource) {
-  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
   const coordinates = vec2(uv().x, uv().y.oneMinus());
-  const height = texture(resolveTexture(source), coordinates).setUpdateMatrix(false);
-  const color = colorSource && texture(resolveTexture(colorSource), coordinates).setUpdateMatrix(false);
+  const height = texture(readDisplacementTexture(source, 'source'), coordinates).setUpdateMatrix(false);
+  const color = colorSource === undefined
+    ? null
+    : texture(readDisplacementTexture(colorSource, 'colorSource'), coordinates).setUpdateMatrix(false);
+  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
   if (color) material.colorNode = color.rgb;
   material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
   return {
     material,
     update() {
-      height.value = resolveTexture(source);
-      if (color) color.value = resolveTexture(colorSource);
+      height.value = readDisplacementTexture(source, 'source');
+      if (color) color.value = readDisplacementTexture(colorSource, 'colorSource');
     },
   };
 }

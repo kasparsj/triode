@@ -122,7 +122,7 @@ renderScene(
       positionSignal={dots} size={2} colorSignal={solid(0, 0, 1, 1)} />
   </>,
   o0,
-  { orthographic: true, staticScene: true },
+  { cameraPosition: [0, 0, 1], orthographic: true, staticScene: true },
 );
 const heightMap = fbm(params.noiseScale, [0.5, -2, 0]).tex(o1);
 const wireframe = Boolean(params.wireframe);
