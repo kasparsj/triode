@@ -97,6 +97,7 @@ function nativeTypes(tokens, language) {
   const branches = [];
   const failScope = () => { throw new TypeError('Signal function cannot determine native shader struct scope'); };
   let scope = 0;
+  let functionBody = false;
   let lastPrecision = -1;
   let prior;
   let beforePrior;
@@ -108,6 +109,7 @@ function nativeTypes(tokens, language) {
       entry.conditional = branches.length > 0;
       entry.inactive = !active;
       entry.scope = scope;
+      entry.functionBody = functionBody;
       entry.macro = macros.has(token);
       if (entry.macro) entry.nativeName = nativeTypeName(token, macros, false);
     }
@@ -115,7 +117,7 @@ function nativeTypes(tokens, language) {
     if (glslConditionStart.has(directive)) {
       // Only rule out branches with a literal guard. Other conditions may be active.
       const literal = directive === 'if' ? literalGuard(words) : undefined;
-      branches.push({ start: scope, prior, beforePrior, ends: new Set(), hasElse: false,
+      branches.push({ start: scope, functionBody, prior, beforePrior, ends: new Set(), hasElse: false,
         parentActive: active, active: active && literal !== '0', mayReachNext: literal !== '1' });
     } else if (glslConditionChange.has(directive)) {
       const current = branches.at(-1);
@@ -131,6 +133,7 @@ function nativeTypes(tokens, language) {
         current.active = current.parentActive && current.mayReachNext && literal !== '0';
         current.mayReachNext &&= literal !== '1';
         scope = current.start;
+        functionBody = current.functionBody;
         prior = current.prior;
         beforePrior = current.beforePrior;
       }
@@ -156,8 +159,14 @@ function nativeTypes(tokens, language) {
           ambiguous: entry.conditional || prior.conditional || beforePrior.conditional || definitions.has(name),
         });
       }
-      if (token === '{') scope++;
-      if (token === '}') scope--;
+      if (token === '{') {
+        if (scope === 0) functionBody = prior?.token === ')';
+        scope++;
+      }
+      if (token === '}') {
+        scope--;
+        if (scope === 0) functionBody = false;
+      }
       beforePrior = prior;
       prior = entry;
     }
@@ -233,12 +242,12 @@ function validateNativeStructOrder(tokens, native, names, generatedRanges) {
   let rangeIndex = 0;
   let parameters = 0;
   for (let index = 0; index < codeTokens.length; index++) {
-    const { token, nativeName, offset, macro, scope } = codeTokens[index];
+    const { token, nativeName, offset, macro, scope, functionBody } = codeTokens[index];
     const previous = codeTokens[index - 1]?.token;
     while (generatedRanges[rangeIndex]?.end <= offset) rangeIndex++;
     const inGeneratedHelper = generatedRanges[rangeIndex]?.start <= offset;
     // Native bodies can shadow module types. Check only their module-scope declarations.
-    if (scope !== 0 && !inGeneratedHelper) continue;
+    if (functionBody && !inGeneratedHelper) continue;
     if (scope === 0 && token === '(' && (parameters ||
         (glslIdentifier.test(previous ?? '') && glslIdentifier.test(codeTokens[index - 2]?.token ?? '')))) parameters++;
     if (token === ')' && parameters) parameters--;

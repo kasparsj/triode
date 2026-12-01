@@ -399,10 +399,13 @@ float localValue(float x) { struct Sample { float x; }; Sample data = Sample(x);
   expect(source.indexOf(prelude)).toBeLessThan(source.indexOf('struct Sample'));
 });
 
-it('rejects a GLSL prototype with an unnamed parameter before its native struct declaration', () => {
+it.each([
+  ['prototype', 'float nativeValue(Sample);'],
+  ['struct member', 'struct Frame { Sample data; };'],
+  ['interface block member', 'uniform Frame { Sample data; } frame;'],
+])('checks order of a GLSL %s that uses a native struct', (_name, usage) => {
   const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
   const Sample = struct({ value: 'float' }, 'Sample');
-  const prototype = 'float nativeValue(Sample);';
   const declaration = 'struct Sample { float value; };';
   const emit = (source: string) => {
     const native = glslFn('float nativeValue(Sample data) { return data.value; }', [glsl(source)]);
@@ -411,8 +414,8 @@ it('rejects a GLSL prototype with an unnamed parameter before its native struct 
     ]);
     return emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings });
   };
-  expect(emit(`${declaration}\n${prototype}`)).toContain(`${declaration}\n${prototype}`);
-  expect(() => emit(`${prototype}\n${declaration}`))
+  expect(emit(`${declaration}\n${usage}`)).toContain(`${declaration}\n${usage}`);
+  expect(() => emit(`${usage}\n${declaration}`))
     .toThrow('Signal function uses GLSL struct Sample before its native declaration');
 });
 
