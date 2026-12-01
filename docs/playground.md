@@ -2,11 +2,13 @@
 
 The generated site serves the JSX Playground at `playground/index.html`. It uses WebGPU when available and falls back to WebGL 2. If initialization or the device fails, the draft and Copy Link stay available. Use Reload renderer to retry with the current draft. Run and Alt+Enter apply the selection or current block. Ctrl+Enter applies the selection or physical line, and Ctrl+Shift+Enter applies the entire buffer. A blank line separates top-level blocks. Use `// @cue` to mark a boundary near incomplete JSX and `// @cue writes=o2,display` to declare destinations that the editor cannot infer.
 
-Typing and changing parameters update the draft and share link. Run captures the current values. A link with inline code opens an unevaluated draft. Select a shipped example to run its complete cue.
+Typing and changing parameters update the draft and share link. Run captures the current values. A link with inline code opens an unevaluated draft. Select a shipped example to run its complete cue. When switching away from an edited sketch, confirm the switch or keep editing. Use Back to return to the previous draft. Opening a sketch from Examples keeps the original editor tab available.
+
+On narrow screens, use Code to edit and Preview to view the stage and parameters. Switching panels keeps the same draft and rendering session.
 
 Use `.out(oN)` for shader chains, `renderScene(tree, oN, options)` for JSX, `src(oN)` to sample an output, and `render(oN)` to select the displayed output. `TriodeMaterial` accepts a Hydra chain through `signal` or samples a live output with mipmaps through `mipmappedSource={o1}`. Add `lighting="phong"` for lit surfaces. Use `cameraPosition`, `orthographic` and `controls` to set up the view. An orthographic camera can use pixel units with `orthographic: "pixels"` or the window's aspect ratio with `orthographic: "viewport"`. `useFrame` runs scene animation on the shared clock. Compatible edits to a direct, ref-bound intrinsic mesh preserve its pose. Changing the mesh's key, geometry constructor or scene structure can replace it.
 
-Clear Scene clears the selected output. Reset Sketch restores the selected example's source and parameters. Shutdown ends the rendering session, and reloading starts another. A failed cue preserves the last working managed graph. Arbitrary JavaScript effects outside the managed bindings run when evaluated.
+Clear Scene clears the selected output. Reset Sketch immediately restores the selected example's source and parameters. Use Back to recover a draft from before the reset. Shutdown ends the rendering session, and reloading starts another. A failed cue preserves the last working managed graph. Arbitrary JavaScript effects outside the managed bindings run when evaluated.
 
 Run `npm run build` and `npm run site:build` to build the site locally. With the local archive configured, Open GLSL archive transfers the current source and parameters to the final GLSL JSX Playground. The Original sketches links open the earlier imperative archive.
 

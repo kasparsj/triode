@@ -136,21 +136,56 @@ async function cue(source, shortcut = "Control+Shift+Enter", expected = "Scene c
   return get();
 }
 
-try {
-  await page.goto(url);
-  await waitStatus("Scene committed");
-  const script = await page.locator('script[type="module"]').getAttribute("src");
-  const js = await (await page.request.get(new URL(script, page.url()).href)).body();
-  const sha256 = createHash("sha256").update(js).digest("hex");
-  const initial = await get();
+async function loadStage(tab, href, dimensions) {
+  if (dimensions) {
+    // Match the archived render target before Vite starts the editor or commits its first cue.
+    const [width, height] = dimensions;
+    await tab.route((target) => target.href === href, async (route) => {
+      const response = await route.fetch();
+      const html = await response.text();
+      const sizing = `<style id="parity-stage-size">#stage-frame { width: ${width}px; height: ${height}px; }</style>`;
+      await route.fulfill({ response, body: html.replace("</head>", sizing + "</head>") });
+    }, { times: 1 });
+  }
+  await tab.goto(href);
+}
 
+async function waitForNativeStage() {
+  await page.waitForFunction(() => {
+    const { width, height } = document.querySelector("#stage-frame").getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    return window.fixtureRuntime.width === Math.floor(width * dpr)
+      && window.fixtureRuntime.height === Math.floor(height * dpr);
+  });
+  // The target resizes before the next draw refreshes its mipmapped source texture.
+  const { time } = await get();
+  await page.waitForFunction((previous) => window.readPlayground().time > previous, time);
+}
+
+async function releaseStageSize() {
+  await page.evaluate(() => document.getElementById("parity-stage-size").remove());
+  await waitForNativeStage();
+}
+
+try {
   const twoD = "shape(4, 0.4, 0.01).rotate(23).color(0.3, 0.8, 0.5).out(o0);";
   const baselineUrl = new URL("playground/?" + new URLSearchParams({ code: twoD }), archive);
   await archivePage.goto(baselineUrl.href);
   await archivePage.waitForFunction(() => document.querySelector("#status").textContent.includes("Shared sketch loaded"));
   await archivePage.getByLabel("Scene cue").press("Control+Shift+Enter");
   await archivePage.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Scene committed"));
-  const baseline = await archivePage.evaluate(() => window.readPlayground().rgba);
+  const { baseline, baselineDimensions } = await archivePage.evaluate(() => {
+    const { width, height } = window.fixtureRuntime.canvas;
+    return { baseline: window.readPlayground().rgba, baselineDimensions: [width, height] };
+  });
+  await loadStage(page, url, baselineDimensions);
+  await waitStatus("Scene committed");
+  const script = await page.locator('script[type="module"]').getAttribute("src");
+  const js = await (await page.request.get(new URL(script, page.url()).href)).body();
+  const sha256 = createHash("sha256").update(js).digest("hex");
+  const initial = await get();
+  assert.deepEqual(await page.locator("#playground-canvas").evaluate(({ width, height }) => [width, height]),
+    baselineDimensions);
   const parity = [];
   for (const shortcut of ["Control+Enter", "Alt+Enter", "Control+Shift+Enter"]) {
     const observed = await cue(twoD, shortcut);
@@ -162,10 +197,10 @@ try {
     { grid: 140, tileSize: 4, sat: 6, radius: 0.8 },
     { grid: 90, tileSize: 6, sat: 3, radius: 0.7 },
   ];
-  async function presetSnapshot(tab, root, id, params, status, name = id, frames = 12) {
+  async function presetSnapshot(tab, root, id, params, status, name = id, { frames = 12, dimensions } = {}) {
     const query = new URLSearchParams({ example: id, params: JSON.stringify(params), fixedPreset: "1" });
     if (forceWebGL && root === site) query.set('backend', 'webgl2');
-    await tab.goto(new URL("playground/?" + query, root).href);
+    await loadStage(tab, new URL("playground/?" + query, root).href, dimensions);
     await tab.waitForFunction((text) => document.querySelector("#status").textContent.startsWith(text), status);
     const controls = await tab.locator('input[type="range"]')
       .evaluateAll((inputs) => inputs.map(({ id, min, max, step, value }) => ({ id, min, max, step, value })));
@@ -223,7 +258,10 @@ try {
   const bridgeComparison = [];
   for (const [index, inputs] of bridgeInputs.entries()) {
     const old = await presetSnapshot(archivePage, archive, "scene-texture-bridge-jsx", inputs, "Scene committed", "bridge-" + index + "-archive");
-    const current = await presetSnapshot(page, site, "scene-texture-bridge-jsx", inputs, "Scene committed", "bridge-" + index + "-candidate");
+    const current = await presetSnapshot(
+      page, site, "scene-texture-bridge-jsx", inputs, "Scene committed", "bridge-" + index + "-candidate",
+      { dimensions: old.image.dimensions },
+    );
     assert.deepEqual(current.controls, old.controls, "bridge retains the original controls and overrides");
     assert.equal(current.controls.length, 4);
     assert.deepEqual(current.image.dimensions, old.image.dimensions);
@@ -255,14 +293,22 @@ try {
   assert.equal(points.producer, "Sprite");
   assert.equal(points.texture.mipmaps, true);
   assert.deepEqual(points.texture.size, points.outputSize);
+  await releaseStageSize();
+  const nativeBridge = await sceneConsumer();
+  assert.notDeepEqual(nativeBridge.outputSize, points.outputSize);
+  assert.deepEqual(nativeBridge.texture.size, nativeBridge.outputSize);
+  assert.equal(nativeBridge.texture.id, points.texture.id);
+  assert.equal(nativeBridge.consumer, points.consumer);
   await page.setViewportSize({ width: 1120, height: 840 });
-  await page.waitForFunction((width) => window.fixtureRuntime.width !== width, points.outputSize[0]);
+  await waitForNativeStage();
   const resizedBridge = await sceneConsumer();
+  assert.notDeepEqual(resizedBridge.outputSize, nativeBridge.outputSize);
   assert.deepEqual(resizedBridge.texture.size, resizedBridge.outputSize);
   assert.equal(resizedBridge.texture.id, points.texture.id);
   assert.equal(resizedBridge.consumer, points.consumer);
   await page.setViewportSize(viewport);
-  await page.waitForFunction((width) => window.fixtureRuntime.width === width, points.outputSize[0]);
+  await waitForNativeStage();
+  assert.deepEqual((await sceneConsumer()).outputSize, nativeBridge.outputSize);
   const solidScene = (color) => `renderScene(<mesh><planeGeometry args={[20, 20]} /><meshBasicMaterial color="${color}" /></mesh>, o1);`;
   await cue(solidScene("red"));
   const red = await sceneConsumer();
@@ -276,10 +322,11 @@ try {
 
   const lineInputs = { trail: 0.03 };
   const lineArchive = await presetSnapshot(
-    archivePage, archive, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-archive", 1,
+    archivePage, archive, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-archive", { frames: 1 },
   );
   const lineCandidate = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-candidate", 1,
+    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-candidate",
+    { frames: 1, dimensions: lineArchive.image.dimensions },
   );
   const lineFirstFrame = compareImages(lineArchive, lineCandidate);
   assert.ok(lineFirstFrame.unionPixels > 0, "first line frame must contain visible pixels");
@@ -321,9 +368,11 @@ try {
 
   const lineShorterTrail = await presetSnapshot(
     page, site, "line-loop-thread-jsx", { trail: 0.12 }, "Scene committed", "line-shorter-trail-candidate",
+    { dimensions: lineArchive.image.dimensions },
   );
   const lineLongerTrail = await presetSnapshot(
     page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-longer-trail-candidate",
+    { dimensions: lineArchive.image.dimensions },
   );
   const lineTrailResponse = compareImages(lineLongerTrail, lineShorterTrail);
   assert.ok(lineTrailResponse.changedPixels > 0, "Trail changes the accumulated image");
@@ -377,7 +426,10 @@ try {
     const defaults = Object.fromEntries(params.map(({ name, value }) => [name, value]));
     const original = example;
     const old = await presetSnapshot(archivePage, archive, original, defaults, "Scene committed", original + "-archive");
-    const current = await presetSnapshot(page, site, example, defaults, "Scene committed", original + "-candidate");
+    const current = await presetSnapshot(
+      page, site, example, defaults, "Scene committed", original + "-candidate",
+      { dimensions: old.image.dimensions },
+    );
     assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
     assert.equal(current.controls.length, params.length);
     const first = await get();
@@ -400,6 +452,7 @@ try {
       control: control.name, changed, edited, editedPixels };
   }
   await archivePage.close();
+  await releaseStageSize();
 
   const mediaUrl = await page.evaluate(() => new Promise((resolve, reject) => {
     const canvas = document.createElement("canvas");
@@ -528,8 +581,8 @@ try {
   assert.deepEqual([...offlineViolations], []);
   console.log(JSON.stringify({
     browser: browserName, version: browser.version(), viewport, script, sha256,
-    renderer: initial.renderer, baseline, parity, audio: newAudio, ports,
-    bridge: { comparison: bridgeComparison, points, resized: resizedBridge, red, green },
+    renderer: initial.renderer, baseline, baselineDimensions, parity, audio: newAudio, ports,
+    bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
     lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse },
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },

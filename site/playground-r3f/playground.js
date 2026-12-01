@@ -16,9 +16,13 @@ const listeners = new AbortController();
 const listen = (target, type, handler) =>
   target.addEventListener(type, handler, { signal: listeners.signal });
 let host, previousFrame, resizeObserver;
+let stopping = false;
+let rendererReady = false;
+let rendererUnavailable = false;
+let autoRunOnReady = false;
 let revision = 0;
 let invocation = 0;
-let stopping = false;
+let hasWorkingOutput = false;
 
 const URL_KEYS = Object.freeze({
   example: "example",
@@ -26,8 +30,17 @@ const URL_KEYS = Object.freeze({
   params: "params",
 });
 const FLOAT_EPSILON = 1e-9;
+const DRAFT_ENTRY = "triodeDraftEntry";
+const DRAFT_REVIEW = "triodeDraftReview";
+const DRAFT_STORAGE_PREFIX = "triode:playground-draft:";
+const draftBackups = new Map();
+let draftEntry;
+let shareDebounceId;
+const compactView = window.matchMedia("(max-width: 720px)");
 
 const els = {
+  main: document.querySelector(".playground-page"),
+  exampleDetails: document.getElementById("example-details"),
   exampleSelect: document.getElementById("example-select"),
   runButton: document.getElementById("run-btn"),
   resetButton: document.getElementById("reset-btn"),
@@ -35,24 +48,28 @@ const els = {
   legacyLink: document.getElementById("legacy-link"),
   glslArchiveLink: document.getElementById("glsl-archive-link"),
   retryButton: document.getElementById("retry-renderer-btn"),
+  clearButton: document.getElementById("clear-scene-btn"),
   status: document.getElementById("status"),
   shareStatus: document.getElementById("share-status"),
   controls: document.getElementById("controls"),
   code: document.getElementById("code-editor"),
   canvas: document.getElementById("playground-canvas"),
   error: document.getElementById("error"),
+  errorHint: document.getElementById("cue-feedback-hint"),
+  editorOutput: document.getElementById("editor-output-label"),
+  stageOutput: document.getElementById("stage-output-label"),
 };
 const archiveUrl = new URL(els.legacyLink.href);
-const glslArchiveUrl = new URL(els.glslArchiveLink.href);
+const glslArchiveUrl = els.glslArchiveLink ? new URL(els.glslArchiveLink.href) : null;
 
 const state = {
   runtime: null,
   rawCode: null,
   selectedExample: playgroundExamples[0],
   values: {},
-  shareDebounceId: null,
   shareStatusTimeoutId: null,
   explicitCode: false,
+  reviewBeforeRun: false,
   rawParams: null,
 };
 
@@ -74,17 +91,28 @@ const canvasSize = () => {
 const setStatus = (text, isError = false) => {
   els.status.textContent = text;
   els.status.dataset.state = isError ? "error" : "ok";
+  if (state.runtime) {
+    const label = state.runtime.isRenderingAll ? "" : state.runtime.output?.label;
+    els.editorOutput.textContent = label || "";
+    els.stageOutput.textContent = label ? "Output " + label : "";
+  }
 };
 
 const clearError = () => {
   els.error.textContent = "";
   els.error.hidden = true;
+  els.error.parentElement.hidden = true;
 };
 
-const showError = (error) => {
-  const message = error && error.stack ? error.stack : String(error);
-  els.error.textContent = message;
+const showError = (message) => {
+  els.error.textContent = (rendererUnavailable ? "Renderer unavailable · " : "Cue failed · ") + message;
+  els.errorHint.textContent = rendererUnavailable
+    ? "Your draft is still available. Reload the renderer to continue."
+    : hasWorkingOutput
+      ? "Last working output retained. Fix the cue, then Run again."
+      : "Fix the cue, then Run again.";
   els.error.hidden = false;
+  els.error.parentElement.hidden = false;
 };
 
 const setShareStatus = (text, isError = false) => {
@@ -110,8 +138,8 @@ const toParamState = (example) => {
   }, {});
 };
 
-const readUrlState = () => {
-  const query = new URLSearchParams(window.location.search);
+const readUrlState = (search = window.location.search) => {
+  const query = new URLSearchParams(search);
   let paramOverrides = null;
 
   if (query.has(URL_KEYS.params)) {
@@ -185,39 +213,171 @@ const buildShareUrl = () => {
   return nextUrl;
 };
 
-const syncShareUrl = ({ replace = true } = {}) => {
-  const nextUrl = buildShareUrl();
-  if (
-    nextUrl.pathname === window.location.pathname &&
-    nextUrl.search === window.location.search &&
-    nextUrl.hash === window.location.hash
-  ) {
-    return;
+function newDraftEntry() {
+  return window.crypto.getRandomValues(new Uint32Array(4)).join("-");
+}
+
+function selectDraftEntry() {
+  draftEntry = history.state?.[DRAFT_ENTRY];
+  if (!draftEntry) {
+    draftEntry = newDraftEntry();
+    history.replaceState({ ...history.state, [DRAFT_ENTRY]: draftEntry }, "");
+  }
+}
+
+function rememberDraft(url) {
+  draftBackups.set(draftEntry, url.href);
+  try {
+    sessionStorage.setItem(DRAFT_STORAGE_PREFIX + draftEntry, url.href);
+  } catch {
+    // When storage is blocked, same-document history can still restore the in-memory backup.
+  }
+}
+
+function forgetDraft() {
+  draftBackups.delete(draftEntry);
+  try {
+    sessionStorage.removeItem(DRAFT_STORAGE_PREFIX + draftEntry);
+  } catch {
+    // Storage is optional for normal URL synchronization.
+  }
+}
+
+function replaceDraftUrl(url, reviewBeforeRun = false) {
+  try {
+    if (url.href !== location.href || reviewBeforeRun) {
+      const entry = reviewBeforeRun ? { ...history.state, [DRAFT_REVIEW]: true } : history.state;
+      history.replaceState(entry, "", url);
+    }
+    if (url.href !== location.href || (reviewBeforeRun && !history.state?.[DRAFT_REVIEW])) {
+      return false;
+    }
+    forgetDraft();
+    return true;
+  } catch {
+    // Keep the entry backup when the browser defers or throttles history writes.
+    return false;
+  }
+}
+
+function flushPendingDraft() {
+  window.clearTimeout(shareDebounceId);
+  const pending = draftBackups.get(draftEntry);
+  if (pending && history.state?.[DRAFT_ENTRY] === draftEntry) {
+    replaceDraftUrl(new URL(pending));
+  }
+}
+
+function restoreDraft() {
+  window.clearTimeout(shareDebounceId);
+  selectDraftEntry();
+  let saved = draftBackups.get(draftEntry);
+  if (!saved) {
+    try {
+      saved = sessionStorage.getItem(DRAFT_STORAGE_PREFIX + draftEntry);
+    } catch {
+      // The URL remains the authoritative share format.
+    }
+  }
+  let url = new URL(location.href);
+  if (saved) {
+    try {
+      const candidate = new URL(saved);
+      if (candidate.origin === url.origin && candidate.pathname === url.pathname) {
+        url = candidate;
+        draftBackups.set(draftEntry, url.href);
+        replaceDraftUrl(url);
+      } else {
+        forgetDraft();
+      }
+    } catch {
+      forgetDraft();
+    }
+  }
+  const seed = readUrlState(url.search);
+  loadExample(seed.exampleId, {
+    ...seed,
+    syncShare: false,
+    reviewBeforeRun: history.state?.[DRAFT_REVIEW] === true,
+  });
+}
+
+function hasDraftChanges() {
+  return state.explicitCode || state.rawParams !== null
+    || els.code.value !== state.selectedExample.code.trimStart()
+    || Object.keys(collectParamOverrides()).length > 0;
+}
+
+function openPreset(id, preserveDraft) {
+  if (preserveDraft) {
+    window.clearTimeout(shareDebounceId);
+    const current = buildShareUrl();
+    rememberDraft(current);
+    if (!replaceDraftUrl(current, true)) {
+      setShareStatus("Could not save this draft in history. Try again.", true);
+      return false;
+    }
+  } else {
+    flushPendingDraft();
   }
 
-  const method = replace ? "replaceState" : "pushState";
-  window.history[method](null, "", nextUrl.toString());
-};
+  const url = new URL(location.href);
+  url.searchParams.delete(URL_KEYS.code);
+  url.searchParams.delete(URL_KEYS.params);
+  url.searchParams.set(URL_KEYS.example, id);
+  const nextEntry = newDraftEntry();
+  try {
+    history.pushState({ [DRAFT_ENTRY]: nextEntry }, "", url);
+    if (history.state?.[DRAFT_ENTRY] !== nextEntry) throw new Error("History entry unavailable");
+  } catch {
+    setShareStatus("Could not open a new history entry. Your draft is still here.", true);
+    return false;
+  }
+  draftEntry = nextEntry;
+  setShareStatus("");
+  loadExample(id, { syncShare: false });
+  return true;
+}
 
-const syncArchiveLink = () => {
-  const { search } = buildShareUrl();
-  archiveUrl.search = glslArchiveUrl.search = search;
+function choosePreset(event) {
+  const id = event.target.value;
+  const previous = state.selectedExample.id;
+  if (id === previous) return;
+  const preserveDraft = hasDraftChanges();
+  if (preserveDraft && !window.confirm("Switch sketches? You can return to this draft with Back.")) {
+    els.exampleSelect.value = previous;
+    return;
+  }
+  if (!openPreset(id, preserveDraft)) els.exampleSelect.value = previous;
+}
+
+function resetPreset() {
+  const id = state.selectedExample.id;
+  if (hasDraftChanges()) openPreset(id, true);
+  else loadExample(id);
+}
+
+const syncArchiveLink = (shareUrl = buildShareUrl()) => {
+  archiveUrl.search = shareUrl.search;
   els.legacyLink.href = archiveUrl.href;
-  els.glslArchiveLink.href = glslArchiveUrl.href;
+  if (glslArchiveUrl) {
+    glslArchiveUrl.search = shareUrl.search;
+    els.glslArchiveLink.href = glslArchiveUrl.href;
+  }
 };
 
 const queueShareSync = () => {
-  syncArchiveLink();
-  window.clearTimeout(state.shareDebounceId);
-  state.shareDebounceId = window.setTimeout(() => {
-    syncShareUrl({ replace: true });
-  }, 160);
+  const shareUrl = buildShareUrl();
+  syncArchiveLink(shareUrl);
+  rememberDraft(shareUrl);
+  window.clearTimeout(shareDebounceId);
+  shareDebounceId = window.setTimeout(flushPendingDraft, 160);
 };
 
 const copyShareLink = async () => {
-  const shareUrl = buildShareUrl().toString();
-
-  syncShareUrl();
+  const shareUrl = buildShareUrl();
+  rememberDraft(shareUrl);
+  flushPendingDraft();
   try {
     if (
       !navigator.clipboard ||
@@ -225,7 +385,7 @@ const copyShareLink = async () => {
     ) {
       throw new Error("Clipboard API unavailable");
     }
-    await navigator.clipboard.writeText(shareUrl);
+    await navigator.clipboard.writeText(shareUrl.href);
     setShareStatus("Link copied.");
   } catch (_error) {
     setShareStatus("Clipboard blocked. Copy from the address bar.", true);
@@ -256,13 +416,22 @@ const createControl = (param) => {
   number.step = String(param.step);
   number.value = String(state.values[param.name]);
 
+  const updateTrack = () => {
+    const progress = (Number(slider.value) - param.min) / Math.max(param.max - param.min, FLOAT_EPSILON);
+    slider.style.setProperty("--progress", (100 * progress) + "%");
+  };
+  updateTrack();
+
   const setValue = (value) => {
     const parsed = asNumber(value);
     const clamped = clamp(parsed, param.min, param.max);
+    if (!rendererReady && !isSameNumber(clamped, state.values[param.name])) autoRunOnReady = false;
+    revision++;
     state.rawParams = null;
     state.values[param.name] = clamped;
     slider.value = String(clamped);
     number.value = String(clamped);
+    updateTrack();
     queueShareSync();
   };
 
@@ -294,7 +463,7 @@ const loadExample = (exampleId, options = {}) => {
     codeOverride = "",
     paramOverrides = null,
     rawParams = null,
-    run = true,
+    reviewBeforeRun = false,
     syncShare = true,
   } = options;
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
@@ -302,6 +471,7 @@ const loadExample = (exampleId, options = {}) => {
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : mixedSketch);
   revision++;
   state.explicitCode = hasCodeOverride;
+  state.reviewBeforeRun = reviewBeforeRun;
   state.rawCode = hasCodeOverride ? codeOverride : null;
   state.rawParams = rawParams;
   state.selectedExample = nextExample;
@@ -311,6 +481,9 @@ const loadExample = (exampleId, options = {}) => {
     ? codeOverride
     : nextExample.code.trimStart();
   els.exampleSelect.value = nextExample.id;
+  els.exampleDetails.href = runnableExamples.includes(nextExample)
+    ? "../examples/index.html?example=" + encodeURIComponent(nextExample.id)
+    : "../legacy-playground/examples/index.html";
   renderControls();
   els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
     !(hasCodeOverride && legacyExamples.includes(nextExample));
@@ -319,15 +492,23 @@ const loadExample = (exampleId, options = {}) => {
   } else {
     syncArchiveLink();
   }
-  if (run && runnableExamples.includes(nextExample) && !hasCodeOverride) {
-    runSketch("buffer");
-  } else if (run) {
-    invocation++;
-    clearError();
-    setStatus(hasCodeOverride ? "Shared sketch loaded. Run to apply it."
-      : "Original sketch loaded. Open the legacy Playground to run it.");
+  const runnable = runnableExamples.includes(nextExample);
+  const draft = hasCodeOverride || (reviewBeforeRun && runnable);
+  const autoRun = runnable && !draft;
+  if (rendererReady) {
+    if (autoRun) runSketch("buffer");
+    else showLoadedStatus(draft);
+  } else {
+    autoRunOnReady = autoRun;
   }
 };
+
+function showLoadedStatus(draft) {
+  invocation++;
+  clearError();
+  setStatus(draft ? "Shared sketch loaded. Run to apply it."
+    : "Original sketch loaded. Open the legacy Playground to run it.");
+}
 
 function report(cause, range, source, initiatingRevision) {
   const error = cueError(cause, "Evaluation");
@@ -337,7 +518,7 @@ function report(cause, range, source, initiatingRevision) {
 }
 
 async function runSketch(gesture) {
-  if (!host || state.runtime._lost) return;
+  if (!rendererReady || state.runtime._lost) return;
   const source = els.code.value;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
   if (!range || !source.slice(...range).trim()) return;
@@ -353,7 +534,10 @@ async function runSketch(gesture) {
     const compiled = compileCue(source, range, gesture);
     const id = await host.run(lease, (scope) =>
       evaluate(Object.assign(scope, { params }), "(async () => {\n" + compiled + "\n})()"));
-    if (attempt === invocation) setStatus("Scene committed (" + id + ")");
+    if (attempt === invocation) {
+      hasWorkingOutput = true;
+      setStatus("Scene committed (" + id + ")");
+    }
   } catch (error) {
     if (attempt === invocation) report(error, range, source, initiatingRevision);
   }
@@ -367,18 +551,35 @@ function tick(now) {
 async function shutdown() {
   if (stopping) return;
   stopping = true;
+  rendererReady = false;
   invocation++;
+  flushPendingDraft();
   listeners.abort();
   resizeObserver?.disconnect();
-  clearTimeout(state.shareDebounceId);
   clearTimeout(state.shareStatusTimeoutId);
-  await state.runtime?.renderer.setAnimationLoop(null);
-  for (const control of document.querySelectorAll("button, select, textarea, #controls input")) {
+  for (const control of els.main.querySelectorAll("button:not([data-playground-panel]), select, textarea, input")) {
     control.disabled = true;
   }
+  await state.runtime?.renderer.setAnimationLoop(null);
   await host?.shutdown();
+  clearError();
   setStatus("Shut down");
 }
+
+function applyPanel(panel) {
+  els.main.dataset.panel = panel;
+  for (const button of els.main.querySelectorAll("[data-playground-panel]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.playgroundPanel === panel));
+  }
+  document.getElementById("playground-code").inert = compactView.matches && panel !== "code";
+  document.getElementById("playground-preview").inert = compactView.matches && panel !== "preview";
+}
+
+for (const button of els.main.querySelectorAll("[data-playground-panel]")) {
+  button.addEventListener("click", () => applyPanel(button.dataset.playgroundPanel));
+}
+compactView.addEventListener("change", () => applyPanel(els.main.dataset.panel));
+applyPanel(els.main.dataset.panel);
 
 async function initialize() {
   for (const [label, examples] of [
@@ -390,12 +591,22 @@ async function initialize() {
     els.exampleSelect.append(group);
   }
 
-  listen(window, "pagehide", (event) => { if (!event.persisted) void shutdown(); });
-  listen(els.exampleSelect, "change", (event) => loadExample(event.target.value));
+  listen(window, "pagehide", (event) => {
+    flushPendingDraft();
+    if (!event.persisted) void shutdown();
+  });
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("a[href]")) flushPendingDraft();
+  }, { capture: true, signal: listeners.signal });
+  listen(window, "popstate", () => {
+    if (history.state?.[DRAFT_ENTRY] !== draftEntry) restoreDraft();
+  });
+  listen(els.exampleSelect, "change", choosePreset);
   listen(els.runButton, "click", () => runSketch("block"));
-  listen(els.resetButton, "click", () => loadExample(state.selectedExample.id));
+  listen(els.resetButton, "click", resetPreset);
   listen(els.copyLinkButton, "click", copyShareLink);
   listen(els.code, "input", () => {
+    if (!rendererReady && els.code.value !== state.selectedExample.code.trimStart()) autoRunOnReady = false;
     revision++;
     state.explicitCode = false;
     state.rawCode = null;
@@ -408,8 +619,8 @@ async function initialize() {
     event.preventDefault();
     runSketch(gesture);
   });
-  listen(document.querySelector("#clear-scene-btn"), "click", async () => {
-    if (!host || state.runtime._lost) return;
+  listen(els.clearButton, "click", async () => {
+    if (!rendererReady || state.runtime._lost) return;
     const output = document.querySelector("#scene-output").value;
     const attempt = ++invocation;
     try {
@@ -424,33 +635,44 @@ async function initialize() {
   });
   listen(document.querySelector("#shutdown-btn"), "click", shutdown);
   listen(els.retryButton, "click", () => {
-    syncShareUrl();
+    rememberDraft(buildShareUrl());
+    flushPendingDraft();
     window.location.reload();
   });
-  const seed = readUrlState();
-  loadExample(seed.exampleId, { ...seed, syncShare: false, run: false });
+
+  restoreDraft();
   const recover = (error) => {
     if (stopping) return;
+    invocation++;
+    rendererReady = false;
+    rendererUnavailable = true;
     void state.runtime?.renderer.setAnimationLoop(null);
     els.retryButton.hidden = false;
     els.runButton.disabled = true;
+    els.clearButton.disabled = true;
     report(error);
   };
+
   try {
     const [width, height] = canvasSize();
     Object.assign(els.canvas, { width, height });
-    const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
+    const forceWebGL = new URLSearchParams(location.search).get("backend") === "webgl2";
     const runtime = await Triode.create({
       canvas: els.canvas, width, height, detectAudio: false, makeGlobal: false, autoLoop: false, forceWebGL,
-      onError: error => error.stage === 'Device' ? recover(error) : report(error),
+      onError: (error) => error.stage === "Device" ? recover(error) : report(error),
     });
     if (stopping) {
       runtime.dispose();
       return;
     }
     state.runtime = runtime;
+    if (rendererUnavailable) {
+      runtime.dispose();
+      return;
+    }
+
     const sceneHost = await createSceneHost(runtime, report);
-    if (stopping) {
+    if (stopping || rendererUnavailable) {
       await sceneHost.shutdown();
       return;
     }
@@ -458,13 +680,25 @@ async function initialize() {
     resizeObserver = new ResizeObserver(() => host.resize(...canvasSize()));
     resizeObserver.observe(document.querySelector("#stage-frame"));
     listen(window, "resize", () => host.resize(...canvasSize()));
-    window.observeTriodePlayground?.(state.runtime, host, () => state.runtime.renderer.getAnimationLoop(), { DataUtils, Mesh });
-    await state.runtime.renderer.setAnimationLoop(tick);
-    if (stopping) return;
-    loadExample(seed.exampleId, { ...seed, syncShare: false });
+    window.observeTriodePlayground?.(runtime, host, () => runtime.renderer.getAnimationLoop(), { DataUtils, Mesh });
+    await runtime.renderer.setAnimationLoop(tick);
+    if (stopping || rendererUnavailable) return;
+
+    rendererReady = true;
+    els.runButton.disabled = false;
+    els.clearButton.disabled = false;
+    const runnable = runnableExamples.includes(state.selectedExample);
+    if (autoRunOnReady) runSketch("buffer");
+    else if (state.explicitCode || state.reviewBeforeRun || !runnable) {
+      showLoadedStatus(state.explicitCode || (runnable && state.reviewBeforeRun));
+    } else {
+      setStatus("Draft ready. Run to apply it.");
+    }
   } catch (error) {
-    state.runtime?.dispose();
-    recover(cueError(error, 'Startup'));
+    recover(cueError(error, "Startup"));
+    resizeObserver?.disconnect();
+    if (host) await host.shutdown();
+    else state.runtime?.dispose();
   }
 }
 

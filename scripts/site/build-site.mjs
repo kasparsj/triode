@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { build as buildBundle } from "vite";
 import { execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { editorExamples } from "../../site/playground-r3f/example-ports.js";
-import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
+import { exampleCatalog, renderExampleCards, renderExamples } from "./examples.mjs";
+import { renderSiteHead, renderSiteHeader } from "./site-shell.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,18 +74,21 @@ const buildMetadata = (() => {
   };
 })();
 
-const primaryNavItems = [
-  { key: "overview", label: "Home", output: "index.html" },
-  { key: "start", label: "Start", output: "docs/getting-started.html" },
-  { key: "api", label: "API", output: "docs/api.html" },
-  { key: "playground", label: "Playground", output: "playground/index.html" },
-  { key: "examples", label: "Examples", output: "examples/index.html" },
-];
+const quickstartOutput = "docs/getting-started/quickstart.html";
+const searchOutput = "docs/search.html";
+const publishedPlayground = "https://kasparsj.github.io/triode/playground/index.html";
 
-const sidebarSections = primaryNavItems.map(({ key, label }) => ({
-  key,
-  label,
-}));
+const docGroupLabels = {
+  "getting-started": "Getting Started",
+  concepts: "Core Concepts",
+  api: "API Reference",
+  recipes: "Cookbook",
+  workflow: "Livecoding",
+  interop: "Hydra Interop",
+  support: "Support",
+  reference: "Reference",
+  project: "Project",
+};
 
 const docPages = [
   {
@@ -109,7 +112,7 @@ const docPages = [
   },
   {
     source: "docs/getting-started/quickstart.md",
-    output: "docs/getting-started/quickstart.html",
+    output: quickstartOutput,
     label: "Quickstart",
     group: "getting-started",
   },
@@ -327,7 +330,7 @@ const docPages = [
   },
   {
     source: "docs/search.md",
-    output: "docs/search.html",
+    output: searchOutput,
     label: "Search",
     group: "reference",
     sidebar: false,
@@ -416,6 +419,12 @@ const resolveMarkdownHref = (
   exampleOutputBySource,
 ) => {
   if (!href) return href;
+  const publishedSuffix = href.startsWith(publishedPlayground)
+    ? href.slice(publishedPlayground.length)
+    : null;
+  if (publishedSuffix !== null && (!publishedSuffix || /^[?#]/.test(publishedSuffix))) {
+    return relativeHref(outputPath, "playground/index.html") + publishedSuffix;
+  }
   if (/^(https?:|mailto:|tel:|#)/i.test(href)) return href;
 
   const { base, hash } = parseLinkTarget(href);
@@ -515,6 +524,7 @@ const renderMarkdown = (markdown, context) => {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const html = [];
   const headingCount = new Map();
+  const headings = [];
   let paragraph = [];
   let listType = null;
   let inCode = false;
@@ -563,7 +573,7 @@ const renderMarkdown = (markdown, context) => {
       )
       .join("\n");
     html.push(
-      `<table><thead><tr>${headRow}</tr></thead><tbody>${bodyRows}</tbody></table>`,
+      `<div class="doc-table" tabindex="0"><table><thead><tr>${headRow}</tr></thead><tbody>${bodyRows}</tbody></table></div>`,
     );
     table = null;
   };
@@ -629,8 +639,10 @@ const renderMarkdown = (markdown, context) => {
       const count = headingCount.get(baseId) || 0;
       headingCount.set(baseId, count + 1);
       const headingId = count > 0 ? `${baseId}-${count + 1}` : baseId;
+      headings.push({ id: headingId, text: stripMarkdownSyntax(headingText), level, line: index });
+      const headingLevel = Math.min(6, level + (context.outputPath === "index.html" ? 1 : 0));
       html.push(
-        `<h${level} id="${escapeAttr(headingId)}">${formatInline(headingText, context)}</h${level}>`,
+        `<h${headingLevel} id="${escapeAttr(headingId)}">${formatInline(headingText, context)}</h${headingLevel}>`,
       );
       continue;
     }
@@ -682,7 +694,7 @@ const renderMarkdown = (markdown, context) => {
   closeTable();
   flushParagraph();
   closeList();
-  return html.join("\n");
+  return { body: html.join("\n"), headings };
 };
 
 const renderLayout = ({
@@ -690,19 +702,11 @@ const renderLayout = ({
   outputPath,
   activeKey,
   content,
+  styles = "",
   scripts = "",
 }) => {
-  const cssHref = relativeHref(normalize(outputPath), "assets/site.css");
-  const navHtml = primaryNavItems
-    .map((item) => {
-      const href = relativeHref(normalize(outputPath), item.output);
-      const classes = item.key === activeKey ? "active" : "";
-      return `<a class="${classes}" href="${escapeAttr(href)}">${escapeHtml(item.label)}</a>`;
-    })
-    .join("\n");
-
-  const repoLink =
-    '<a class="repo" href="https://github.com/kasparsj/triode">GitHub</a>';
+  const relativeRoot = path.posix.relative(path.posix.dirname(normalize(outputPath)), ".");
+  const base = `${relativeRoot || "."}/`;
   const sourceOffer = `<a href="${escapeAttr(buildMetadata.sourceTreeUrl)}">Source code</a> <span class="footer-meta">(AGPL-3.0-only, ${escapeHtml(buildMetadata.displayLabel)})</span>`;
 
   return `<!doctype html>
@@ -711,24 +715,17 @@ const renderLayout = ({
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(title)} | triode</title>
-    <link rel="stylesheet" href="${escapeAttr(cssHref)}" />
+    ${renderSiteHead({ base })}
+    ${styles}
   </head>
   <body>
     <div class="site-shell">
-      <header class="topbar">
-        <div class="topbar-inner">
-          <a class="brand" href="${escapeAttr(relativeHref(normalize(outputPath), "index.html"))}">
-            <span class="brand-dot" aria-hidden="true"></span>
-            <span>triode</span>
-          </a>
-          <nav class="nav">
-            ${navHtml}
-            ${repoLink}
-          </nav>
-        </div>
-      </header>
+      ${renderSiteHeader({ base, active: activeKey })}
       ${content}
-      <p class="footer-note">Generated from repository docs and examples. <span aria-hidden="true">-</span> ${sourceOffer}</p>
+      <footer class="footer-note">
+        <span class="companion-mark" aria-hidden="true"></span>
+        ${sourceOffer}
+      </footer>
     </div>
     ${scripts}
   </body>
@@ -736,93 +733,64 @@ const renderLayout = ({
 `;
 };
 
-const resolveActiveKey = (outputPath) => {
-  const normalized = normalize(outputPath);
-  if (normalized.includes("/playground")) return "playground";
-  if (normalized.includes("/examples")) return "examples";
-  if (normalized.includes("getting-started")) return "start";
-  if (
-    normalized.includes("/api/") ||
-    normalized.endsWith("/api.html") ||
-    normalized.includes("/reference/") ||
-    normalized.includes("/support/") ||
-    normalized.includes("/performance/") ||
-    normalized.includes("release") ||
-    normalized.includes("production")
-  ) {
-    return "api";
-  }
-  if (normalized.startsWith("docs/")) return "start";
-  return "overview";
-};
-
 const paginationPages = docPages.filter((page) => page.sidebar !== false);
 
-const resolveSidebarSectionKey = (outputPath) => {
-  const normalized = normalize(outputPath);
-  if (normalized === "index.html") return "overview";
-  if (normalized.includes("getting-started")) return "start";
-  if (
-    normalized === "docs/playground.html" ||
-    normalized.includes("/workflows/")
-  ) {
-    return "playground";
-  }
-  if (normalized === "docs/examples-source.html") return "examples";
-  if (normalized.startsWith("docs/")) return "api";
-  return null;
+const renderDocNavLink = (page, output, label) => {
+  const href = relativeHref(page.output, output);
+  const current = page.output === output ? ' aria-current="page"' : "";
+  return `<a href="${escapeAttr(href)}"${current}>${escapeHtml(label)}</a>`;
 };
 
-const renderDocSidebar = (currentPage) => {
-  const currentOutput = normalize(currentPage.output);
-  const sections = sidebarSections
-    .map((section) => {
-      const links = [];
-      const seenOutputs = new Set();
+const renderDocSidebar = (page) => {
+  const link = (output, label) => renderDocNavLink(page, output, label);
+  const groups = Object.entries(docGroupLabels).map(([group, label]) => {
+    const links = docPages
+      .filter((entry) => entry.sidebar !== false && entry.group === group)
+      .map((entry) => link(entry.output, entry.label))
+      .join("\n");
+    return `<section class="doc-sidebar-group"><h3>${label}</h3>${links}</section>`;
+  }).join("\n");
 
-      const navItem = primaryNavItems.find((item) => item.key === section.key);
-      if (navItem) {
-        links.push({
-          label: navItem.label,
-          output: normalize(navItem.output),
-        });
-        seenOutputs.add(normalize(navItem.output));
-      }
+  return `
+    <aside class="doc-sidebar">
+      <form class="doc-search-form" role="search" aria-label="Documentation" action="${escapeAttr(relativeHref(page.output, searchOutput))}">
+        <input type="search" name="q" aria-label="Search docs" placeholder="Search docs">
+      </form>
+      <details class="doc-navigation" open>
+        <summary>Browse documentation</summary>
+        <nav aria-label="Documentation">
+          <section class="doc-sidebar-group">
+            <h2>${link("docs/getting-started/index.html", "Getting Started")}</h2>
+            ${link(quickstartOutput, "Quickstart")}
+            ${link("docs/getting-started/installation.html", "Installation")}
+            ${link("docs/getting-started/first-patch.html", "First Patch")}
+          </section>
+          <section class="doc-sidebar-group">
+            <h2>Reference</h2>
+            ${link("docs/concepts/index.html", "Core Concepts")}
+            ${link("docs/api.html", "API Reference")}
+            ${link("docs/playground.html", "Playground guide")}
+          </section>
+          <details class="doc-all-pages">
+            <summary>All documentation</summary>
+            ${groups}
+          </details>
+        </nav>
+      </details>
+    </aside>`;
+};
 
-      docPages.forEach((page) => {
-        if (page.sidebar === false) {
-          return;
-        }
-        if (resolveSidebarSectionKey(page.output) !== section.key) {
-          return;
-        }
-        const output = normalize(page.output);
-        if (seenOutputs.has(output)) {
-          return;
-        }
-        links.push({
-          label: page.label,
-          output,
-        });
-        seenOutputs.add(output);
-      });
+const renderDocToc = (headings) => {
+  const sections = headings.filter(({ level }) => level > 1);
+  if (!sections.length) return "";
 
-      if (!links.length) {
-        return "";
-      }
-
-      const linksHtml = links
-        .map((entry) => {
-          const href = relativeHref(currentOutput, entry.output);
-          const classes = entry.output === currentOutput ? "active" : "";
-          return `<a class="${classes}" href="${escapeAttr(href)}">${escapeHtml(entry.label)}</a>`;
-        })
-        .join("\n");
-      return `<section class="doc-sidebar-group"><h3>${escapeHtml(section.label)}</h3>${linksHtml}</section>`;
-    })
-    .filter(Boolean)
-    .join("\n");
-  return sections;
+  return `
+    <nav class="doc-toc" aria-labelledby="doc-toc-title">
+      <h2 id="doc-toc-title">On this page</h2>
+      <ul>${sections.map(({ id, text, level }) =>
+        `<li class="doc-toc-level-${level}"><a href="#${escapeAttr(id)}">${escapeHtml(text)}</a></li>`
+      ).join("")}</ul>
+    </nav>`;
 };
 
 const stripMarkdownSyntax = (value) =>
@@ -834,8 +802,9 @@ const stripMarkdownSyntax = (value) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const collectSearchEntries = (page, markdown) => {
+const collectSearchEntries = (page, markdown, headings) => {
   const entries = [];
+  const headingByLine = new Map(headings.map((heading) => [heading.line, heading]));
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   let inCode = false;
   let current = {
@@ -850,7 +819,7 @@ const collectSearchEntries = (page, markdown) => {
       return;
     }
     const href = appendHash(
-      relativeHref("docs/search.html", normalize(page.output)),
+      relativeHref(searchOutput, page.output),
       current.hash,
     );
     entries.push({
@@ -871,13 +840,12 @@ const collectSearchEntries = (page, markdown) => {
       continue;
     }
 
-    const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
-    if (headingMatch) {
+    const heading = headingByLine.get(index);
+    if (heading) {
       flushEntry();
-      const headingText = stripMarkdownSyntax(headingMatch[2].trim());
       current = {
-        title: headingText || page.label,
-        hash: slugify(headingText),
+        title: heading.text || page.label,
+        hash: heading.id,
         text: [],
       };
       continue;
@@ -895,164 +863,102 @@ const collectSearchEntries = (page, markdown) => {
   return entries.filter((entry) => entry.section && entry.href);
 };
 
+const sourceHrefFor = (source) =>
+  `${githubRepoUrl}/blob/${buildMetadata.gitSha || "main"}/${normalize(source)}`;
+
+const renderHome = (body) => {
+  const featuredIds = ["textured-box-jsx", "feedback-kaleid", "scene-texture-bridge-jsx"];
+  const featured = featuredIds.map((id) => exampleCatalog.find((entry) => entry.id === id));
+  return `
+    <main class="home" id="main-content" tabindex="-1">
+      <section class="home-hero" aria-labelledby="home-title">
+        <div class="home-intro">
+          <h1 id="home-title">Live-code<br>your visuals.</h1>
+          <p>Run Hydra-style signals and JSX scenes on the same stage.</p>
+          <div class="home-actions">
+            <a class="btn primary" href="examples/index.html">Browse examples</a>
+            <a class="btn quiet" href="${quickstartOutput}">Read the quickstart</a>
+          </div>
+        </div>
+        <figure class="home-hero-visual">
+          <img src="assets/examples/textured-box-hero.webp" alt="A cube wrapped in a blue and gold shader texture" width="543" height="411" fetchpriority="high">
+          <figcaption>
+            <a href="examples/index.html?example=textured-box-jsx">Textured Box</a>
+            <span>Live shader texture on JSX geometry</span>
+          </figcaption>
+        </figure>
+      </section>
+      <section class="home-featured" aria-labelledby="featured-title">
+        <div class="home-featured-heading">
+          <h2 id="featured-title">Start with a sketch</h2>
+          <a class="btn quiet" href="examples/index.html">All examples</a>
+        </div>
+        <div class="home-cards">${renderExampleCards({ entries: featured })}</div>
+      </section>
+      <section class="home-docs prose" aria-labelledby="triode-documentation">
+        ${body}
+        <p class="doc-meta"><a href="${escapeAttr(sourceHrefFor("docs/index.md"))}">View documentation source</a></p>
+      </section>
+    </main>`;
+};
+
+const renderDocPage = (page, body, headings) => {
+  const pageIndex = paginationPages.indexOf(page);
+  const adjacent = (direction, label, neighbor) => neighbor
+    ? `<a class="doc-pagination-link ${direction}" href="${escapeAttr(relativeHref(page.output, neighbor.output))}"><span>${label}</span><strong>${escapeHtml(neighbor.label)}</strong></a>`
+    : '<span aria-hidden="true"></span>';
+  const pagination = pageIndex >= 0
+    ? `<nav class="doc-pagination" aria-label="Adjacent pages">
+        ${adjacent("prev", "Previous", paginationPages[pageIndex - 1])}
+        ${adjacent("next", "Next", paginationPages[pageIndex + 1])}
+      </nav>`
+    : "";
+  const searchPanel = page.output === searchOutput
+    ? `<section class="search-panel" data-index-url="${escapeAttr(relativeHref(page.output, "docs/search-index.json"))}">
+        <label for="search-query-input">Query</label>
+        <input id="search-query-input" type="search" placeholder="Search docs">
+        <p id="search-status" role="status"></p>
+        <ul id="search-results"></ul>
+      </section>`
+    : "";
+  const articleClass = page.output === quickstartOutput ? "prose doc-quickstart" : "prose";
+  return `
+    <main id="main-content" tabindex="-1" class="doc-grid">
+      ${renderDocSidebar(page)}
+      <div class="doc-main">
+        <nav class="doc-crumbs" aria-label="Breadcrumb">
+          <a href="${escapeAttr(relativeHref(page.output, "docs/getting-started/index.html"))}">Docs</a>
+          <span aria-hidden="true">/</span>
+          <span>${escapeHtml(docGroupLabels[page.group])}</span>
+        </nav>
+        <article class="${articleClass}">${body}${searchPanel}</article>
+        <p class="doc-meta">Source <a href="${escapeAttr(sourceHrefFor(page.source))}">${escapeHtml(page.source)}</a></p>
+        ${pagination}
+      </div>
+      ${renderDocToc(headings)}
+    </main>`;
+};
+
 const buildDocPages = async (exampleOutputBySource) => {
   const searchEntries = [];
 
   for (const page of docPages) {
     const markdown = await readText(page.source);
-    const body = renderMarkdown(markdown, {
+    const { body, headings } = renderMarkdown(markdown, {
       sourcePath: page.source,
       outputPath: page.output,
       exampleOutputBySource,
     });
-    searchEntries.push(...collectSearchEntries(page, markdown));
-
-    const sidebar = renderDocSidebar(page);
-    const paginationIndex = paginationPages.findIndex(
-      (entry) => entry.output === page.output,
-    );
-    const prevPage =
-      paginationIndex > 0 ? paginationPages[paginationIndex - 1] : null;
-    const nextPage =
-      paginationIndex >= 0 && paginationIndex + 1 < paginationPages.length
-        ? paginationPages[paginationIndex + 1]
-        : null;
-    const pagination = `
-      <nav class="doc-pagination">
-        ${
-          prevPage
-            ? `<a class="doc-pagination-link prev" href="${escapeAttr(
-                relativeHref(
-                  normalize(page.output),
-                  normalize(prevPage.output),
-                ),
-              )}"><span>Previous</span><strong>${escapeHtml(prevPage.label)}</strong></a>`
-            : '<span class="doc-pagination-empty"></span>'
-        }
-        ${
-          nextPage
-            ? `<a class="doc-pagination-link next" href="${escapeAttr(
-                relativeHref(
-                  normalize(page.output),
-                  normalize(nextPage.output),
-                ),
-              )}"><span>Next</span><strong>${escapeHtml(nextPage.label)}</strong></a>`
-            : '<span class="doc-pagination-empty"></span>'
-        }
-      </nav>
-    `;
-
-    const sourceHref = `${githubRepoUrl}/blob/main/${normalize(page.source)}`;
-    const searchPanel =
-      page.output === "docs/search.html"
-        ? `
-          <section class="search-panel">
-            <label for="search-query-input">Query</label>
-            <input id="search-query-input" type="search" placeholder="Search docs..." />
-            <p id="search-status" class="search-status"></p>
-            <ul id="search-results" class="search-results"></ul>
-          </section>
-        `
-        : "";
-
-    const content = `
-      <main class="page doc-grid">
-        <aside class="doc-sidebar">
-          <h2>Documentation</h2>
-          ${sidebar}
-        </aside>
-        <section class="doc-main">
-          <div class="doc-meta">Source: <a href="${escapeAttr(sourceHref)}">${escapeHtml(page.source)}</a></div>
-          <article class="prose">${body}${searchPanel}</article>
-          ${pagination}
-        </section>
-      </main>
-    `;
-
-    const searchScript =
-      page.output === "docs/search.html"
-        ? `
-          <script>
-            (function () {
-              const input = document.getElementById("search-query-input");
-              const list = document.getElementById("search-results");
-              const status = document.getElementById("search-status");
-              if (!input || !list || !status) return;
-
-              const searchParams = new URLSearchParams(window.location.search);
-              const initialQuery = (searchParams.get("q") || "").trim();
-              if (initialQuery) input.value = initialQuery;
-
-              const indexUrl = new URL("${escapeAttr(
-                relativeHref(page.output, "docs/search-index.json"),
-              )}", window.location.href);
-
-              const renderResults = (entries, query) => {
-                list.innerHTML = "";
-                const normalizedQuery = query.trim().toLowerCase();
-                if (!normalizedQuery) {
-                  status.textContent = "Enter a query to search docs pages and headings.";
-                  return;
-                }
-
-                const terms = normalizedQuery.split(/\\s+/).filter(Boolean);
-                const matches = entries.filter((entry) => {
-                  const haystack = (entry.section + " " + (entry.excerpt || "") + " " + entry.page).toLowerCase();
-                  return terms.every((term) => haystack.includes(term));
-                });
-
-                status.textContent = matches.length
-                  ? matches.length + " result" + (matches.length === 1 ? "" : "s")
-                  : "No results.";
-
-                matches.slice(0, 80).forEach((entry) => {
-                  const li = document.createElement("li");
-                  const a = document.createElement("a");
-                  a.href = entry.href;
-                  a.textContent = entry.section;
-                  const meta = document.createElement("p");
-                  meta.textContent = entry.page + (entry.excerpt ? " - " + entry.excerpt : "");
-                  li.appendChild(a);
-                  li.appendChild(meta);
-                  list.appendChild(li);
-                });
-              };
-
-              fetch(indexUrl.toString())
-                .then((response) => {
-                  if (!response.ok) throw new Error("Search index unavailable");
-                  return response.json();
-                })
-                .then((payload) => {
-                  const entries = Array.isArray(payload.entries) ? payload.entries : [];
-                  const run = () => {
-                    const query = input.value || "";
-                    const params = new URLSearchParams(window.location.search);
-                    if (query.trim()) params.set("q", query.trim());
-                    else params.delete("q");
-                    history.replaceState({}, "", window.location.pathname + (params.toString() ? "?" + params.toString() : ""));
-                    renderResults(entries, query);
-                  };
-                  input.addEventListener("input", run);
-                  run();
-                })
-                .catch((error) => {
-                  status.textContent = "Search index unavailable: " + error.message;
-                });
-            })();
-          </script>
-        `
-        : "";
-
-    const html = renderLayout({
+    searchEntries.push(...collectSearchEntries(page, markdown, headings));
+    const isHome = page.output === "index.html";
+    await writeText(page.output, renderLayout({
       title: page.label,
       outputPath: page.output,
-      activeKey: resolveActiveKey(page.output),
-      content,
-      scripts: searchScript,
-    });
-
-    await writeText(page.output, html);
+      activeKey: isHome ? "home" : "docs",
+      content: isHome ? renderHome(body) : renderDocPage(page, body, headings),
+      styles: isHome ? '<link rel="stylesheet" href="assets/gallery.css">' : "",
+      scripts: isHome ? "" : `<script type="module" src="${escapeAttr(relativeHref(page.output, "assets/docs.js"))}"></script>`,
+    }));
   }
 
   return searchEntries;
@@ -1094,40 +1000,17 @@ const createExampleOutputMap = (exampleSources) => {
 
 const renderExamplesIndex = async () => {
   const outputPath = "examples/index.html";
-  const playgroundHref = relativeHref(outputPath, "playground/index.html");
-  const cards = [mixedSketch, ...editorExamples]
-    .map(({ id, label }) => {
-      const href = playgroundHref + "?" + new URLSearchParams({ example: id });
-      return `
-        <article class="example-card">
-          <h3><a href="${escapeAttr(href)}">${escapeHtml(label)}</a></h3>
-        </article>
-      `;
-    })
-    .join("\n");
-
-  const content = `
-    <main class="page doc-main">
-      <section class="hero">
-        <h1>Examples Gallery</h1>
-      </section>
-      <section aria-labelledby="playground-presets">
-        <h2 id="playground-presets">Playground presets</h2>
-        <div class="examples-grid">
-          ${cards}
-        </div>
-      </section>
-    </main>
-  `;
-
-  const html = renderLayout({
+  const { content, styles, scripts } = renderExamples({
+    sourceTreeUrl: buildMetadata.sourceTreeUrl,
+  });
+  await writeText(outputPath, renderLayout({
     title: "Examples",
     outputPath,
     activeKey: "examples",
     content,
-  });
-
-  await writeText(outputPath, html);
+    styles,
+    scripts,
+  }));
 };
 
 const renderExamplePages = async (exampleSources, outputBySource) => {
@@ -1149,11 +1032,7 @@ const renderExamplePages = async (exampleSources, outputBySource) => {
 };
 
 const copyStaticAssets = async (archive, glslSource) => {
-  await fs.mkdir(path.join(outDir, "assets"), { recursive: true });
-  await fs.copyFile(
-    path.join(rootDir, "site/static/site.css"),
-    path.join(outDir, "assets/site.css"),
-  );
+  await fs.cp(path.join(rootDir, "site/static"), path.join(outDir, "assets"), { recursive: true });
 
   await fs.mkdir(path.join(outDir, "dist"), { recursive: true });
   await fs.copyFile(
@@ -1181,20 +1060,35 @@ const copyStaticAssets = async (archive, glslSource) => {
     root: path.join(rootDir, "site/playground-r3f"),
     build: {
       outDir: playgroundDir,
-      rollupOptions: { input: path.join(rootDir, "site/playground-r3f/index.html") },
+      rollupOptions: {
+        preserveEntrySignatures: "exports-only",
+        input: {
+          index: path.join(rootDir, "site/playground-r3f/index.html"),
+          "gallery-stage": path.join(rootDir, "site/playground-r3f/gallery-stage.js"),
+        },
+        output: {
+          entryFileNames: ({ name }) => name === "gallery-stage"
+            ? "gallery-stage.js"
+            : "assets/[name]-[hash].js",
+        },
+      },
     },
   });
-  await addPlaygroundProvenance(playgroundDir, Boolean(glslSource));
+  await finishPlaygroundPage(playgroundDir, Boolean(glslSource));
   if (glslSource) {
     await fs.cp(glslSource, path.join(outDir, "glsl-playground"), { recursive: true });
     await writeText("glsl-playground/archive-manifest.json", JSON.stringify(glslArchive, null, 2) + "\n");
   }
 };
 
-const addPlaygroundProvenance = async (directory, hasGlslArchive) => {
+const finishPlaygroundPage = async (directory, hasGlslArchive) => {
   const playgroundIndexPath = path.join(directory, "index.html");
   const playgroundHtml = await fs.readFile(playgroundIndexPath, "utf8");
-  const withSourceHref = playgroundHtml.replace(
+  const base = "../";
+  const withShell = playgroundHtml
+    .replace("<!-- site:head -->", () => renderSiteHead({ base }))
+    .replace("<!-- site:header -->", () => renderSiteHeader({ base, active: "playground" }));
+  const withSourceHref = withShell.replace(
     /(id="source-code-link"[^>]*href=")[^"]*(")/,
     `$1${buildMetadata.sourceTreeUrl}$2`,
   );
