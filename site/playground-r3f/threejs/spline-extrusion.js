@@ -33,6 +33,8 @@ const pipe = [
 ];
 const path = closed ? new GrannyKnot()
   : new THREE.CatmullRomCurve3(pipe.map(([x, y, z]) => new THREE.Vector3(x - 45, y - 7.5, z - 10)));
+const length = path.getLength();
+const endTangent = closed ? null : path.getTangentAt(1);
 const scale = 4;
 const geometry = new THREE.TubeGeometry(path, Math.floor(params.segments), 2, Math.floor(params.sides), closed);
 function Tube() {
@@ -55,9 +57,11 @@ function Tube() {
     path.getTangentAt(t, direction);
     normal.copy(binormal).cross(direction).normalize();
     path.getPointAt(t, position).multiplyScalar(scale).addScaledVector(normal, 15);
-    const ahead = t + 30 / path.getLength();
-    if (params.lookAhead && (closed || t < 1)) {
+    const ahead = t + 30 / length;
+    if (params.lookAhead) {
       path.getPointAt(closed ? ahead % 1 : Math.min(1, ahead), target).multiplyScalar(scale);
+      // Extend the sight line past the open endpoint to keep the camera turning smoothly.
+      if (!closed && ahead > 1) target.addScaledVector(endTangent, (ahead - 1) * length * scale);
     } else {
       target.copy(position).add(direction);
     }

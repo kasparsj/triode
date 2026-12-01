@@ -564,6 +564,51 @@ const checkGalleryRecovery = async (browser, baseUrl) => {
   }
 };
 
+const checkPresetOwnership = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const status = page.locator("#status");
+  const picker = page.locator("#example-select");
+  const source = page.locator("#code-editor");
+  const readOutputs = () => page.evaluate(() => window.readPresetOutputs());
+  const waitForCommit = (id) => status.filter({ hasText: "Scene committed (" + id + ")" })
+    .waitFor({ timeout: PAGE_TIMEOUT_MS });
+  page.on("dialog", dialog => dialog.accept());
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime) => {
+        window.readPresetOutputs = () => ({
+          passes: runtime.o.map(output => output.passes.length),
+          cameraZ: runtime.o[2].passes[0]?.camera?.position.z,
+        });
+      };
+    });
+    await page.goto(`${baseUrl}/playground/index.html?example=render-to-texture-jsx&backend=webgl2`);
+    await waitForCommit(1);
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 0], cameraZ: 100 });
+
+    await source.fill("solid(0.7, 0.1, 0.2).out(o3);");
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(2);
+    await picker.selectOption("textured-box");
+    await status.filter({ hasText: "Original sketch loaded" }).waitFor();
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
+
+    await picker.selectOption("textured-box-jsx");
+    await waitForCommit(3);
+    assert.deepEqual((await readOutputs()).passes, [1, 0, 0, 1]);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(4);
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
+    await picker.selectOption("mixed-sketch");
+    await waitForCommit(5);
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
+  } finally {
+    await page.close();
+  }
+};
+
 const main = async () => {
   await fs.access(siteDistDir);
 
@@ -591,6 +636,7 @@ const main = async () => {
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);
+    await checkPresetOwnership(browser, baseUrl);
     const generatedFailures = await runGeneratedExampleChecks(
       browser,
       baseUrl,

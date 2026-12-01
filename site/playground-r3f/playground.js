@@ -55,6 +55,7 @@ let invocation = 0;
 let hasWorkingOutput = false;
 let parameterError = false;
 let replayTarget, replayTimer, replayLease;
+let committedPreset;
 let appliedParams = {};
 const pendingRegistryCues = new Set();
 
@@ -539,8 +540,6 @@ const loadExample = (exampleId, options = {}) => {
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : mixedSketch);
-  const retireUnusedOutputs = state.selectedExample !== nextExample
-    && Boolean(state.selectedExample.reference || nextExample.reference);
   revision++;
   state.explicitCode = hasCodeOverride;
   state.reviewBeforeRun = reviewBeforeRun;
@@ -571,7 +570,7 @@ const loadExample = (exampleId, options = {}) => {
   const draft = hasCodeOverride || (reviewBeforeRun && runnable);
   const autoRun = runnable && !draft;
   if (rendererReady) {
-    if (autoRun) runSketch("buffer", { retireUnusedOutputs });
+    if (autoRun) runSketch("buffer");
     else showLoadedStatus(draft);
   } else {
     autoRunOnReady = autoRun;
@@ -651,6 +650,7 @@ async function replayParameters() {
     const id = await runCompiledCue(lease, compiled, params, {
       preserveMeshRotation: true,
       preserveGroupRotation,
+      preset: target.example,
     });
     if (attempt === invocation) commitCue(id, params, "Parameters applied");
   } catch (error) {
@@ -663,7 +663,7 @@ async function replayParameters() {
   }
 }
 
-async function runSketch(gesture, { retireUnusedOutputs = false } = {}) {
+async function runSketch(gesture) {
   if (!rendererReady || state.runtime._lost) return;
   const source = els.code.value;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
@@ -674,20 +674,25 @@ async function runSketch(gesture, { retireUnusedOutputs = false } = {}) {
   const sourceRevision = revision;
   const attempt = ++invocation;
   const example = state.selectedExample;
-  const eligible = gesture === "buffer" && runnableExamples.includes(example)
-    && reviewedParameterPresets.has(example.id) && example.params.length > 0
-    && source === example.code.trimStart();
+  const isPreset = runnableExamples.includes(example) && source === example.code.trimStart()
+    && range[0] === 0 && range[1] === source.length;
+  const eligible = isPreset && gesture === "buffer"
+    && reviewedParameterPresets.has(example.id) && example.params.length > 0;
+  const retirePreset = isPreset && committedPreset && committedPreset !== example
+    && (committedPreset.reference || example.reference) ? committedPreset : undefined;
   prepareCue("Preparing cue", range, sourceRevision);
   let lease;
   try {
     const destinations = cueDestinations(source, range, gesture);
-    const footprint = retireUnusedOutputs
-      ? [...destinations, ...state.runtime.o.map(output => output.label)]
-      : destinations;
+    const footprint = retirePreset ? [...destinations, ...host.presetOutputs(retirePreset)] : destinations;
     lease = host.admit(footprint);
     if (destinations.has("registry")) pendingRegistryCues.add(lease);
     const compiled = compileCue(source, range, gesture);
-    const id = await runCompiledCue(lease, compiled, params, { retireUnusedOutputs });
+    const id = await runCompiledCue(lease, compiled, params, {
+      preset: isPreset ? example : undefined,
+      retirePreset,
+    });
+    if (isPreset) committedPreset = example;
     pendingRegistryCues.delete(lease);
     if (attempt !== invocation) return;
     // A previous disjoint cue may still replace a stock transform after this cue commits.
