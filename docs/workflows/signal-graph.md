@@ -61,6 +61,6 @@ export function emitOscillator(graph: SignalGraph) {
 }
 ```
 
-The callback receives named TSL parameter nodes. Use `sampleReference` to bind a graph's texture references to functions that take coordinates and return RGBA TSL nodes. For `prev()`, the sampler receives `previousOutput` if supplied and `undefined` otherwise. Use `resolveConstant` to bind a host-defined value, such as a named control, to a TSL node. Return `undefined` to keep ordinary literal handling. The optional `registry` replaces the built-in registry for hosts that supply custom TSL transforms or sampling behavior.
+The callback receives named TSL parameter nodes. Use `sampleReference` to bind a graph's texture references to functions that take coordinates and return RGBA TSL nodes. Set `previousOutput` to a non-null reference when `prev()` occurs in a nested graph. A top-level `prev()` passes `undefined` to the sampler if the reference is omitted. Use `resolveConstant` to bind a host-defined value, such as a named control, to a TSL node. Return `undefined` to keep ordinary literal handling. The optional `registry` replaces the built-in registry for hosts that supply custom TSL transforms or sampling behavior.
 
 The return value contains the function and any helper code it uses. The host supplies shader entry points, resource declarations and bindings. Headless compilation rejects dynamic inputs, sequences and nodes that depend on renderer attributes, uniforms or built-ins. Validate untrusted graph data before passing it to the emitter.

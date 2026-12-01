@@ -67,6 +67,17 @@ const needsMissing = ({ missing, time, resolution }: Readonly<
 // @ts-expect-error An explicit callback cannot require a binding outside the layout.
 emitSignalFunction(graph, { language: 'glsl', layout, bindings: needsMissing });
 
+declare const constantBindings: SignalFunctionBindings<'o0'>;
+const emptyLayout = { name: 'shadeConstant', type: 'vec4', inputs: [] } as const;
+emitSignalFunction(graph, { language: 'glsl', layout: emptyLayout, bindings: () => constantBindings });
+// @ts-expect-error A function with an empty layout has no named parameters.
+emitSignalFunction(graph, { language: 'glsl', layout: emptyLayout, bindings: needsMissing });
+emitSignalFunction(graph, { language: 'glsl', layout: { ...emptyLayout, inputs: [] }, bindings: p => {
+  // @ts-expect-error An inline empty layout also has no named parameters.
+  p.missing;
+  return constantBindings;
+} });
+
 emitSignalFunction(graph, { language: 'glsl', layout, bindings: p => ({
   coordinates: p.st, frame: { time: p.time, resolution: p.resolution },
   // @ts-expect-error The reference must match the graph's reference type.

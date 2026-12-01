@@ -81,6 +81,23 @@ describe.each([
     expect(sampleReference).toHaveBeenCalledWith(previousOutput);
   });
 
+  it('uses the supplied history reference for prev inside a branch', () => {
+    const previous = helper();
+    const sampleReference = vi.fn(() => st => previous(st));
+    const source = emitSignalFunction(osc().blend(prev()).toGraph(), { language, layout,
+      bindings: parameters => ({ ...frameBindings(parameters), sampleReference, previousOutput: 0 }),
+    });
+    expect(source).toContain('previous( fract( st ) )');
+    expect(sampleReference.mock.calls).toEqual([[0]]);
+  });
+
+  it('emits a parameterless function with constant host bindings', () => {
+    const source = emitSignalFunction(osc().toGraph(), { language, layout: { ...layout, inputs: [] },
+      bindings: () => ({ coordinates: vec2(0.5), frame: { time: float(0), resolution: vec2(1) } }),
+    });
+    expect(source).toContain(`${entry}  )`);
+  });
+
   it('emits an integer return from a custom transform registry', () => {
     const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'level', type: 'src', inputs: [] }] };
     const registry = new Map<string, SignalFunctionTransform>([

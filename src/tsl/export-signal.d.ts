@@ -18,9 +18,9 @@ export interface SignalFunctionNode {
 export interface SignalFunctionBindings<Reference = unknown, Node extends SignalFunctionNode = SignalFunctionNode> {
   coordinates: Node;
   frame: { time: Node; resolution: Node };
-  /** Resolve a texture reference, or undefined for prev without a previousOutput, to an RGBA sampler. */
+  /** Resolve a texture reference, or undefined for a top-level prev without previousOutput, to an RGBA sampler. */
   sampleReference?: (reference: Reference | undefined) => (coordinates: Node) => Node;
-  /** Texture reference for the built-in prev transform. */
+  /** Texture reference for prev. Required when prev occurs in a nested graph. */
   previousOutput?: Reference;
   /** Return undefined to use the graph's ordinary literal value. */
   resolveConstant?: (value: unknown, type: InputType) => Node | undefined;
@@ -49,6 +49,6 @@ export interface SignalFunctionOptions<
 /** Emit helper code and a named shader function from a graph, without creating a renderer. */
 export function emitSignalFunction<
   const Reference,
-  const Name extends string,
+  const Name extends string = never,
   Node extends SignalFunctionNode = SignalFunctionNode,
 >(graph: SignalGraph<Reference>, options: SignalFunctionOptions<NoInfer<Reference>, Name, Node>): string;
