@@ -637,7 +637,7 @@ export async function createSceneHost(runtime, onError) {
         if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
       }
       rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation));
-      if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
+      if (!candidate.moveCamera && !candidate.zoomCamera) candidate.pass.camera = getCamera(output).camera;
     }
   }
 

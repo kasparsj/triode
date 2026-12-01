@@ -121,6 +121,9 @@ renderScene(
   { orthographic: true, staticScene: true },
 );
 const heightMap = fbm(params.noiseScale, [0.5, -2, 0]).tex(o1);
+const wireframe = Boolean(params.wireframe);
+// Keep the mesh lines readable when the solid surface is highly tessellated.
+const segments = wireframe ? Math.ceil(params.detail / 3) : params.detail;
 renderScene(
   <>
     <color attach="background" args={[0.4, 0.46, 0.73]} />
@@ -136,9 +139,9 @@ renderScene(
       <meshLambertMaterial color={[1, 1, 1]} />
     </mesh>
     <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
-      <planeGeometry args={[2, 2, params.detail, params.detail]} />
+      <planeGeometry args={[2, 2, segments, segments]} />
       <DisplacedMaterial source={heightMap} colorSource={o0}
-        amount={params.displacement} wireframe={Boolean(params.wireframe)} />
+        amount={params.displacement} wireframe={wireframe} />
     </mesh>
   </>,
   o2,
@@ -301,18 +304,13 @@ render(o0);
   port('dots-storm', `
 // Keep the archive’s blue first cell and hash the other cells with integers.
 // The sine/fract hash in cnoise magnifies GPU-specific rounding.
-setFunction({
-  name: "dotsStormColors",
-  type: "src",
-  inputs: [{ name: "size", type: "float", default: 800 }],
-  node: (st, size, { resolution }) => {
-    const cell = st.mul(resolution).div(size).floor().toUVec2();
-    const key = cell.x.add(cell.y.mul(65537));
-    const color = TSL.vec3(TSL.hash(key), TSL.hash(key.add(17)), TSL.hash(key.add(31)));
-    const blue = TSL.vec3(0, 0.0805664, 0.5922852);
-    return TSL.vec4(key.equal(0).select(blue, color), 1);
-  },
-});
+const colors = (st) => {
+  const cell = st.mul(TSL.screenSize).div(params.colorScale).floor().toUVec2();
+  const key = cell.x.add(cell.y.mul(65537));
+  const color = TSL.vec3(TSL.hash(key), TSL.hash(key.add(17)), TSL.hash(key.add(31)));
+  const blue = TSL.vec3(0, 0.0805664, 0.5922852);
+  return TSL.vec4(key.equal(0).select(blue, color).add(params.brightness), 1);
+};
 const position = solid(
   noise(params.freq).map(-1, 1, 0, 1),
   noise(params.freq * 1.4).map(-1, 1, 0, 1),
@@ -321,7 +319,7 @@ renderScene(
   <TriodeGrid style="dots" width={params.grid} height={params.grid}
     positionSignal={position}
     size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
-    colorSignal={dotsStormColors(params.colorScale).brightness(params.brightness)} />,
+    colorSignal={colors} />,
   o1,
   { orthographic: "viewport" },
 );

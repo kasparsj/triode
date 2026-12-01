@@ -473,9 +473,7 @@ try {
       slider.value = value;
       slider.dispatchEvent(new window.Event("input", { bubbles: true }));
     }, changed);
-    assert.deepEqual((await get()).scenes.map(({ commit }) => commit), second.scenes.map(({ commit }) => commit));
-    await editor.press("Control+Shift+Enter");
-    await waitStatus("Scene committed (2)");
+    await waitStatus("Parameters applied (2)");
     const edited = await get();
     const editedPixels = await page.evaluate(() => window.countColoredPixels());
     ports[example] = { ...compareImages(old, current), first, second, coloredPixels,

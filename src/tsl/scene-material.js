@@ -4,7 +4,7 @@ import {
   NoBlending, Sprite,
 } from 'three';
 import { LineBasicNodeMaterial, MeshBasicNodeMaterial, MeshPhongNodeMaterial, PointsNodeMaterial } from 'three/webgpu';
-import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smoothstep, texture, uv, varying, vec2, vec3 } from 'three/tsl';
+import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smoothstep, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { GridGeometry } from '../lib/GridGeometry.js';
 import { resolveTexture } from '../output.js';
 import { Signal } from '../graph/index.js';
@@ -65,10 +65,10 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
     ? instancedBufferAttribute(new InstancedBufferAttribute(input.array, 3)).xy
     : attribute('position', 'vec3').xy;
   const position = bindSignal(runtime, positionSignal, coordinates, output);
-  const color = bindSignal(runtime, colorSignal, coordinates, output);
+  const color = typeof colorSignal === 'function' ? null : bindSignal(runtime, colorSignal, coordinates, output);
   const sizeSignal = size instanceof Signal ? bindSignal(runtime, size, coordinates, output) : null;
   const pos = asColor(position).rgb;
-  const rgba = varying(asColor(color));
+  const rgba = varying(color ? asColor(color) : vec4(colorSignal(coordinates)));
   const material = points
     ? new PointsNodeMaterial({ sizeAttenuation: false, alphaToCoverage: false })
     : new LineBasicNodeMaterial();
@@ -91,7 +91,7 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
   object.frustumCulled = false;
   return {
     object,
-    update(frame) { position.update(frame); color.update(frame); sizeSignal?.update(frame); },
+    update(frame) { position.update(frame); color?.update(frame); sizeSignal?.update(frame); },
     dispose() { material.dispose(); geometry.dispose(); },
   };
 }
