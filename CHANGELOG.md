@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 ### Added
+- JavaScript and JSX syntax coloring and fullscreen live coding in the Playground, with a fullscreen source overlay in the Examples viewer.
+- Automatic parameter updates for running shipped Playground presets.
 - One TSL rendering pipeline through Three.js WebGPURenderer, with automatic WebGL 2 fallback and a renderer-independent `triode/graph` entry point.
 - A checked local build route for the pinned final GLSL JSX Playground, including original shader source and share parameters.
 - GitHub Pages site build pipeline (`npm run site:build`) that generates docs and runnable example pages from repository sources.

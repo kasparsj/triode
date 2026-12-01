@@ -199,17 +199,68 @@
   font: 0.8rem var(--sans);
 }
 
+.editor-field {
+  position: relative;
+  margin-top: 11px;
+}
+
+.editor-highlight,
 #code-editor {
   display: block;
-  width: 100%;
-  min-height: 390px;
-  margin-top: 11px;
+  margin: 0;
   border: 0;
+  border-radius: 0;
   padding: 2px 0;
-  resize: vertical;
   color: var(--ink);
   background: transparent;
   font: 0.93rem/1.36 var(--mono);
+  font-kerning: none;
+  font-variant-ligatures: none;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.editor-highlight {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.editor-highlight::after {
+  /* Mirror the textarea's final visual line, including after a trailing newline. */
+  content: "";
+  display: inline-block;
+}
+
+#code-editor {
+  position: relative;
+  width: 100%;
+  min-height: 390px;
+  resize: vertical;
+  caret-color: var(--ink);
+}
+
+.editor-field:not([data-highlighted]) .editor-highlight {
+  visibility: hidden;
+}
+
+@media (forced-colors: none) {
+  .editor-field[data-highlighted] #code-editor {
+    color: transparent;
+  }
+
+  .editor-field[data-highlighted] #code-editor::selection {
+    color: transparent;
+    background: light-dark(rgb(89 166 62 / 26%), rgb(171 233 127 / 34%));
+  }
+}
+
+@media (forced-colors: active) {
+  .editor-field .editor-highlight {
+    visibility: hidden;
+  }
 }
 
 .editor-footer {
@@ -259,9 +310,27 @@
   white-space: nowrap;
 }
 
+.stage-caption [data-enter-presentation] {
+  margin-inline-start: auto;
+}
+
+.playground-page:not([data-presentation]) [data-exit-presentation] {
+  display: none;
+}
+
 .playground-parameters h2 {
   margin: 0 0 11px;
   font-size: 1.31rem;
+}
+
+#parameter-status {
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+
+#parameter-status:empty {
+  margin: 0;
 }
 
 #controls {
@@ -433,9 +502,13 @@
     min-height: 52px;
   }
 
+  .editor-highlight,
+  #code-editor {
+    font-size: 0.8rem;
+  }
+
   #code-editor {
     min-height: 300px;
-    font-size: 0.8rem;
   }
 
   .editor-footer {
@@ -448,5 +521,90 @@
 
   .cue-feedback {
     margin-bottom: 17px;
+  }
+}
+
+.playground-page[data-presentation] {
+  padding: 0;
+}
+
+.playground-page[data-presentation] :is(
+  .playground-heading, .playground-selection, .playground-panels, .editor-footer,
+  .playground-parameters, .playground-tools, #copy-link-btn, #share-status,
+  [data-enter-presentation], #stage-output-label
+) {
+  display: none;
+}
+
+.playground-page[data-presentation] :is(.playground-layout, #playground-preview, .playground-stage, #stage-frame) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  visibility: visible;
+}
+
+.playground-page[data-presentation] #playground-code {
+  position: absolute;
+  z-index: 1;
+  inset: calc(var(--presentation-gap) * 2 + var(--presentation-controls-height)) auto var(--presentation-gap) var(--presentation-gap);
+  display: flex;
+  width: min(52rem, 63%);
+}
+
+.playground-page[data-presentation] .playground-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.playground-page[data-presentation] .editor-field {
+  flex: 1;
+  min-height: 0;
+}
+
+.playground-page[data-presentation] #code-editor {
+  height: 100%;
+  min-height: 0;
+  resize: none;
+}
+
+.playground-page[data-presentation] .stage-caption {
+  position: absolute;
+  inset: auto var(--presentation-gap) var(--presentation-gap) auto;
+  max-width: 32%;
+  min-height: 0;
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  background: var(--presentation-panel);
+}
+
+.playground-page[data-presentation] .cue-feedback {
+  position: absolute;
+  z-index: 2;
+  inset: var(--presentation-gap) auto auto var(--presentation-gap);
+  width: min(65%, calc(100% - 13rem));
+  max-height: 28%;
+  margin: 0;
+  overflow: auto;
+}
+
+@media (max-width: 720px) {
+  .playground-page[data-presentation] #playground-code {
+    inset: auto var(--presentation-gap) var(--presentation-gap);
+    width: auto;
+    height: min(57%, calc(100% - var(--presentation-controls-height) - var(--presentation-gap) * 2));
+  }
+
+  .playground-page[data-presentation] .stage-caption {
+    bottom: auto;
+    top: calc(var(--presentation-gap) * 2 + var(--presentation-controls-height));
+    max-width: calc(100% - var(--presentation-gap) * 2);
+  }
+
+  .playground-page[data-presentation] .cue-feedback {
+    top: calc(var(--presentation-gap) * 2 + var(--presentation-controls-height));
+    width: calc(100% - var(--presentation-gap) * 2);
   }
 }

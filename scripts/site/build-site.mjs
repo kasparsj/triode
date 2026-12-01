@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { build as buildBundle } from "vite";
 import { execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { exampleCatalog, renderExampleCards, renderExamples } from "./examples.mjs";
+import { exampleCatalog, renderExampleCards, renderExamples, sketchSourceAssets } from "./examples.mjs";
 import { renderSiteHead, renderSiteHeader } from "./site-shell.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1033,6 +1033,7 @@ const renderExamplePages = async (exampleSources, outputBySource) => {
 
 const copyStaticAssets = async (archive, glslSource) => {
   await fs.cp(path.join(rootDir, "site/static"), path.join(outDir, "assets"), { recursive: true });
+  await Promise.all(sketchSourceAssets.map(([filename, source]) => writeText(filename, source)));
 
   await fs.mkdir(path.join(outDir, "dist"), { recursive: true });
   await fs.copyFile(

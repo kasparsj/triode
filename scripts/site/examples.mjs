@@ -4,7 +4,7 @@ import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
 const repo = "https://github.com/kasparsj/triode";
 const presets = new Map(
-  [...editorExamples, mixedSketch].map(({ id, label }) => [id, label]),
+  [...editorExamples, mixedSketch].map((preset) => [preset.id, preset]),
 );
 const techniques = ["Geometry", "Textures", "Feedback", "Lines", "Points"];
 const entries = [
@@ -26,7 +26,7 @@ const entries = [
 ];
 
 export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
-  const label = presets.get(id);
+  const { label } = presets.get(id) ?? {};
   if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
   const source = id === "mixed-sketch"
     ? "site/playground-r3f/mixed-sketch.js"
@@ -43,6 +43,11 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
 if (new Set(exampleCatalog.map(({ id }) => id)).size !== presets.size) {
   throw new Error("The gallery must cover every shipped Playground preset");
 }
+
+export const sketchSourceAssets = exampleCatalog.map(({ id }) => [
+  `assets/sketch-source/${id}.txt`,
+  presets.get(id).code.trimStart(),
+]);
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) =>
@@ -77,7 +82,7 @@ export function renderExamples({ sourceTreeUrl }) {
       : '<span class="sketch-filter-wide">All examples</span><span class="sketch-filter-short" aria-hidden="true">All</span>'}</button>`)
     .join("");
   return {
-    styles: '<link rel="stylesheet" href="../assets/gallery.css">',
+    styles: '<link rel="stylesheet" href="../assets/gallery.css"><link rel="stylesheet" href="../assets/live-presentation.css">',
     scripts: '<script type="module" src="../assets/gallery.js"></script>',
     content: `
       <main class="gallery-page" id="main-content" tabindex="-1">
@@ -116,12 +121,19 @@ export function renderExamples({ sourceTreeUrl }) {
           <div class="sketch-heading"><h1 tabindex="-1"></h1><p class="sketch-tags"></p></div>
           <div class="sketch-viewer-layout">
             <figure class="sketch-figure">
-              <div class="sketch-stage">
+              <div class="sketch-stage" aria-label="Live preview">
                 <img alt="" width="543" height="411">
+                <div class="sketch-presentation-actions presentation-actions">
+                  <button class="gallery-secondary" type="button" data-toggle-source
+                    aria-controls="sketch-source" aria-pressed="true">Code</button>
+                  <button class="gallery-secondary" type="button" data-exit-presentation>Exit fullscreen</button>
+                </div>
+                <pre id="sketch-source" class="sketch-source presentation-panel code-color" aria-label="Sketch source" tabindex="0" hidden></pre>
               </div>
               <figcaption class="sketch-caption">
                 <span class="sketch-preview-status" role="status"></span>
                 <button class="gallery-quiet" type="button" data-preview-action hidden>Play preview</button>
+                <button class="gallery-quiet" type="button" data-enter-presentation>Fullscreen</button>
                 <button class="gallery-quiet sketch-copy-wide" type="button" data-copy-link>Copy link</button>
                 <span class="sketch-copy-status" role="status"></span>
               </figcaption>

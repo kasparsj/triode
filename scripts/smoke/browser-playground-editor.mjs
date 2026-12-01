@@ -661,6 +661,7 @@ speed = 2;
 update = () => { window.hookTicks = (window.hookTicks || 0) + 1; };`);
   const parameter = page.getByRole("spinbutton", { name: "Spin value" });
   await parameter.fill("3");
+  assert.match(await page.locator("#parameter-status").textContent(), /Parameters pending/);
   await page.waitForFunction((frame) => window.inspectTriodePreview().frame > frame + 4, beforeDraft.frame);
   assert.equal(await page.evaluate(() => window.draftExecution), undefined);
   await editor.press("Control+Shift+Enter");

@@ -275,6 +275,7 @@ const visibilityCases = {
   "world-fog-lattice-jsx":    ["far", 12, 3, 20, 0.5],
   "dots-storm-jsx":           ["brightness", 0.35, 5, 25],
   "repeat-plane-jsx":         ["repeatX", 9, 8, 30],
+  "feedback-kaleid":          ["sides", 12, 8, 30],
 };
 
 function installVisibilityCapture() {
@@ -355,21 +356,21 @@ function installVisibilityCapture() {
 }
 
 const runVisibilityChecks = async (browser, baseUrl) => {
-  const jsxPresets = [mixedSketch, ...editorExamples.filter(({ id }) => id.endsWith("-jsx"))];
-  assert.deepEqual(Object.keys(visibilityCases).sort(), jsxPresets.map(({ id }) => id).sort());
+  const parameterizedPresets = [mixedSketch, ...editorExamples].filter(({ params }) => params.length > 0);
+  assert.deepEqual(Object.keys(visibilityCases).sort(), parameterizedPresets.map(({ id }) => id).sort());
   const failures = [];
-  for (const { id, params } of jsxPresets) {
+  for (const { id, params } of parameterizedPresets) {
     const [control, value, minContrast, minSpan, minMotion] = visibilityCases[id];
     const page = await browser.newPage();
     const runtimeErrors = attachErrorCollectors(page, baseUrl);
     const status = page.locator("#status");
     const waitForCommit = (previous = "") => page.waitForFunction((old) => {
       const current = document.getElementById("status").textContent;
-      return (current !== old && current.startsWith("Scene committed"))
+      return (current !== old && /^(Scene committed|Parameters applied)/.test(current))
         || Boolean(document.querySelector("#error:not([hidden])")?.textContent.trim());
     }, previous, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
     const checkVisibility = async (variant) => {
-      assert.match(await status.textContent(), /^Scene committed/, `${id} ${variant} cue`);
+      assert.match(await status.textContent(), /^(Scene committed|Parameters applied)/, `${id} ${variant} cue`);
       assert.equal(await page.locator("#error:not([hidden])").count(), 0, "Playground error panel is open");
       await page.evaluate((trackMotion) => window.capturePresetVisibility(trackMotion), minMotion !== undefined);
       await page.waitForFunction(() => window.presetVisibilitySamples?.length === 3,
@@ -405,8 +406,8 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       const previous = await status.textContent();
       await numberInput.fill(String(value));
       assert.equal(await numberInput.inputValue(), String(value));
-      await page.locator("#code-editor").press("Control+Shift+Enter");
       await waitForCommit(previous);
+      assert.match(await status.textContent(), /^Parameters applied/, `${id} automatically applied ${control}`);
       await checkVisibility(`${control}:${value}`);
 
       if (id === mixedSketch.id) {

@@ -131,6 +131,7 @@ export async function createSceneHost(runtime, onError) {
   const cueTargets = new WeakSet();
   const functionTextures = new WeakMap();
   const functions = new Map();
+  const stockTransforms = new Set(runtime.generator.registry.keys());
   let disposed = false;
   let drawingJob = null;
 
@@ -531,12 +532,12 @@ export async function createSceneHost(runtime, onError) {
     if (job.lease.signal.aborted) job.abort();
   }
 
-  function run(lease, evaluate) {
+  function run(lease, evaluate, { preserveGroupRotation } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), textureChecks: [],
-      lifetime: new AbortController(), lease, display: null,
+      lifetime: new AbortController(), lease, display: null, preserveGroupRotation,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.targets);
@@ -622,7 +623,13 @@ export async function createSceneHost(runtime, onError) {
       job.lease.claim(output.label);
       if (!candidate) continue;
       if (candidate.error) throw candidate.error;
-      rollbacks.push(prepareVisibleScene(candidate, committed.get(output)));
+      const previous = committed.get(output);
+      if (job.preserveGroupRotation) {
+        const group = candidate.scene.getObjectByName(job.preserveGroupRotation);
+        const previousGroup = previous?.scene.getObjectByName(job.preserveGroupRotation);
+        if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
+      }
+      rollbacks.push(prepareVisibleScene(candidate, previous));
       if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
     }
   }
@@ -837,5 +844,9 @@ export async function createSceneHost(runtime, onError) {
     });
   }
 
-  return { admit: admissions.admit, run, clear, resize, shutdown, inspect };
+  function hasStockTransforms() {
+    return ![...functions.keys()].some(name => stockTransforms.has(name));
+  }
+
+  return { admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms };
 }

@@ -286,6 +286,38 @@
   pointer-events: none;
 }
 
+.sketch-stage:not([data-presentation]) .sketch-presentation-actions {
+  display: none;
+}
+
+.sketch-stage[data-presentation] {
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.sketch-presentation-actions button {
+  background: var(--presentation-panel);
+}
+
+.sketch-presentation-actions button[aria-pressed="true"] {
+  color: var(--brand-ink);
+  background: var(--brand);
+}
+
+.sketch-source {
+  position: absolute;
+  inset: calc(var(--presentation-gap) * 2 + var(--presentation-controls-height)) auto var(--presentation-gap) var(--presentation-gap);
+  z-index: 1;
+  width: min(52rem, 63%);
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  font: 0.93rem/1.36 var(--mono);
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
 .sketch-caption {
   display: flex;
   align-items: center;
@@ -295,11 +327,12 @@
 }
 
 .sketch-copy-wide,
-.sketch-caption [data-preview-action]:not([hidden]) {
+.sketch-caption [data-preview-action]:not([hidden]),
+.sketch-caption [data-preview-action][hidden] + [data-enter-presentation] {
   margin-inline-start: auto;
 }
 
-.sketch-caption [data-preview-action]:not([hidden]) + .sketch-copy-wide {
+.sketch-caption [data-enter-presentation] + .sketch-copy-wide {
   margin-inline-start: 0;
 }
 
@@ -465,8 +498,11 @@
     margin-top: 0;
   }
 
-  .sketch-caption [data-preview-action] {
-    min-height: 36px;
+  .sketch-source {
+    inset: auto var(--presentation-gap) var(--presentation-gap);
+    width: auto;
+    height: min(57%, calc(100% - var(--presentation-controls-height) - var(--presentation-gap) * 2));
+    font-size: 0.8rem;
   }
 
   .sketch-copy-status {

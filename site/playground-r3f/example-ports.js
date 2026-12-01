@@ -124,7 +124,8 @@ render(o2);
   port('orbit-cluster', `
 const group = React.createRef();
 const count = Math.max(1, Math.floor(params.count));
-const colors = Array.from({ length: count }, () => random.color());
+const colors = Array.from({ length: count }, (_, i) =>
+  new THREE.Color().setHSL((i * 0.61803398875 + 0.07) % 1, 0.7, 0.55));
 function Spin() {
   useFrame(({ clock }, dt) => {
     if (!group.current) return;
@@ -136,7 +137,7 @@ function Spin() {
 renderScene(
   <>
     ${lighting}
-    <group ref={group}>
+    <group ref={group} name="preset-motion">
       {Array.from({ length: count }, (_, i) => {
         const angle = i / count * 2 * Math.PI;
         return <mesh key={i} position={[Math.cos(angle) * params.orbitRadius, 0, Math.sin(angle) * params.orbitRadius]}>
@@ -233,7 +234,7 @@ renderScene(
       <planeGeometry args={[20, 20]} />
       <meshLambertMaterial color={0xffffff} />
     </mesh>
-    <group ref={group}>
+    <group ref={group} name="preset-motion">
       {Array.from({ length: grid * grid }, (_, index) => {
         const i = index % grid;
         const j = Math.floor(index / grid);
@@ -270,7 +271,13 @@ render(o0);
 function RepeatPlane() {
   const texture = React.useMemo(() => {
     const size = Math.max(1, Math.floor(params.texSize));
-    const pixels = arr.random(size, size, { type: "uint8" });
+    // Keep the pattern stable when another parameter changes.
+    const pixels = new Uint8Array(size * size);
+    let seed = 134;
+    for (let i = 0; i < pixels.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+      pixels[i] = seed >>> 24;
+    }
     const map = new THREE.DataTexture(pixels, size, size, THREE.RedFormat);
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.needsUpdate = true;

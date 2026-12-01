@@ -11,7 +11,7 @@
     <div class="site-shell">
       <!-- site:header -->
 
-      <main id="main-content" class="playground-page" data-panel="code" tabindex="-1">
+      <main id="main-content" class="playground-page" data-panel="code" aria-label="Playground" tabindex="-1">
         <div class="playground-heading">
           <h1>Playground</h1>
           <a id="example-details" class="playground-quiet" href="../examples/index.html">
@@ -25,9 +25,10 @@
             <select id="example-select" aria-label="Example"></select>
             <span id="editor-output-label" class="playground-output" aria-hidden="true"></span>
           </div>
-          <div class="playground-actions">
+          <div class="playground-actions presentation-actions">
             <button id="run-btn" type="button" class="playground-primary" disabled>Run</button>
             <button id="copy-link-btn" type="button" class="playground-secondary">Copy link</button>
+            <button type="button" class="playground-secondary" data-exit-presentation>Exit fullscreen</button>
           </div>
         </div>
         <span id="share-status" aria-live="polite"></span>
@@ -47,10 +48,13 @@
 
         <div class="playground-layout">
           <section id="playground-code" aria-label="Sketch editor">
-            <div class="playground-editor">
+            <div class="playground-editor presentation-panel">
               <div class="editor-heading" aria-hidden="true"><span>Sketch.jsx</span><span>JSX</span></div>
-              <textarea id="code-editor" aria-label="Scene cue" aria-describedby="run-help"
-                spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+              <div class="editor-field">
+                <pre class="editor-highlight code-color" aria-hidden="true" inert></pre>
+                <textarea id="code-editor" aria-label="Scene cue" aria-describedby="run-help"
+                  spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+              </div>
             </div>
             <div class="editor-footer">
               <p id="run-help">Alt+Enter applies the selection or block. Ctrl+Enter applies the selection or line. Ctrl+Shift+Enter applies the entire sketch.</p>
@@ -65,6 +69,7 @@
             <div class="stage-caption">
               <output id="status" aria-live="polite">Starting</output>
               <span id="stage-output-label"></span>
+              <button type="button" class="playground-quiet" data-enter-presentation>Fullscreen</button>
             </div>
             <div class="playground-parameters">
               <h2>Parameters</h2>
