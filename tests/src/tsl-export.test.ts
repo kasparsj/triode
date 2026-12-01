@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  attribute, float, Fn, getCurrentStack, glslFn, int, outputStruct, pointUV, screenCoordinate, struct, uint, uniform, vec2, vec4, wgslFn,
+  attribute, color, float, Fn, getCurrentStack, glsl, glslFn, int, outputStruct, pointUV, screenCoordinate, struct, uint, uniform,
+  vec2, vec4, wgslFn,
 } from 'three/tsl';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
@@ -130,6 +131,43 @@ describe.each([
     expect(source).not.toMatch(/\bfragColor\b|@location\s*\(|layout\s*\(/);
   });
 
+  it('lowers color members, orders nested structs, and emits identical declarations once', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Sample = struct({ rgb: 'color' }, 'Sample');
+    const SameSample = struct({ rgb: 'color' }, 'Sample');
+    const Frame = struct({ payload: 'Sample' }, 'Frame');
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: () => vec4(
+        Frame({ payload: Sample({ rgb: color(0.25, 0.5, 0) }) }).get('payload').get('rgb')
+          .add(SameSample({ rgb: color(0, 0, 0) }).get('rgb')), 1) }],
+    ]);
+    const source = emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings });
+    expect(source.match(/struct Sample \{/g)).toHaveLength(1);
+    expect(source).toMatch(/^struct Sample \{[\s\S]+struct Frame \{/);
+    expect(source).toContain(language === 'glsl' ? 'vec3 rgb;' : 'rgb : vec3<f32>');
+  });
+
+  it('rejects conflicting declarations for the same struct name', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const First = struct({ red: 'float' }, 'Sample');
+    const Second = struct({ green: 'float' }, 'Sample');
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: () => vec4(First(float(1)).get('red'), Second(float(1)).get('green'), 0, 1) }],
+    ]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('conflicting declarations for struct Sample');
+  });
+
+  it('rejects atomic struct members in headless functions', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    const Atomic = struct({ count: { type: 'uint', atomic: true } }, 'Atomic');
+    const registry = new Map<string, SignalFunctionTransform>([
+      ['sample', { node: () => vec4(Atomic(uint(1)).get('count').toFloat(), 0, 0, 1) }],
+    ]);
+    expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
+      .toThrow('Signal struct Atomic cannot contain atomic members');
+  });
+
   it('rejects fragment output structs so the host controls outputs', () => {
     const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'outputs', type: 'src', inputs: [] }] };
     const registry = new Map<string, SignalFunctionTransform>([
@@ -137,6 +175,18 @@ describe.each([
     ]);
     expect(() => emitSignalFunction(graph, { language, layout, registry, bindings: frameBindings }))
       .toThrow('through host bindings');
+  });
+
+  it('keeps a named helper reusable after rejecting a fragment output struct', () => {
+    const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+    let writeOutputs = true;
+    const hostHelper = Fn(({ st }) => (writeOutputs ? outputStruct(vec4(st, 0, 1), vec4(0)) : vec4(st, 0, 1)))
+      .setLayout({ name: 'hostHelper', type: 'vec4', inputs: [{ name: 'st', type: 'vec2' }] });
+    const registry = new Map<string, SignalFunctionTransform>([['sample', { node: st => hostHelper(st) }]]);
+    const options = { language, layout, registry, bindings: frameBindings };
+    expect(() => emitSignalFunction(graph, options)).toThrow('through host bindings');
+    writeOutputs = false;
+    expect(emitSignalFunction(graph, options)).toMatch(/\bhostHelper\s*\(/);
   });
 
   it('uses the language-specific two-input arctangent', () => {
@@ -180,6 +230,18 @@ describe.each([
       bindings: p => ({ ...frameBindings(p), coordinates: pointUV }),
     })).toThrow('through host bindings');
   });
+});
+
+it('rejects a struct member declared only in a native GLSL helper', () => {
+  const graph: SignalGraph = { version: 1, swizzle: null, operations: [{ name: 'sample', type: 'src', inputs: [] }] };
+  const declaration = glsl('struct NativeSample { float value; };');
+  const nativeSample = glslFn('NativeSample nativeSample(vec2 st) { return NativeSample(st.x); }', [declaration]);
+  const Mixed = struct({ inner: 'NativeSample', value: 'float' }, 'Mixed');
+  const registry = new Map<string, SignalFunctionTransform>([
+    ['sample', { node: st => vec4(Mixed({ inner: nativeSample(st), value: st.x }).get('value'), st.y, 0, 1) }],
+  ]);
+  expect(() => emitSignalFunction(graph, { language: 'glsl', layout, registry, bindings: frameBindings }))
+    .toThrow('Signal struct Mixed requires a declared TSL member type: NativeSample');
 });
 
 it('rejects graphs that need browser-side updates or an unbound texture', () => {

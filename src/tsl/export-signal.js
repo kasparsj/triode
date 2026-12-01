@@ -6,6 +6,27 @@ import { asColor, compileSignal } from './signal-node.js';
 import { tslTransforms } from './transforms.js';
 
 const defaultRegistry = new Map(tslTransforms.map(transform => [transform.name, transform]));
+const structValueType = /^(?:bool|int|uint|float|color|[biu]?vec[234]|mat[234])$/;
+
+function getFunctionStructs(builder) {
+  // The full GLSL struct section also declares fragment outputs, which belong to the host.
+  const declarations = new Map();
+  for (const { name, members } of builder.structs.fragment) {
+    const mappedMembers = members.map(member => {
+      if (member.atomic) throw new TypeError(`Signal struct ${name} cannot contain atomic members`);
+      if (!structValueType.test(member.type) && !declarations.has(member.type)) {
+        throw new TypeError(`Signal struct ${name} requires a declared TSL member type: ${member.type}`);
+      }
+      return { ...member, type: builder.getType(member.type) };
+    });
+    const declaration = `struct ${name} {\n${builder.getStructMembers({ members: mappedMembers })}\n};\n`;
+    if (declarations.has(name) && declarations.get(name) !== declaration) {
+      throw new TypeError(`Signal function has conflicting declarations for struct ${name}`);
+    }
+    declarations.set(name, declaration);
+  }
+  return [...declarations.values()].join('');
+}
 
 // The host supplies its shader ABI through the function layout and node bindings.
 export function emitSignalFunction(graph, { language, layout, registry = defaultRegistry, bindings }) {
@@ -21,7 +42,6 @@ export function emitSignalFunction(graph, { language, layout, registry = default
   // AttributeNode otherwise substitutes a constant when geometry is absent.
   builder.hasGeometryAttribute = rejectRendererInput;
   builder.getFragCoord = rejectRendererInput;
-  builder.getOutputStructTypeFromNode = rejectRendererInput;
   builder.setShaderStage('fragment');
 
   const shader = Fn(parameters => {
@@ -37,13 +57,11 @@ export function emitSignalFunction(graph, { language, layout, registry = default
     const usesBuiltins = Object.values(builder.builtins).some(stage => (stage.size ?? stage.length) > 0);
     // PointUVNode emits gl_PointCoord directly, bypassing the builder's built-in tracking.
     const usesPointUV = [...builder.nodes].some(node => node.isPointUVNode);
-    if (builder.uniforms.fragment.length || builder.getAttributesArray().length || builder.varyings.length || usesBuiltins || usesPointUV)
+    const usesOutputStruct = builder.structs.fragment.some(struct => struct.output);
+    if (builder.uniforms.fragment.length || builder.getAttributesArray().length || builder.varyings.length ||
+        usesBuiltins || usesPointUV || usesOutputStruct)
       rejectRendererInput();
-    // The full GLSL struct section also declares fragment outputs, which belong to the host.
-    const structs = builder.structs.fragment.map(struct =>
-      `struct ${struct.name} {\n${builder.getStructMembers(struct)}\n};\n`,
-    ).join('');
-    return structs + builder.getCodes('fragment') + code;
+    return getFunctionStructs(builder) + builder.getCodes('fragment') + code;
   } finally {
     // Three keeps the active TSL stack in module state while building a function.
     setCurrentStack(incomingStack);
