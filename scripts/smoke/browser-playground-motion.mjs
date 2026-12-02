@@ -16,24 +16,47 @@ async function rehearse(backend, preset) {
   await page.addInitScript(() => {
     window.observeTriodePlayground = (runtime, host) => {
       const tick = runtime.tick.bind(runtime);
-      const mixIds = new WeakMap();
-      let nextMixId = 0;
+      const passIds = new WeakMap();
+      let nextPassId = 0;
+      const run = host.run;
+      let failReplacement = false;
+      window.failNextMotionReplacement = () => { failReplacement = true; };
+      host.run = (lease, evaluate, options) => {
+        if (!failReplacement) return run(lease, evaluate, options);
+        failReplacement = false;
+        return run(lease, scope => {
+          const render = scope.renderScene;
+          scope.renderScene = (_, output, settings) => render(scope.React.createElement(function FailedReplacement() {
+            scope.useFrame(() => { throw Error("replacement rehearsal error"); });
+            return null;
+          }), output, settings);
+          return evaluate(scope);
+        }, options);
+      };
+      let previousCamera;
+      const pose = camera => camera && [...camera.position.toArray(), ...camera.quaternion.toArray()];
+      const identify = passes => {
+        if (!passIds.has(passes)) passIds.set(passes, ++nextPassId);
+        return passIds.get(passes);
+      };
       runtime.tick = () => tick(0);
       window.motionSample = frames => {
         for (let i = 0; i < frames; i++) tick(1000 / 60);
         tick(0);
         const [mix, scene] = runtime.o;
-        if (!mixIds.has(mix.passes)) mixIds.set(mix.passes, ++nextMixId);
-        const pass = scene.passes[0];
-        const group = pass.scene.children.find(object => object.isGroup);
+        const camera = scene.passes[0]?.camera;
+        const group = scene.passes[0]?.scene?.children.find(object => object.isGroup);
+        if (group) previousCamera = camera;
         const canvas = document.createElement("canvas");
         canvas.width = runtime.canvas.width;
         canvas.height = runtime.canvas.height;
         canvas.getContext("2d").drawImage(runtime.canvas, 0, 0);
-        return { renderer: runtime.rendering, scene: host.inspect(scene).commit, group: group.uuid,
-          mix: mixIds.get(mix.passes), display: runtime.output.label,
-          pose: [...pass.camera.position.toArray(), ...pass.camera.quaternion.toArray()], camera: pass.camera.uuid,
-          x: group.rotation.x, y: group.rotation.y, size: group.scale.x, time: runtime.synth.time,
+        return { renderer: runtime.rendering, scene: host.inspect(scene).commit, group: group?.uuid,
+          mix: identify(mix.passes), display: runtime.output.label,
+          pose: pose(camera), camera: camera?.uuid,
+          x: group?.rotation.x, y: group?.rotation.y, size: group?.scale.x, time: runtime.synth.time,
+          outputPasses: scene.passes.length, outputGraph: identify(scene.passes),
+          previousPose: pose(previousCamera), mixPose: pose(mix.passes[0]?.camera),
           image: canvas.toDataURL("image/png").split(",")[1] };
       };
     };
@@ -42,6 +65,7 @@ async function rehearse(backend, preset) {
   url.searchParams.set("example", preset + "-jsx");
   if (backend === "webgl2") url.searchParams.set("backend", backend);
   await page.goto(url.href);
+  page.on("dialog", dialog => dialog.accept());
   const editor = page.getByLabel("Scene cue");
   const status = page.locator("#status");
   await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Scene committed"));
@@ -143,6 +167,48 @@ async function rehearse(backend, preset) {
   assert.notEqual(continued.pixels, rejected.pixels);
   await spin.press("Home");
   near((await sample("restopped", 12)).y, continued.y);
+  const picker = page.getByRole("combobox", { name: "Example", exact: true });
+  async function publish(action, expected = "Scene committed") {
+    const before = await status.textContent();
+    await action();
+    await page.waitForFunction(({ before, expected }) => {
+      const text = document.querySelector("#status").textContent;
+      return text !== before && text.includes(expected);
+    }, { before, expected });
+  }
+  const boxId = "textured-box-jsx";
+  await publish(() => page.getByRole("button", { name: "Reset sketch", exact: true }).click());
+  const owned = await sample("picker-owned", 6);
+  await page.evaluate(() => window.failNextMotionReplacement());
+  await publish(() => picker.selectOption(boxId), "replacement rehearsal error");
+  const failed = await sample("picker-rejected", 6);
+  assert.equal(failed.scene, owned.scene);
+  assert.equal(failed.outputGraph, owned.outputGraph);
+  assert.ok(failed.y > owned.y);
+
+  // The rejected selection already changed the picker to Box. Reset runs its stock cue again.
+  await publish(() => page.getByRole("button", { name: "Reset sketch", exact: true }).click());
+  const replaced = await sample("picker-replaced");
+  assert.equal(replaced.scene, undefined);
+  assert.equal(replaced.outputPasses, 0);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 25, box.y + box.height / 2 + 20, { steps: 4 });
+  await page.mouse.up();
+  const dragged = await sample("picker-dragged", 3);
+  assert.deepEqual(dragged.previousPose, replaced.previousPose);
+  assert.notDeepEqual(dragged.mixPose, replaced.mixPose);
+
+  await publish(() => picker.selectOption(preset + "-jsx"));
+  const disjoint = "solid(0.2, 0.1, 0.3).out(o1);";
+  await run(disjoint, disjoint);
+  const independent = await sample("picker-independent");
+  assert.equal(independent.outputPasses, 1);
+  await publish(() => picker.selectOption(boxId));
+  const preserved = await sample("picker-preserved");
+  assert.equal(preserved.outputGraph, independent.outputGraph);
+  assert.equal(preserved.outputPasses, 1);
+
   await writeFile(path.join(directory, preset + "-" + backend + ".json"), JSON.stringify(records, null, 2));
   console.log(preset, backend, "passed");
   await page.close();

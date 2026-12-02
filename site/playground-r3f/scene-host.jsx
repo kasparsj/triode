@@ -354,6 +354,17 @@ export async function createSceneHost(runtime, onError) {
 
   const valueOf = (value) => typeof value === 'function' ? value() : value;
 
+  function Spin({ target, x = 0, y = 0, z = 0 }) {
+    useCueFrame((_, dt) => {
+      const object = target.current;
+      if (!object) return;
+      object.rotation.x += valueOf(x) * dt;
+      object.rotation.y += valueOf(y) * dt;
+      object.rotation.z += valueOf(z) * dt;
+    });
+    return null;
+  }
+
   function Motion({ children, name, ...props }) {
     const group = React.useRef(null);
     const phase = React.useRef({ x: 0, y: 0 });
@@ -376,17 +387,6 @@ export async function createSceneHost(runtime, onError) {
       return () => { if (candidate.motion === slot) candidate.motion = null; };
     }, [candidate, children, apply]);
     return <group name={name} ref={group}>{children}</group>;
-  }
-
-  function Spin({ target, x = 0, y = 0, z = 0 }) {
-    useCueFrame((_, dt) => {
-      const object = target.current;
-      if (!object) return;
-      object.rotation.x += valueOf(x) * dt;
-      object.rotation.y += valueOf(y) * dt;
-      object.rotation.z += valueOf(z) * dt;
-    });
-    return null;
   }
 
   function PointerFollow({ height = 0, scale = 0.01 }) {
@@ -603,13 +603,14 @@ export async function createSceneHost(runtime, onError) {
 
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
-      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, Motion, PointerFollow,
+      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, PointerFollow,
       Stack, Circle, Place, writeInstances,
     });
     function claim(destination) {
       lease.claim(destination);
       if (job.finished || !job.evaluating) throw new Error('Managed writes require a new cue');
     }
+    scope.Motion = Motion;
     scope.liveParam = (name, output = runtime.o[0]) => {
       if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode parameter output');
       claim(output.label);
@@ -958,7 +959,8 @@ export async function createSceneHost(runtime, onError) {
         }
         if (publishesPreset && replacePreset) {
           job.retiredOutputs = [...presetOwners].filter(([output, owner]) =>
-            !job.graphs.has(output) && owner !== preset && (owner.reference || preset.reference))
+            !job.graphs.has(output) && owner !== preset &&
+            (owner.reference || preset.reference || owner.retireOnPresetSwitch))
             .map(([output, owner]) => ({ output, owner, passes: output.passes }));
         }
         const candidates = [...job.graphs.values()].flatMap(({ candidate }) => candidate ? [candidate] : []);

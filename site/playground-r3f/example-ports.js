@@ -16,6 +16,10 @@ function port(id, code, controls = {}, extraParams = []) {
   return { ...original, id: id + '-jsx', code, params: [...params, ...extraParams] };
 }
 
+function motionPort(id, code) {
+  return { ...port(id, code), retireOnPresetSwitch: true };
+}
+
 const lighting = `
     <ambientLight color={0x404040} intensity={0.1} />
     <hemisphereLight args={[0x0077ff, 0xffffff, 0.5]} position={[0, 50, 0]} />
@@ -62,7 +66,7 @@ renderScene(
 
 render(o0);
 `),
-  port('torus-pulse', `
+  motionPort('torus-pulse', `
 const spin = liveParam("spin", o1);
 const pulse = liveParam("pulse", o1);
 renderScene(
@@ -184,7 +188,7 @@ render(o0);
     { name: 'terrainDots', label: 'Terrain dots', min: 0, max: 1, step: 1, value: 0,
       options: [{ value: 0, label: 'Painted band' }, { value: 1, label: 'Original dots' }] },
   ]),
-  port('orbit-cluster', `
+  motionPort('orbit-cluster', `
 const count = Math.max(1, Math.floor(params.count));
 const colors = Array.from({ length: count }, (_, i) =>
   new THREE.Color().setHSL((i * 0.61803398875 + 0.07) % 1, 0.7, 0.55));
