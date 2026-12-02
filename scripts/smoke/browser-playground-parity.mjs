@@ -387,6 +387,23 @@ try {
   assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0] * 0.85,
     "a higher fade darkens accumulated strokes");
 
+  const pointsFirst = await presetSnapshot(
+    page, site, "points-trail-jsx", {}, "Scene committed", "points-first-frame",
+    { frames: 1, dimensions: [351, 263] },
+  );
+  assert.ok(pointsFirst.image.visible > 100 && pointsFirst.image.visible < 351 * 263 * 0.2,
+    "Points Trail draws individual points on frame one");
+  const pointTrails = [];
+  for (const trail of [0.04, 0.12]) {
+    const { image } = await presetSnapshot(
+      page, site, "points-trail-jsx", { trail }, "Scene committed", "points-trail-" + trail,
+      { frames: 60, dimensions: [351, 263] },
+    );
+    pointTrails.push(image);
+  }
+  assert.ok(pointTrails[1].rgbSum[2] < pointTrails[0].rgbSum[2] * 0.85,
+    "Points Trail responds below the maximum Trail setting");
+
   await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
     { dimensions: lineArchive.image.dimensions });
   const retainedOutputCamera = () => page.evaluate(() => {
@@ -450,7 +467,7 @@ try {
   assert.deepEqual((await stageSample()).corner, terrainCorner, "Rejected trail cue leaves the terrain history on screen");
 
   const trailSwitch = {};
-  for (const id of ["line-loop-thread-jsx", "dots-storm-jsx"]) {
+  for (const id of ["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]) {
     await selectPreset("terrain-displacement-jsx");
     await selectPreset(id);
     trailSwitch[id] = await stageSample();
@@ -572,7 +589,7 @@ try {
       page, site, example, defaults, "Scene committed", original + "-candidate",
       { dimensions: old.image.dimensions },
     );
-    if (["terrain-displacement-jsx", "instanced-columns-jsx", "line-loop-thread-jsx", "dots-storm-jsx"].includes(example)) {
+    if (["terrain-displacement-jsx", "instanced-columns-jsx", "line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"].includes(example)) {
       const expected = params.map(({ name, min, max, step, value }) => ({
         id: "param-" + name, min: String(min), max: String(max), step: String(step), value: String(value),
       }));
@@ -732,6 +749,7 @@ try {
     bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
     lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse },
     dotsStorm: { firstFrame: dotsFirst.image, largeFirstFrame: dotsLarge.image, longerTrail: dotsLonger.image, shorterTrail: dotsShorter.image },
+    pointsTrail: { firstFrame: pointsFirst.image, trailResponse: pointTrails },
     terrainTextureCamera: { before: columnsCamera, after: terrainTextureCamera }, trailSwitch, columnDepths,
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },

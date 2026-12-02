@@ -1,5 +1,11 @@
 # Gallery visual fidelity
 
+## Points Trail follow-up
+
+[Points Trail before and after at 351 × 263 embedded and 1200 × 900 native fullscreen](points-trail-tuning.jpg)
+
+The preset starts with a smaller grid and dot sizes, moves the points faster, and increases the effective fade across the existing Trail range. The cyan-to-violet palette uses the grid coordinates and keeps Saturation adjustable. The dot layer now draws before feedback, and switching to the preset starts with clean history after the cue commits.
+
 ## Latest tuning after local testing
 
 - [Previous and tuned presets in the embedded stage and native fullscreen](responsive-tuning.jpg)

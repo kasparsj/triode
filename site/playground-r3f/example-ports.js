@@ -98,20 +98,34 @@ render(o2);
   }),
   port('points-trail', `
 const position = solid(
-  noise(1).map(-1, 1, -0.1, 1.1),
-  noise(2).map(-1, 1, -0.1, 1.1),
+  noise(1, 0.24).map(-1, 1, -0.1, 1.1),
+  noise(2, 0.28).map(-1, 1, -0.1, 1.1),
 );
+const colors = (st) => {
+  const phase = st.x.mul(0.7).add(st.y.mul(0.3));
+  const color = TSL.mix(TSL.vec3(0.15, 0.72, 0.96), TSL.vec3(0.76, 0.2, 0.94), phase);
+  const gray = TSL.dot(color, TSL.vec3(0.2125, 0.7154, 0.0721));
+  return TSL.vec4(TSL.mix(TSL.vec3(gray), color, params.colorSat).clamp(0, 1), 1);
+};
 renderScene(
   <TriodeGrid style="dots" width={params.grid} height={params.grid}
     positionSignal={position}
     size={noise(0.6).map(-1, 1, params.sizeMin, params.sizeMax)}
-    colorSignal={cnoise(1000).saturate(params.colorSat)} />,
+    sizeScale={TSL.viewportSize.x.min(TSL.viewportSize.y).div(TSL.screenDPR).div(480).max(0.75)}
+    colorSignal={colors} />,
   o1,
   { orthographic: "viewport" },
 );
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
-render(o0);
-`),
+const fade = 2.2 * params.trail;
+src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
+render(o2);
+`, {
+    grid: { value: 60 },
+    sizeMin: { value: 1.5 },
+    sizeMax: { value: 5.5 },
+    colorSat: { value: 1.4 },
+    trail: { value: 0.08 },
+  }),
   port('terrain-displacement', `
 // In the standalone texture the dots occupy the lower band.
 const dots = solid(

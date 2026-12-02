@@ -30,6 +30,7 @@ const reviewedParameterPresets = new Map([
 const trailHistory = new Map([
   ["line-loop-thread-jsx", "o2"],
   ["dots-storm-jsx", "o2"],
+  ["points-trail-jsx", "o2"],
 ]);
 const PARAMETER_UPDATE_INTERVAL = 80;
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
