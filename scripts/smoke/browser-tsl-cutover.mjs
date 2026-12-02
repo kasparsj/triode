@@ -10,8 +10,8 @@ const results = {};
 const mode = process.env.TRIODE_CUTOVER_MODE;
 const modes = mode ? [mode] : ['native', 'forced', 'unavailable', 'startup-failure'];
 const raw = "setFunction({ name: 'archiveColor', type: 'src', inputs: [], glsl: 'return vec4(0.2, 0.6, 0.9, 1.0);' });\narchiveColor().out(o0);";
-const shared = 'solid(params.spin / 4, 0, 0, 1).out(o1); render(o1);';
-const example = 'mixed-sketch';
+const shared = 'solid(params.frequency / 24, 0, 0, 1).out(o1); render(o1);';
+const example = 'textured-box-jsx';
 const viewport = { width: 1000, height: 780 };
 
 async function status(page, expected) {
@@ -48,7 +48,7 @@ async function openArchivedSketch(page, archive, sketch, params) {
   await status(page, 'Shared sketch loaded');
   const editor = page.getByRole('textbox', { name: 'Scene cue' });
   assert.equal(await editor.inputValue(), sketch);
-  assert.equal(Number(await page.getByRole('spinbutton', { name: 'Spin value' }).inputValue()), params.spin);
+  assert.equal(Number(await page.getByRole('spinbutton', { name: 'Frequency value' }).inputValue()), params.frequency);
   await editor.press('Control+Shift+Enter');
   await status(page, 'Scene committed');
   return sample(page);
@@ -72,7 +72,7 @@ try {
       const url = new URL(root);
       if (selected === 'forced') url.searchParams.set('backend', 'webgl2');
       if (selected === 'startup-failure') {
-        url.search = new URLSearchParams({ example, code: shared, params: '{"spin":3}' });
+        url.search = new URLSearchParams({ example, code: shared, params: '{"frequency":18}' });
       }
       await page.goto(url.href);
       const editor = page.getByRole('textbox', { name: 'Scene cue' });
@@ -103,7 +103,7 @@ try {
       if (selected === 'native') assert.equal(setup.rendering.adapter.isFallbackAdapter, false);
       if (noGpu) assert.equal(setup.webgpu, false);
       await editor.fill(shared);
-      await page.getByRole('spinbutton', { name: 'Spin value' }).fill('3');
+      await page.getByRole('spinbutton', { name: 'Frequency value' }).fill('18');
       await page.getByRole('button', { name: 'Run', exact: true }).click();
       await status(page, 'Scene committed');
       const pixel = await sample(page);
@@ -112,12 +112,12 @@ try {
       const archiveLink = page.getByRole('link', { name: 'Open GLSL archive' });
       const archiveUrl = new URL(await archiveLink.getAttribute('href'), page.url());
       assert.equal(archiveUrl.searchParams.get('code'), shared);
-      assert.equal(archiveUrl.searchParams.get('params'), '{"spin":3}');
+      assert.equal(archiveUrl.searchParams.get('params'), '{"frequency":18}');
       const manifest = await (await page.request.get(new URL('../archive-manifest.json', archiveUrl).href)).json();
       assert.equal(manifest.revision, '9c9603c79159d315a487dbcfda5f6b5a09d194e4');
       const archivePage = await context.newPage();
-      const archivedShared = await openArchivedSketch(archivePage, archiveUrl, shared, { spin: 3 });
-      const archivedRaw = await openArchivedSketch(archivePage, archiveUrl, raw, { spin: 1.5 });
+      const archivedShared = await openArchivedSketch(archivePage, archiveUrl, shared, { frequency: 18 });
+      const archivedRaw = await openArchivedSketch(archivePage, archiveUrl, raw, { frequency: 12 });
       assert.deepEqual(archivedShared, pixel);
       assert.ok(archivedRaw.every((value, index) => Math.abs(value - [51, 153, 230, 255][index]) <= 1), JSON.stringify(archivedRaw));
       const source = await archivePage.locator('script[type="module"]').getAttribute('src');
