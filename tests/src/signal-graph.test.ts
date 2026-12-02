@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { transformDefinitions } from '../../src/graph/definitions.js';
 import { createSignalFactory } from '../../src/graph/signal.js';
 
 const signal = { name: 'signal', type: 'vec4', default: [0, 0, 0, 0] };
@@ -34,6 +35,84 @@ describe('renderer-independent signals', () => {
         ] },
       ],
     });
+  });
+
+  it('appends each original coordinate operation once when composing a chain with itself', () => {
+    const { generators: { sin, solid } } = createSignalFactory(transformDefinitions);
+    const chain = sin([2, 3]).rotate(12).modulate(solid(1), 0.4);
+    const { operations } = chain.toGraph();
+    const append = chain.append.bind(chain);
+    const appendSpy = vi.spyOn(chain, 'append').mockImplementation((definition, args) => {
+      // Bound the old self-append loop so a regression fails without exhausting memory.
+      if (appendSpy.mock.calls.length > operations.length) throw new Error('st() exceeded the source length');
+      return append(definition, args);
+    });
+
+    expect(chain.st(chain)).toBe(chain);
+    expect(chain.toGraph().operations).toEqual([...operations, ...operations]);
+  });
+
+  it('leaves the destination untouched when a source operation fails coordinate validation', () => {
+    const { generators: { rotate, solid } } = createSignalFactory(transformDefinitions);
+    const target = solid(0.5).rotate(12);
+    const before = target.toGraph();
+
+    expect(() => target.st(rotate(7).invert())).toThrow('st() accepts coordinate transforms');
+    expect(target.toGraph()).toEqual(before);
+  });
+
+  it('snapshots nested vector sequences while retaining live callbacks and texture identity', () => {
+    const { generators: { solid3, src } } = createSignalFactory(transformDefinitions);
+    const evaluate = ({ time }) => time;
+    const ease = progress => progress;
+    const component = Object.assign([0.1, 0.9], { _speed: 2, _smooth: 0.5, _ease: ease, _offset: 0.25 });
+    const rgb = [component, evaluate, 0.5];
+    const reference = { isTexture: true };
+    const chain = solid3(rgb).blend(src(reference));
+    const graph = chain.toGraph();
+
+    component[0] = 0.2;
+    component._speed = 4;
+    rgb[2] = 0.7;
+
+    const literal = graph.operations[0].inputs[0].value;
+    expect(literal.kind).toBe('constant');
+    const [snapshot, callback, blue] = literal.value;
+    expect([...snapshot]).toEqual([0.1, 0.9]);
+    expect(snapshot).not.toBe(component);
+    expect(snapshot._speed).toBe(2);
+    expect(snapshot._smooth).toBe(0.5);
+    expect(snapshot._offset).toBe(0.25);
+    expect(snapshot._ease).toBe(ease);
+    expect(callback).toBe(evaluate);
+    expect(blue).toBe(0.5);
+    expect(graph.operations[1].inputs[0].value.graph.operations[0].inputs[0].value.reference).toBe(reference);
+
+    const latest = chain.toGraph().operations[0].inputs[0].value.value;
+    expect([...latest[0], latest[2]]).toEqual([0.2, 0.9, 0.7]);
+  });
+
+  it('snapshots nested scalar sequence values and array fallbacks', () => {
+    const fallback = [0.2, 0.4];
+    const { generators: { sample } } = createSignalFactory([{
+      name: 'sample',
+      type: 'src',
+      inputs: [amount, { name: 'vector', type: 'vec2', default: fallback }],
+    }]);
+    const ease = progress => progress;
+    const values = Object.assign([[0.1, 0.9]], { _speed: 2, _ease: ease });
+    const evaluate = () => [0.3, 0.7];
+    const chain = sample(values, evaluate);
+    const graph = chain.toGraph();
+
+    values[0][0] = 0.6;
+    values._speed = 3;
+    fallback[0] = 0.8;
+
+    expect(graph.operations[0].inputs.map(input => input.value)).toEqual([
+      { kind: 'sequence', values: [[0.1, 0.9]], settings: { _speed: 2, _ease: ease }, fallback: 0.5 },
+      { kind: 'dynamic', evaluate, fallback: [0.2, 0.4] },
+    ]);
   });
 
   it('rejects signal cycles but allows a repeated input', () => {
