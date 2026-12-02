@@ -29,6 +29,7 @@ renderScene(
   o1,
   { cameraPosition: [2, 2, 3], clearAlpha: 1 },
 );
+
 renderScene(
   <mesh>
     <sphereGeometry args={[params.radius, 64, 32]} />
@@ -37,6 +38,7 @@ renderScene(
   o2,
   { cameraPosition: [2, 2, 3], controls: true },
 );
+
 render(o2);
 `),
   port('textured-box', `
@@ -121,20 +123,29 @@ src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
 render(o0);
 `),
   port('terrain-displacement', `
-fbm(params.noiseScale, [0.2, 0.5, 0.1]).out(o1);
+const dots = solid(snoise(10), snoise(20)).map(-1, 1, 0, 1);
+renderScene(<>
+  <color attach="background" args={[1, 1, 1]} />
+  <TriodeGrid style="dots" width={500} height={500} positionSignal={dots}
+    size={2} colorSignal={solid(0, 0, 1)} />
+</>, o1, { orthographic: "viewport" });
+
+fbm(params.noiseScale, [0.5, -2]).out(o2);
+
 renderScene(
   <>
     ${lighting}
     <fog attach="fog" args={[0xffffff, 0.1, 100]} />
     <mesh rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[2.4, 2.4, params.detail, params.detail]} />
-      <DisplacedMaterial source={o1} amount={params.displacement} wireframe={Boolean(params.wireframe)} />
+      <planeGeometry args={[2, 2, params.detail, params.detail]} />
+      <DisplacedMaterial source={o2} color={o1} amount={params.displacement} wireframe={Boolean(params.wireframe)} />
     </mesh>
   </>,
-  o2,
-  { cameraPosition: [0, 4.8, 3.6], controls: true },
+  o0,
+  { cameraPosition: [0, 5, 3], orthographic: "viewport", controls: true },
 );
-render(o2);
+
+render(o0);
 `),
   port('orbit-cluster', `
 const group = React.createRef();
@@ -287,31 +298,56 @@ src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
 render(o0);
 `),
   port('repeat-plane', `
-function RepeatPlane() {
-  const texture = React.useMemo(() => {
-    const size = Math.max(1, Math.floor(params.texSize));
-    // Keep the pattern stable when another parameter changes.
-    const pixels = new Uint8Array(size * size);
-    let seed = 134;
-    for (let i = 0; i < pixels.length; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
-      pixels[i] = seed >>> 24;
-    }
-    const map = new THREE.DataTexture(pixels, size, size, THREE.RedFormat);
-    map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.needsUpdate = true;
-    return map;
-  }, []);
-  React.useLayoutEffect(() => () => texture.dispose(), [texture]);
-  return <mesh>
-    <planeGeometry args={[2.2, 2.2]} />
-    <TriodeMaterial signal={src(texture).scale(1, 1 / params.repeatX, 1 / params.repeatY, 0, 0)
-      .blend(osc(params.freq, 0.08, 0.2), params.mixAmt)} />
-  </mesh>;
-}
-renderScene(<RepeatPlane />, o0, { cameraPosition: [0, 0, 4.1], controls: true });
+const size = Math.floor(params.texSize);
+let seed = 134;
+const pixels = Uint8Array.from({ length: size * size }, () => {
+  seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+  return seed >>> 24;
+});
+const tile = dataTexture(pixels, { width: size, height: size, filter: "nearest", wrap: "repeat", flipY: false });
+src(tile).scale(1, 1 / params.repeatX, 1 / params.repeatY, 0, 0).out(o1);
+
+renderScene(<mesh>
+  <planeGeometry args={[2.2, 2.2]} />
+  <TriodeMaterial signal={src(o1).blend(osc(params.freq, 0.08, 0.2), params.mixAmt)} />
+</mesh>, o0, { cameraPosition: [0, 0, 4.1], controls: true });
+
 render(o0);
 `),
+  {
+    id: 'squares-sky-jsx',
+    label: 'Squares Sky',
+    params: [],
+    code: `const x = Uint8Array.from({ length: 500 * 500 }, () => Math.floor(Math.random() * 256));
+src(dataTexture(x, { width: 500, height: 500, filter: "nearest", wrap: "clamp", flipY: false })).out(o1);
+
+const y = Uint8Array.from({ length: 500 * 500 }, () => Math.floor(Math.random() * 256));
+src(dataTexture(y, { width: 500, height: 500, filter: "nearest", wrap: "clamp", flipY: false })).out(o2);
+
+const position = solid(src(o1).x, src(o2).x);
+renderScene(<TriodeGrid style="squares" width={500} height={1} positionSignal={position}
+  size={noise().mult(10)} colorSignal={solid(1, 1, 1)} />, o3, { orthographic: "viewport" });
+
+solid(0).layer(src(o3)).scrollY(0, -0.1).out(o0);
+
+render(o0);`,
+  },
+  {
+    id: 'dots-storm-scroll-jsx',
+    label: 'Scrolling Dots Storm',
+    params: [],
+    code: `const y = Uint8Array.from({ length: 50 * 50 }, () => Math.floor(Math.random() * 256));
+src(dataTexture(y, { width: 50, height: 50, filter: "nearest", wrap: "clamp", flipY: false })).out(o1);
+
+const position = solid(noise(100).map(-1, 1, 0, 1), src(o1).x);
+renderScene(<TriodeGrid style="dots" width={20} height={20} positionSignal={position}
+  size={noise().mult(10)} colorSignal={cnoise(1000, 0.1).brightness()} />,
+  o2, { orthographic: "viewport" });
+
+solid(0).layer(src(o2)).scrollY(0, -0.1).out(o0);
+
+render(o0);`,
+  },
   playgroundExamples.find((example) => example.id === 'feedback-kaleid'),
   {
     id: 'dots-noise-jsx',

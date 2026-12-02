@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Line, LineSegments } from 'three';
+import { Line, LineSegments, RenderTarget } from 'three';
 import { createSignalFactory } from '../../src/graph/index.js';
-import { createSignalGrid } from '../../src/tsl/scene-material.js';
+import { createDisplacedMaterial, createSignalGrid } from '../../src/tsl/scene-material.js';
 import { tslTransforms } from '../../src/tsl/transforms.js';
 
 const generator = createSignalFactory(tslTransforms);
@@ -67,5 +67,38 @@ it.each([[undefined, true], [false, false]])('uses depthTest=%s for points', (de
     expect(points.object.material.depthTest).toBe(expected);
   } finally {
     points.dispose();
+  }
+});
+
+it('samples live height and color textures independently', () => {
+  const heightTarget = new RenderTarget(2, 2);
+  const colorTarget = new RenderTarget(2, 2);
+  const heightNext = new RenderTarget(2, 2);
+  const colorNext = new RenderTarget(2, 2);
+  let height = heightTarget.texture;
+  let color = colorTarget.texture;
+  const source = { getTexture: () => height };
+  const paint = { getTexture: () => color };
+  const unpainted = createDisplacedMaterial(source, 1, true);
+  const { material, update } = createDisplacedMaterial(source, 1, false, paint);
+  function readTextures(node) {
+    const textures = new Set();
+    node.traverse((child) => { if (child.isTextureNode) textures.add(child.value); });
+    return [...textures];
+  }
+  try {
+    expect(unpainted.material.colorNode).toBeNull();
+    expect(unpainted.material.wireframe).toBe(true);
+    expect(readTextures(material.positionNode)).toEqual([height]);
+    expect(readTextures(material.colorNode)).toEqual([color]);
+    height = heightNext.texture;
+    color = colorNext.texture;
+    update();
+    expect(readTextures(material.positionNode)).toEqual([heightNext.texture]);
+    expect(readTextures(material.colorNode)).toEqual([colorNext.texture]);
+  } finally {
+    unpainted.material.dispose();
+    material.dispose();
+    for (const target of [heightTarget, colorTarget, heightNext, colorNext]) target.dispose();
   }
 });

@@ -61951,12 +61951,19 @@ var<${access}> ${name} : ${structName};`;
     options2 = parseDataOptions(data2, options2, defaults);
     data2 = adjustData(data2, options2);
     checkFormat(data2, options2);
-    const numChannels = formats.indexOf(options2.format) + 1;
+    const numChannels = formats.lastIndexOf(options2.format) + 1;
     if (data2.length > options2.width * options2.height * options2.depth * numChannels) {
       data2 = data2.slice(0, options2.width * options2.height * options2.depth * numChannels);
     }
     return { data: data2, options: options2 };
   };
+  function createDataTexture(data_, options_ = {}) {
+    const { data: data2, options: options2 } = parseDataAndOptions(data_, options_, { generateMipmaps: false });
+    const texture2 = new DataTexture(data2, options2.width, options2.height, options2.format, options2.type);
+    texture2.flipY = options2.flipY ?? false;
+    setAttributes$1(texture2, options2);
+    return texture2;
+  }
   const data = (data_, options_ = {}) => {
     const { data: data2, options: options2 } = parseDataAndOptions(data_, options_, {
       generateMipmaps: false
@@ -62187,6 +62194,7 @@ var<${access}> ${name} : ${structName};`;
   const tx = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
     __proto__: null,
     atlas,
+    createDataTexture,
     data,
     dataArray,
     fbo,

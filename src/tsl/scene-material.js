@@ -8,7 +8,7 @@ import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smooth
 import { GridGeometry } from '../lib/GridGeometry.js';
 import { resolveTexture } from '../output.js';
 import { Signal } from '../graph/index.js';
-import { asColor, compileSignal } from './signal-node.js';
+import { asColor, compileSignal, samplerColor } from './signal-node.js';
 
 function bindSignal(runtime, signal, coordinates, output, registry = runtime.generator.registry) {
   return compileSignal(signal.toGraph(), signal.factory?.registry ?? registry, {
@@ -26,13 +26,26 @@ export function createHydraMaterial(runtime, signal, { lighting, output } = {}) 
   return { material, update: compiled.update };
 }
 
-export function createDisplacedMaterial(source, amount, wireframe) {
-  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
+function materialTexture(source) {
+  const image = resolveTexture(source);
   const coordinates = uv();
-  const height = texture(source.getTexture(), vec2(coordinates.x, coordinates.y.oneMinus()))
-    .setUpdateMatrix(false);
+  const y = image.isRenderTargetTexture || image.isFramebufferTexture ? coordinates.y.oneMinus() : coordinates.y;
+  return texture(image, vec2(coordinates.x, y)).setUpdateMatrix(false);
+}
+
+export function createDisplacedMaterial(source, amount, wireframe, color) {
+  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
+  const height = materialTexture(source);
+  const paint = color == null ? null : materialTexture(color);
   material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
-  return { material, update() { height.value = source.getTexture(); } };
+  if (paint) material.colorNode = samplerColor(paint, paint.value.format).rgb;
+  return {
+    material,
+    update() {
+      height.value = resolveTexture(source);
+      if (paint) paint.value = resolveTexture(color);
+    },
+  };
 }
 
 function closeLoop(position) {

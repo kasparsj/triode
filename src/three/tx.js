@@ -132,11 +132,20 @@ const parseDataAndOptions = (data, options, defaults = {}) => {
     options = parseDataOptions(data, options, defaults);
     data = adjustData(data, options);
     checkFormat(data, options);
-    const numChannels = formats.indexOf(options.format) + 1;
+    const numChannels = formats.lastIndexOf(options.format) + 1;
     if (data.length > options.width * options.height * options.depth * numChannels) {
         data = data.slice(0, options.width * options.height * options.depth * numChannels);
     }
     return {data, options};
+}
+
+// Used by scoped callers that own the lifetime of each allocation.
+export function createDataTexture(data_, options_ = {}) {
+    const {data, options} = parseDataAndOptions(data_, options_, {generateMipmaps: false});
+    const texture = new THREE.DataTexture(data, options.width, options.height, options.format, options.type);
+    texture.flipY = options.flipY ?? false;
+    setAttributes(texture, options);
+    return texture;
 }
 
 const data = (data_, options_ = {}) => {

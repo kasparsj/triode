@@ -7,6 +7,8 @@ import { createMipmappedSampler, ScenePass } from './scene-pass.js';
 import { stageCandidateFrame, validateCandidateFrame } from './output-frame.js';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { normalizeOutput } from '../../src/graph/signal.js';
+import { resolveTexture } from '../../src/output.js';
+import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
 import { createDisplacedMaterial, createHydraMaterial, createSignalGrid } from '../../src/tsl/scene-material.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
@@ -133,6 +135,7 @@ export async function createSceneHost(runtime, onError) {
   const waiting = new Set();
   const sourceOwners = new Map();
   const textureOwners = new Map();
+  const scopedDataTextures = new WeakMap();
   const cueTargets = new WeakSet();
   const functionTextures = new WeakMap();
   const functions = new Map();
@@ -363,10 +366,10 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.object} />;
   }
 
-  function DisplacedMaterial({ source, amount, wireframe }) {
+  function DisplacedMaterial({ source, amount, wireframe, color }) {
     const { pass } = React.useContext(SceneCandidate);
-    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe),
-      [source, amount, wireframe]);
+    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe, color),
+      [source, amount, wireframe, color]);
     useSceneResource(pass, resource);
     return <primitive object={resource.material} attach="material" />;
   }
@@ -382,6 +385,47 @@ export async function createSceneHost(runtime, onError) {
     job.graphs.set(output, graph);
   }
 
+  function holdDataTexture(job, texture, readers) {
+    if (!scopedDataTextures.has(texture)) return;
+    if (!scopedDataTextures.get(texture)) throw new Error('Data texture has retired. Create it in the producer cue.');
+    job.provisionalTextures.add(texture);
+    readers?.add(texture);
+  }
+
+  function holdRenderTarget(job, target) {
+    job.targets.add(target);
+    job.provisionalTextures.add(target);
+  }
+
+  function holdSignalTextures(job, graph, readers) {
+    for (const { inputs } of graph.operations) {
+      for (const { value } of inputs) {
+        if (value.kind === 'signal') holdSignalTextures(job, value.graph, readers);
+        if (value.kind === 'texture') holdDataTexture(job, resolveTexture(value.reference), readers);
+      }
+    }
+  }
+
+  function holdSceneTextures(job, graph) {
+    const readers = graph.textures = new Set();
+    const visited = new Set();
+    const visitAttribute = (attribute) => {
+      if (attribute?.isTexture) holdDataTexture(job, attribute, readers);
+      if (!attribute?.isNode || visited.has(attribute)) return;
+      visited.add(attribute);
+      if (attribute.isTextureNode) holdDataTexture(job, attribute.value, readers);
+      for (const child of attribute.getChildren()) visitAttribute(child);
+    };
+    graph.candidate.scene.traverse((object) => {
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (!material || visited.has(material)) continue;
+        visited.add(material);
+        Object.values(material).forEach(visitAttribute);
+      }
+    });
+  }
+
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial,
@@ -390,13 +434,23 @@ export async function createSceneHost(runtime, onError) {
       lease.claim(destination);
       if (job.finished || !job.evaluating) throw new Error('Managed writes require a new cue');
     }
+    scope.dataTexture = (data, options) => {
+      lease.signal.throwIfAborted();
+      if (!job.evaluating) throw new Error('Data textures must be created during cue evaluation');
+      const texture = createDataTexture(data, options);
+      scopedDataTextures.set(texture, true);
+      holdDataTexture(job, texture);
+      return texture;
+    };
     function bindGenerator(name, generate) {
       scope[name] = (...args) => {
         const chain = generate(...args);
         const trackTextures = (definition, inputs) => {
-          for (const target of functionTextures.get(definition.node) ?? []) job.targets.add(target);
+          for (const target of functionTextures.get(definition.node) ?? []) holdRenderTarget(job, target);
           for (const input of inputs) {
-            if (input?.isTexture && cueTargets.has(input.renderTarget)) job.targets.add(input.renderTarget);
+            if (input?.isTexture && cueTargets.has(input.renderTarget)) {
+              holdRenderTarget(job, input.renderTarget);
+            }
           }
         };
         trackTextures(chain.steps[0].definition, args);
@@ -405,19 +459,21 @@ export async function createSceneHost(runtime, onError) {
           trackTextures(definition, inputs);
           return append(definition, inputs);
         };
-        chain.out = (output, options) => {
+        chain.out = (destination, options) => {
           lease.signal.throwIfAborted();
-          const prepared = chain._prepareOutput(output, options);
-          try {
-            claim(prepared.output.label);
-            if (prepared.graph.passes.some((pass) => pass.renderTarget)) {
-              throw new Error('Cue contains an unmanaged render target or scene');
-            }
-          } catch (error) {
-            discardGraph(prepared.graph);
-            throw error;
+          const normalized = normalizeOutput(destination, options);
+          const output = normalized.output ?? chain.factory.defaultOutput;
+          if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode output');
+          claim(output.label);
+          const settings = { ...chain.options, ...normalized.options };
+          if (settings.renderTarget) {
+            throw new Error('Cue contains an unmanaged render target or scene');
           }
-          setGraph(job, prepared.output, prepared.graph);
+          const signal = chain.toGraph();
+          const textures = new Set();
+          holdSignalTextures(job, signal, textures);
+          const graph = output.prepareGraph(signal, settings, chain.factory.registry);
+          setGraph(job, output, { ...graph, textures });
           return chain;
         };
         chain.render = chain.out;
@@ -433,11 +489,13 @@ export async function createSceneHost(runtime, onError) {
           if (renderTarget || render || stop) {
             throw new Error('Cue textures render offscreen. Use out() to update an output.');
           }
+          const graph = chain.toGraph();
+          holdSignalTextures(job, graph);
           const target = output.createFbo({ ...textureOptions, ...fbo });
           cueTargets.add(target);
-          job.targets.add(target);
+          holdRenderTarget(job, target);
           const validation = validateDraw(renderer, () => {
-            output.renderTexture(chain.toGraph(), {
+            output.renderTexture(graph, {
               autoClear, viewport, renderTarget: target, render: false, stop: false, disposePrev: false,
             }, chain.factory.registry);
           });
@@ -498,7 +556,7 @@ export async function createSceneHost(runtime, onError) {
       if (Object.hasOwn(scope, name) && !Object.hasOwn(registry.generators, name)) {
         throw new Error('Reserved cue binding: ' + name);
       }
-      for (const target of functionTextures.get(definition.node) ?? []) job.targets.add(target);
+      for (const target of functionTextures.get(definition.node) ?? []) holdRenderTarget(job, target);
       registry.setFunction({ ...definition });
       job.functions.set(name, definition);
     };
@@ -608,11 +666,11 @@ export async function createSceneHost(runtime, onError) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
-      targets: new Set(), textureChecks: [],
+      targets: new Set(), provisionalTextures: new Set(), textureChecks: [],
       lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
       width: runtime.width, height: runtime.height,
     };
-    textureOwners.set(job, job.targets);
+    textureOwners.set(job, job.provisionalTextures);
     function discard() {
       if (job.finished) return;
       job.finished = true;
@@ -683,6 +741,9 @@ export async function createSceneHost(runtime, onError) {
         if (candidates.length) mount();
         await Promise.all(candidates.map((candidate) => candidate.acknowledged));
         lease.signal.throwIfAborted();
+        for (const graph of job.graphs.values()) {
+          if (graph.candidate) holdSceneTextures(job, graph);
+        }
         waiting.add(job);
       }).catch((error) => {
         lease.signal.removeEventListener('abort', job.abort);
@@ -692,15 +753,20 @@ export async function createSceneHost(runtime, onError) {
     });
   }
 
-  function replaceTextureOwners(owners, targets) {
+  function replaceTextureOwners(owners, targetsForOwner = () => undefined) {
     const retired = new Set();
     for (const owner of owners) {
       for (const target of textureOwners.get(owner) ?? []) retired.add(target);
+      const targets = targetsForOwner(owner);
       if (targets?.size) textureOwners.set(owner, targets);
       else textureOwners.delete(owner);
     }
     const active = new Set([...textureOwners.values()].flatMap(owned => [...owned]));
-    for (const target of retired) if (!active.has(target)) target.dispose();
+    for (const target of retired) {
+      if (active.has(target)) continue;
+      if (scopedDataTextures.has(target)) scopedDataTextures.set(target, false);
+      target.dispose();
+    }
   }
 
   function transferTextures(job) {
@@ -708,8 +774,12 @@ export async function createSceneHost(runtime, onError) {
       ...job.graphs.keys(), ...job.hooks.keys(),
       ...Array.from(job.functions.keys(), name => 'function:' + name),
     ];
-    replaceTextureOwners(owners, job.targets);
-    replaceTextureOwners([job]);
+    // Drop the provisional owner in the same transfer so unused textures retire here.
+    replaceTextureOwners([...owners, job], (owner) => {
+      if (owner === job) return;
+      const textures = job.graphs.get(owner)?.textures;
+      return textures?.size ? new Set([...job.targets, ...textures]) : job.targets;
+    });
   }
 
   function assertCurrent(job) {

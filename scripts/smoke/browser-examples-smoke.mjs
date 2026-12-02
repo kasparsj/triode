@@ -786,23 +786,27 @@ const checkPresetOwnership = async (browser, baseUrl) => {
   }
 };
 
+const waitForCueStatus = (page, previous, prefix = "Scene committed") => page.waitForFunction(({ previous, prefix }) => {
+  const text = document.getElementById("status")?.textContent;
+  return text?.startsWith(prefix) && text !== previous;
+}, { previous, prefix }, { timeout: PAGE_TIMEOUT_MS });
+
+const runCueBlock = async (editor, source, marker) => {
+  const offset = source.indexOf(marker);
+  assert.ok(offset >= 0, `Missing cue: ${marker}`);
+  await editor.fill(source);
+  await editor.evaluate((field, cursor) => field.setSelectionRange(cursor, cursor), offset);
+  await editor.press("Alt+Enter");
+};
+
 const checkDrawingCues = async (browser, baseUrl) => {
   const page = await browser.newPage();
   const errors = attachErrorCollectors(page, baseUrl);
   const status = page.locator("#status");
   const editor = page.getByRole("textbox", { name: "Scene cue" });
   const forceWebgl2 = process.argv.includes("--force-webgl2");
-  const waitForCommit = (previous) => page.waitForFunction((old) => {
-    const text = document.getElementById("status")?.textContent;
-    return text?.startsWith("Scene committed") && text !== old;
-  }, previous, { timeout: PAGE_TIMEOUT_MS });
-  const runBlock = async (source, marker) => {
-    const offset = source.indexOf(marker);
-    assert.ok(offset >= 0, `Missing drawing cue: ${marker}`);
-    await editor.fill(source);
-    await editor.evaluate((field, cursor) => field.setSelectionRange(cursor, cursor), offset);
-    await editor.press("Alt+Enter");
-  };
+  const waitForCommit = (previous) => waitForCueStatus(page, previous);
+  const runBlock = (source, marker) => runCueBlock(editor, source, marker);
   page.on("dialog", dialog => dialog.accept());
 
   try {
@@ -899,6 +903,85 @@ const checkDrawingCues = async (browser, baseUrl) => {
   }
 };
 
+const checkTextureCues = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  const status = page.locator("#status");
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const snapshots = () => page.evaluate(() => window.textureCueSnapshot());
+  const disposals = () => page.evaluate(() => window.smokeTextureDisposals);
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        const ids = new WeakMap();
+        let next = 0;
+        window.textureCueSnapshot = () => ({
+          rendering: runtime.rendering,
+          planeCommit: host.inspect(runtime.o[0]).commit,
+          passes: runtime.o.slice(0, 3).map(output => output.passes.map(pass => {
+            if (!ids.has(pass)) ids.set(pass, ++next);
+            return ids.get(pass);
+          })),
+        });
+      };
+    });
+    const url = new URL(`${baseUrl}/playground/index.html?example=terrain-displacement-jsx`);
+    const forceWebgl2 = process.argv.includes("--force-webgl2");
+    if (forceWebgl2) url.searchParams.set("backend", "webgl2");
+    assert.equal((await page.goto(url.href)).status(), 200, "The built Playground must load");
+    await waitForCueStatus(page, "");
+
+    const terrain = await snapshots();
+    if (forceWebgl2) assert.equal(terrain.rendering.backend, "webgl2");
+    assert.ok(terrain.planeCommit > 0);
+    assert.ok(terrain.passes.every(passes => passes.length > 0));
+    const [dots, ...otherCues] = (await editor.inputValue()).split("\n\n");
+    assert.match(dots, /o1,\s*\{/);
+    const stripes = "osc(12, 0.1, 0).out(o1)";
+    let previous = await status.textContent();
+    await runCueBlock(editor, [stripes, ...otherCues].join("\n\n"), stripes);
+    await waitForCueStatus(page, previous);
+    const painted = await snapshots();
+    assert.notDeepEqual(painted.passes[1], terrain.passes[1]);
+    assert.deepEqual(painted.passes[0], terrain.passes[0]);
+    assert.deepEqual(painted.passes[2], terrain.passes[2]);
+    assert.equal(painted.planeCommit, terrain.planeCommit);
+
+    previous = await status.textContent();
+    await editor.fill(`const shared = dataTexture(new Uint8Array([0, 60, 180, 255]), { width: 2, height: 2 });
+window.smokeTextureDisposals = 0;
+shared.addEventListener('dispose', () => window.smokeTextureDisposals++);
+src(shared).out(o1);
+src(shared).out(o2);`);
+    await editor.press("Control+Shift+Enter");
+    await waitForCueStatus(page, previous);
+    const shared = await snapshots();
+    assert.notDeepEqual(shared.passes[1], painted.passes[1]);
+    assert.notDeepEqual(shared.passes[2], painted.passes[2]);
+    assert.equal(await disposals(), 0);
+
+    previous = await status.textContent();
+    const replacement = "solid(0.7).out(o1);";
+    await runCueBlock(editor, replacement, replacement);
+    await waitForCueStatus(page, previous);
+    const remaining = await snapshots();
+    assert.notDeepEqual(remaining.passes[1], shared.passes[1]);
+    assert.deepEqual(remaining.passes[2], shared.passes[2]);
+    assert.equal(await disposals(), 0);
+
+    previous = await status.textContent();
+    await page.getByLabel("Scene output").selectOption("o2");
+    await page.getByRole("button", { name: "Clear Scene" }).click();
+    await waitForCueStatus(page, previous, "Scene cleared");
+    assert.equal(await disposals(), 1);
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(JSON.stringify({ rendering: terrain.rendering, score: "texture cues", disposals: await disposals() }));
+  } finally {
+    await page.close();
+  }
+};
+
 const main = async () => {
   await fs.access(siteDistDir);
 
@@ -924,6 +1007,7 @@ const main = async () => {
 
   try {
     await checkDrawingCues(browser, baseUrl);
+    await checkTextureCues(browser, baseUrl);
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);
