@@ -1,7 +1,8 @@
 import { hookNames } from './cue-bindings.js';
 import {
-  createSourceFile, flattenDiagnosticMessageText, forEachChild, isBinaryExpression, isCallExpression, isIdentifier,
-  isObjectLiteralExpression, isPropertyAccessExpression, isPropertyAssignment,
+  createSourceFile, flattenDiagnosticMessageText, forEachChild, isBinaryExpression, isCallExpression,
+  isClassDeclaration, isElementAccessExpression, isFunctionDeclaration, isIdentifier, isJsxAttribute,
+  isObjectLiteralExpression, isPropertyAccessExpression, isPropertyAssignment, isStringLiteralLike, isVariableStatement,
   JsxEmit, ScriptKind, ScriptTarget, SyntaxKind, transpileModule,
 } from 'typescript';
 
@@ -9,8 +10,7 @@ function parse(text) {
   return createSourceFile('cue.jsx', text, ScriptTarget.ESNext, false, ScriptKind.JSX);
 }
 
-function blockRange(text, caret) {
-  const parsed = parse(text);
+function cueBoundaries(text, parsed) {
   const statementSpans = parsed.statements.map((statement) => [statement.getStart(parsed), statement.end]);
   const inside = (offset) => statementSpans.some(([start, end]) => start < offset && offset < end);
   const hardBoundaries = [...text.matchAll(/^[\t ]*\/\/[\t ]*@cue\b[^\n]*/gm)]
@@ -22,11 +22,15 @@ function blockRange(text, caret) {
     ? blanks
     : blanks.filter(({ start }) => !inside(start));
 
-  if (separators.some(({ start, end }) => start <= caret && caret < end)) return null;
-  const boundaries = [
+  return [
     ...separators,
     ...hardBoundaries.map((index) => ({ start: index, end: index })),
   ].sort((a, b) => a.start - b.start);
+}
+
+function blockRange(text, caret) {
+  const boundaries = cueBoundaries(text, parse(text));
+  if (boundaries.some(({ start, end }) => start <= caret && caret < end)) return null;
 
   const before = boundaries.findLast(({ end }) => end <= caret);
   const after = boundaries.find(({ start }) => caret < start);
@@ -74,9 +78,7 @@ const outputName = /^o[0-3]$/;
 const sourceName = /^s[0-3]$/;
 const otherDestinations = new Set(['display', 'registry', 'capture', ...hookNames]);
 
-export function cueDestinations(source, range, gesture) {
-  const text = source.slice(...range);
-  const parsed = parse(text);
+function readDestinations(text, parsed, root = parsed) {
   const declared = [...text.matchAll(/^[\t ]*\/\/[\t ]*@cue[\t ]+writes[\t ]*=[\t ]*([^\n]+)/gm)]
     .flatMap((match) => match[1].split(',').map((part) => part.trim()));
   const destinations = new Set(declared);
@@ -127,8 +129,14 @@ export function cueDestinations(source, range, gesture) {
     }
     forEachChild(node, visit);
   }
-  visit(parsed);
+  visit(root);
+  return { destinations, unknown };
+}
 
+export function cueDestinations(source, range, gesture) {
+  const text = source.slice(...range);
+  const parsed = parse(text);
+  const { destinations, unknown } = readDestinations(text, parsed);
   if (unknown || destinations.size === 0) {
     const start = parse(source).getLineAndCharacterOfPosition(range[0]);
     const suggestion = gesture === 'line' ? ' Try Block Run (Alt+Enter).' : '';
@@ -137,4 +145,76 @@ export function cueDestinations(source, range, gesture) {
     throw error;
   }
   return destinations;
+}
+
+export function cueParameterFootprints(source, range, destinations) {
+  const text = source.slice(...range);
+  const parsed = parse(text);
+  const boundaries = cueBoundaries(text, parsed);
+  const admittedOutputs = [...destinations].filter(name => outputName.test(name));
+  const declarations = new Map();
+  const blocks = new Map();
+  const statements = parsed.statements.map(node => {
+    const footprint = readDestinations('', parsed, node);
+    const outputs = footprint.unknown ? admittedOutputs : [...footprint.destinations].filter(name => outputName.test(name));
+    const block = boundaries.findLastIndex(({ end }) => end <= node.getStart(parsed));
+    if (!blocks.has(block)) blocks.set(block, new Set());
+    for (const output of outputs) blocks.get(block).add(output);
+    const info = { block, outputs, names: new Set(), references: new Set(), dynamic: false };
+    function declare(name) {
+      if (isIdentifier(name)) declarations.set(name.text, info);
+      else for (const element of name.elements) if (element.name) declare(element.name);
+    }
+    if (isVariableStatement(node)) for (const declaration of node.declarationList.declarations) declare(declaration.name);
+    if ((isFunctionDeclaration(node) || isClassDeclaration(node)) && node.name) declare(node.name);
+    function visit(child, parent) {
+      if (isIdentifier(child)) {
+        const propertyName = parent?.name === child &&
+          (isPropertyAccessExpression(parent) || isPropertyAssignment(parent) || isJsxAttribute(parent));
+        if (!propertyName && child.text === 'params') {
+          if (parent && isPropertyAccessExpression(parent) && parent.expression === child) {
+            info.names.add(parent.name.text);
+          } else if (parent && isElementAccessExpression(parent) && parent.expression === child &&
+            parent.argumentExpression && isStringLiteralLike(parent.argumentExpression)) {
+            info.names.add(parent.argumentExpression.text);
+          } else info.dynamic = true;
+        } else if (!propertyName) info.references.add(child.text);
+      }
+      forEachChild(child, nested => { visit(nested, child); });
+    }
+    visit(node);
+    return info;
+  });
+
+  const footprints = new Map();
+  const traced = new Set();
+  function attribute(info, outputs) {
+    if (!info.names.size && !info.dynamic) return;
+    for (const output of outputs) {
+      if (!footprints.has(output)) footprints.set(output, { names: new Set(), dynamic: false });
+      const owner = footprints.get(output);
+      for (const name of info.names) owner.names.add(name);
+      owner.dynamic ||= info.dynamic;
+    }
+    traced.add(info);
+  }
+  for (const statement of statements) {
+    if (!statement.outputs.length) continue;
+    const seen = new Set();
+    function trace(info) {
+      if (seen.has(info)) return;
+      seen.add(info);
+      attribute(info, statement.outputs);
+      for (const name of info.references) if (declarations.has(name)) trace(declarations.get(name));
+    }
+    trace(statement);
+  }
+  for (const statement of statements) {
+    // Mutations and dynamic aliases may hide a declaration's readers. Keep
+    // those reads within the authored block when it declares outputs.
+    if (traced.has(statement)) continue;
+    const outputs = blocks.get(statement.block);
+    attribute(statement, outputs.size ? outputs : admittedOutputs);
+  }
+  return footprints;
 }

@@ -102,3 +102,13 @@ it('samples live height and color textures independently', () => {
     for (const target of [heightTarget, colorTarget, heightNext, colorNext]) target.dispose();
   }
 });
+
+it('rejects invalid displacement inputs without substituting a texture', () => {
+  const target = new RenderTarget(2, 2);
+  try {
+    expect(() => createDisplacedMaterial(undefined, 1, false)).toThrow(/source must be a texture or output/);
+    expect(() => createDisplacedMaterial(target, 1, false, 123)).toThrow(/color must be a texture or output/);
+  } finally {
+    target.dispose();
+  }
+});

@@ -528,10 +528,11 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     );
     assert.deepEqual(
       new Map(links),
-      new Map([mixedSketch, ...editorExamples].map(({ id, label }) => [
-        label,
-        `${baseUrl}/examples/index.html?example=${id}`,
-      ])),
+      new Map([mixedSketch, ...editorExamples].map(({ id, label }) => {
+        const details = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
+        details.searchParams.set("example", id);
+        return [label, details.href];
+      })),
     );
     assert.equal(links.length, editorExamples.length + 1);
     const images = await page.locator(".examples-grid img").evaluateAll(stills => stills.map(img => img.src));
@@ -550,9 +551,7 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     await page.getByRole("button", { name: "Clear search" }).click();
     assert.equal(await search.inputValue(), "");
 
-    const bridge = page.getByRole("link", { name: "Scene Texture Bridge", exact: true });
-    if (forcedWebgl2) await page.goto(selectedBackend(new URL(await bridge.getAttribute("href"), baseUrl)).href);
-    else await bridge.click();
+    await page.getByRole("link", { name: "Scene Texture Bridge", exact: true }).click();
     const preview = page.locator('.sketch-stage[data-preview-state="playing"] canvas');
     await preview.waitFor({ timeout: PAGE_TIMEOUT_MS });
     if (expectedBackend) assert.equal(await preview.evaluate(canvas => window.galleryCanvasContexts.get(canvas)), expectedBackend);

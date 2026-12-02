@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { FloatType, LinearFilter, NearestFilter, RedFormat, RepeatWrapping, RGBAFormat, UnsignedByteType } from 'three';
-import { createDataTexture, get } from '../../../src/three/tx.js';
+import textureHelpers, { createDataTexture, get } from '../../../src/three/tx.js';
 
 it('allocates a distinct typed texture without writing to the named cache', () => {
   const bytes = Uint8Array.from({ length: 16 }, (_, index) => index * 10);
@@ -38,4 +38,9 @@ it('uses the Float32Array element type and honors explicit row orientation', () 
   } finally {
     texture.dispose();
   }
+});
+
+it('keeps the scoped constructor out of the public texture helpers', () => {
+  expect(textureHelpers).not.toHaveProperty('createDataTexture');
+  expect(textureHelpers.get).toBe(get);
 });

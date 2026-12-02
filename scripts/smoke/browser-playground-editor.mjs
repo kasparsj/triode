@@ -486,6 +486,44 @@ ${original.replace(spinNode, "<FrameFixture />" + spinNode)}`;
   assert.equal(await page.evaluate(() => window.bakedTextureRetired), false);
   await fullCue("solid(0.15, 0.25, 0.5).out(o1); render(o0);", "Scene committed");
   assert.equal(await page.evaluate(() => window.bakedTextureRetired), true);
+
+  const typedFunction = [
+    "const image = dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 });",
+    "window.transformTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.transformTextureDisposals++);",
+    "setFunction({ name: 'typedSource', type: 'src', inputs: [], node: uv => TSL.texture(image, uv) });",
+    "typedSource().out(o0);",
+  ].join("\n");
+  await fullCue(typedFunction, "Scene committed");
+  await fullCue("typedSource().out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.transformTextureDisposals), 0);
+  await fullCue([
+    "setFunction({ name: 'typedSource', type: 'src', inputs: [], node: () => TSL.vec4(1, 0, 0, 1) });",
+    "typedSource().out(o0);",
+  ].join("\n"), "Scene committed");
+  await advanceFrames();
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.transformTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.transformTextureDisposals), 1);
+
+  const background = [
+    "const image = dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 });",
+    "window.backgroundTexture = image;",
+    "window.backgroundTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.backgroundTextureDisposals++);",
+    "renderScene(<primitive object={image} attach='background' />, o0);",
+  ].join("\n");
+  await fullCue(background, "Scene committed");
+  await fullCue("src(window.backgroundTexture).out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.backgroundTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o0);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.backgroundTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.backgroundTextureDisposals), 1);
+
   transactions.publicationRollback = { afterReentrant, retainedTexturePixel: await directSample(3) };
 
   await resetGate();

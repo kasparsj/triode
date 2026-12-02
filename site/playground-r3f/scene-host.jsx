@@ -313,7 +313,10 @@ export async function createSceneHost(runtime, onError) {
       };
       candidate.ready = () => resolve();
     });
-    const graph = { passes: [candidate.pass], candidate };
+    const graph = { passes: [candidate.pass], candidate, textures: new Set(), functionReaders: new Set() };
+    candidate.observeSignal = (signal, registry) => {
+      if (!job.finished) holdSignalTextures(job, signal, registry, graph.textures, graph.functionReaders);
+    };
     setGraph(job, output, graph);
     return candidate;
   }
@@ -422,11 +425,13 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function TriodeMaterial({ signal, lighting, mipmappedSource }) {
-    const { pass, output } = React.useContext(SceneCandidate);
+    const candidate = React.useContext(SceneCandidate);
+    const { pass, output } = candidate;
     const sampler = useMemo(() => mipmappedSource && createMipmappedSampler(mipmappedSource), [mipmappedSource]);
     const resource = useMemo(() => createHydraMaterial(
-      runtime, sampler ? runtime.generator.generators.src(sampler.texture) : signal, { lighting, output },
-    ), [signal, lighting, sampler, output]);
+      runtime, sampler ? runtime.generator.generators.src(sampler.texture) : signal,
+      { lighting, output, observeSignal: candidate.observeSignal },
+    ), [signal, lighting, sampler, output, candidate]);
     useLayoutEffect(() => {
       if (sampler) resource.material.userData.mipmappedTexture = sampler.texture;
     }, [resource, sampler]);
@@ -435,10 +440,12 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function TriodeGrid({ style, width, height, positionSignal, size, colorSignal, depthTest }) {
-    const { pass, output } = React.useContext(SceneCandidate);
+    const candidate = React.useContext(SceneCandidate);
+    const { pass, output } = candidate;
     const resource = useMemo(() => createSignalGrid(runtime, {
       style, width, height, positionSignal, size, colorSignal, output, depthTest,
-    }), [style, width, height, positionSignal, size, colorSignal, output, depthTest]);
+      observeSignal: candidate.observeSignal,
+    }), [style, width, height, positionSignal, size, colorSignal, output, depthTest, candidate]);
     useSceneResource(pass, resource);
     return <primitive object={resource.object} />;
   }
@@ -474,17 +481,23 @@ export async function createSceneHost(runtime, onError) {
     job.provisionalTextures.add(target);
   }
 
-  function holdSignalTextures(job, graph, readers) {
-    for (const { inputs } of graph.operations) {
+  function holdSignalTextures(job, graph, registry, readers, functionReaders) {
+    for (const { name, inputs } of graph.operations) {
+      const resources = functionTextures.get(registry.get(name)?.node);
+      if (resources) {
+        for (const target of resources.targets) holdRenderTarget(job, target);
+        for (const texture of resources.dataTextures) holdDataTexture(job, texture);
+        functionReaders?.add(resources.dataTextures);
+      }
       for (const { value } of inputs) {
-        if (value.kind === 'signal') holdSignalTextures(job, value.graph, readers);
+        if (value.kind === 'signal') holdSignalTextures(job, value.graph, registry, readers, functionReaders);
         if (value.kind === 'texture') holdDataTexture(job, resolveTexture(value.reference), readers);
       }
     }
   }
 
   function holdSceneTextures(job, graph) {
-    const readers = graph.textures = new Set();
+    const readers = graph.textures;
     const visited = new Set();
     const visitAttribute = (attribute) => {
       if (attribute?.isTexture) holdDataTexture(job, attribute, readers);
@@ -493,13 +506,19 @@ export async function createSceneHost(runtime, onError) {
       if (attribute.isTextureNode) holdDataTexture(job, attribute.value, readers);
       for (const child of attribute.getChildren()) visitAttribute(child);
     };
-    graph.candidate.scene.traverse((object) => {
+    const visitMaterial = (material) => {
+      if (!material || visited.has(material)) return;
+      visited.add(material);
+      Object.values(material).forEach(visitAttribute);
+    };
+    const { scene } = graph.candidate;
+    for (const value of [scene.background, scene.environment, scene.backgroundNode, scene.environmentNode]) {
+      visitAttribute(value);
+    }
+    visitMaterial(scene.overrideMaterial);
+    scene.traverse((object) => {
       const materials = Array.isArray(object.material) ? object.material : [object.material];
-      for (const material of materials) {
-        if (!material || visited.has(material)) continue;
-        visited.add(material);
-        Object.values(material).forEach(visitAttribute);
-      }
+      materials.forEach(visitMaterial);
     });
   }
 
@@ -522,6 +541,7 @@ export async function createSceneHost(runtime, onError) {
       if (!job.evaluating) throw new Error('Data textures must be created during cue evaluation');
       const texture = createDataTexture(data, options);
       scopedDataTextures.set(texture, true);
+      job.authoredTextures.add(texture);
       holdDataTexture(job, texture);
       return texture;
     };
@@ -539,7 +559,7 @@ export async function createSceneHost(runtime, onError) {
       scope[name] = (...args) => {
         const chain = generate(...args);
         const trackTextures = (definition, inputs) => {
-          for (const target of functionTextures.get(definition.node) ?? []) holdRenderTarget(job, target);
+          for (const target of functionTextures.get(definition.node)?.targets ?? []) holdRenderTarget(job, target);
           for (const input of inputs) {
             if (input?.isTexture && cueTargets.has(input.renderTarget)) {
               holdRenderTarget(job, input.renderTarget);
@@ -571,9 +591,10 @@ export async function createSceneHost(runtime, onError) {
           }
           const signal = chain.toGraph();
           const textures = new Set();
-          holdSignalTextures(job, signal, textures);
+          const functionReaders = new Set();
+          holdSignalTextures(job, signal, chain.factory.registry, textures, functionReaders);
           const graph = output.prepareGraph(signal, settings, chain.factory.registry);
-          setGraph(job, output, { ...graph, textures, seedFrom });
+          setGraph(job, output, { ...graph, textures, functionReaders, seedFrom });
           return chain;
         };
         chain.render = chain.out;
@@ -590,7 +611,7 @@ export async function createSceneHost(runtime, onError) {
             throw new Error('Cue textures render offscreen. Use out() to update an output.');
           }
           const graph = chain.toGraph();
-          holdSignalTextures(job, graph);
+          holdSignalTextures(job, graph, chain.factory.registry);
           const target = output.createFbo({ ...textureOptions, ...fbo });
           cueTargets.add(target);
           holdRenderTarget(job, target);
@@ -646,8 +667,8 @@ export async function createSceneHost(runtime, onError) {
         });
         for (const definition of functions.values()) registry.setFunction({ ...definition });
       }
-      const { name } = definition;
-      if (typeof definition.node !== 'function') {
+      const { name, node } = definition;
+      if (typeof node !== 'function') {
         throw new TypeError('setFunction requires a TSL node callback. Open GLSL sketches in the archive.');
       }
       if (!/^[a-zA-Z_$][\w$]*$/.test(name) || name in Object.prototype) {
@@ -656,9 +677,12 @@ export async function createSceneHost(runtime, onError) {
       if (Object.hasOwn(scope, name) && !Object.hasOwn(registry.generators, name)) {
         throw new Error('Reserved cue binding: ' + name);
       }
-      for (const target of functionTextures.get(definition.node) ?? []) holdRenderTarget(job, target);
-      registry.setFunction({ ...definition });
-      job.functions.set(name, definition);
+      for (const target of functionTextures.get(node)?.targets ?? []) holdRenderTarget(job, target);
+      const registered = { ...definition, node: (...args) => node(...args) };
+      // The callback can close over any texture authored during this cue, including later declarations.
+      functionTextures.set(registered.node, { targets: job.targets, dataTextures: job.authoredTextures });
+      registry.setFunction(registered);
+      job.functions.set(name, registered);
     };
     for (const slot of runtime.o) scope[slot.label] = slot;
     for (const slot of runtime.s) {
@@ -765,12 +789,14 @@ export async function createSceneHost(runtime, onError) {
 
   function run(lease, evaluate, {
     preset, presetDestinations = [], replacePreset = false, keepPreset = false,
-    params, paramScope,
+    params, paramScope, paramFootprints, paramReads,
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
-      targets: new Set(), provisionalTextures: new Set(), textureChecks: [], liveReaders: new Map(), params, paramScope,
+      targets: new Set(), authoredTextures: new Set(), provisionalTextures: new Set(), textureChecks: [],
+      liveReaders: new Map(), params, paramScope,
+      paramFootprints, paramReads,
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
@@ -877,16 +903,21 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function transferTextures(job) {
-    const owners = [
-      ...job.graphs.keys(), ...job.hooks.keys(),
-      ...Array.from(job.functions.keys(), name => 'function:' + name),
-    ];
+    const owners = new Map();
+    for (const name of job.hooks.keys()) owners.set(name, job.targets);
+    for (const [name, { node }] of job.functions) {
+      owners.set('function:' + name, new Set([...job.targets, ...functionTextures.get(node).dataTextures]));
+    }
+    for (const [output, graph] of job.graphs) {
+      if (graph.candidate) graph.candidate.observeSignal = undefined;
+      const textures = new Set([...job.targets, ...(graph.textures ?? [])]);
+      for (const dataTextures of graph.functionReaders ?? []) {
+        for (const texture of dataTextures) textures.add(texture);
+      }
+      owners.set(output, textures);
+    }
     // Drop the provisional owner in the same transfer so unused textures retire here.
-    replaceTextureOwners([...owners, job], (owner) => {
-      if (owner === job) return;
-      const textures = job.graphs.get(owner)?.textures;
-      return textures?.size ? new Set([...job.targets, ...textures]) : job.targets;
-    });
+    replaceTextureOwners([...owners.keys(), job], owner => owners.get(owner));
   }
 
   function assertCurrent(job) {
@@ -1050,7 +1081,6 @@ export async function createSceneHost(runtime, onError) {
       sourceOwners.set(slot, resource);
     }
     for (const [name, definition] of job.functions) {
-      functionTextures.set(definition.node, job.targets);
       functions.set(name, definition);
       runtime.generator.setFunction({ ...definition });
     }
@@ -1158,6 +1188,6 @@ export async function createSceneHost(runtime, onError) {
 
   return {
     admit: admissions.admit, run, clear, resize, shutdown, inspect,
-    hasLiveParam: liveParameters.has, updateLiveParam: liveParameters.update,
+    parameterStatus: liveParameters.status, updateLiveParam: liveParameters.update,
   };
 }

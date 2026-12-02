@@ -12,9 +12,9 @@ describe('published cue parameter readers', () => {
     const original = job(scope, 'o0', 'o1');
     const first = controls.declare(original, 'o0', 'speed', scope.values);
     const second = controls.declare(original, 'o1', 'speed', scope.values);
-    expect(controls.has(scope, 'speed')).toBe(false);
+    expect(controls.status(scope, 'speed')).toBeUndefined();
     controls.publish(original);
-    expect(controls.has(scope, 'speed')).toBe(true);
+    expect(controls.status(scope, 'speed')).toBe('live');
     expect(controls.update(scope, 'speed', 2)).toBe(true);
     expect(first()).toBe(2);
     expect(second()).toBe(2);
@@ -25,7 +25,7 @@ describe('published cue parameter readers', () => {
     expect(second()).toBe(3);
     expect(controls.inspect('o1')).toEqual({ speed: 3 });
     controls.retire('o1');
-    expect(controls.has(scope, 'speed')).toBe(false);
+    expect(controls.status(scope, 'speed')).toBeUndefined();
     expect(controls.update(scope, 'speed', 4)).toBe(false);
     expect(second()).toBe(3);
   });
@@ -68,5 +68,43 @@ describe('published cue parameter readers', () => {
     controls.shutdown();
     expect(controls.update(scope, 'count', 6)).toBe(false);
     expect(count()).toBe(5);
+  });
+
+  it('keeps stale static owners pending while a live reader rides the same control', () => {
+    const controls = createCueParameters();
+    const scope = { values: { speed: 1 } };
+    const first = { label: 'o0' };
+    const second = { label: 'o1' };
+    const liveOutput = { label: 'o2' };
+    const makeStatic = (destinations, value = scope.values.speed) => ({
+      ...job(scope, ...destinations), params: { speed: value },
+      paramFootprints: new Map(destinations.map(output => [output.label, { names: new Set(['speed']) }])),
+    });
+    const original = makeStatic([first, second]);
+    original.graphs.set(liveOutput, {});
+    const read = controls.declare(original, liveOutput, 'speed', original.params);
+    controls.publish(original);
+    expect(controls.status(scope, 'speed')).toBe('live');
+
+    scope.values.speed = 2;
+    expect(controls.update(scope, 'speed', 2)).toBe(true);
+    expect(read()).toBe(2);
+    expect(controls.status(scope, 'speed')).toBe('pending');
+    controls.publish(makeStatic([first]));
+    expect(controls.status(scope, 'speed')).toBe('pending');
+    controls.retire(second);
+    expect(controls.status(scope, 'speed')).toBe('live');
+    expect(controls.status({ values: { speed: 3 } }, 'speed')).toBeUndefined();
+  });
+
+  it('removes structural ownership when an output is published without the old read', () => {
+    const controls = createCueParameters();
+    const scope = { values: { width: 2 } };
+    const output = { label: 'o1' };
+    controls.publish({ ...job(scope, output), params: { width: 1 }, paramReads: new Set(['width']),
+      paramFootprints: new Map([['o1', { dynamic: true }]]) });
+    expect(controls.status(scope, 'width')).toBe('pending');
+    controls.publish(job(scope, output));
+    expect(controls.status(scope, 'width')).toBeUndefined();
   });
 });

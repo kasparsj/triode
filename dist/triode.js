@@ -61957,13 +61957,6 @@ var<${access}> ${name} : ${structName};`;
     }
     return { data: data2, options: options2 };
   };
-  function createDataTexture(data_, options_ = {}) {
-    const { data: data2, options: options2 } = parseDataAndOptions(data_, options_, { generateMipmaps: false });
-    const texture2 = new DataTexture(data2, options2.width, options2.height, options2.format, options2.type);
-    texture2.flipY = options2.flipY ?? false;
-    setAttributes$1(texture2, options2);
-    return texture2;
-  }
   const data = (data_, options_ = {}) => {
     const { data: data2, options: options2 } = parseDataAndOptions(data_, options_, {
       generateMipmaps: false
@@ -62191,23 +62184,21 @@ var<${access}> ${name} : ${structName};`;
     const { width, height, ...texOptions } = options2;
     return new RenderTarget(width, height, texOptions);
   };
-  const tx = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
-    __proto__: null,
-    atlas,
-    createDataTexture,
+  const tx = Object.freeze({
+    get,
+    set,
     data,
     dataArray,
-    fbo,
-    get,
     load,
+    save,
+    wrap,
+    repeat,
     mirror,
     mirror1,
     pointsym,
-    repeat,
-    save,
-    set,
-    wrap
-  }, Symbol.toStringTag, { value: "Module" }));
+    atlas,
+    fbo
+  });
   const guis = {};
   const DAT_GUI_URLS = [
     "/vendor/dat.gui.min.js",

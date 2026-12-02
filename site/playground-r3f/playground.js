@@ -2,7 +2,7 @@ import { DataUtils, Mesh } from 'three';
 import { playgroundExamples as legacyExamples } from "../playground/examples.js";
 import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
-import { compileCue, cueDestinations, cueLocation, cueRange } from "./cue-source.js";
+import { compileCue, cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
 import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
 import { mixedSketch } from "./mixed-sketch.js";
@@ -24,7 +24,6 @@ let autoRunOnReady = false;
 let revision = 0;
 let invocation = 0;
 let hasWorkingOutput = false;
-let appliedParams = {};
 let parameterScope;
 
 const URL_KEYS = Object.freeze({
@@ -421,11 +420,9 @@ const createControl = (param) => {
     state.rawParams = null;
     state.values[param.name] = value;
     const live = rendererReady && host?.updateLiveParam(parameterScope, param.name, value);
-    if (live) {
-      appliedParams = { ...appliedParams, [param.name]: value };
-      if (els.status.dataset.state !== "error" && !els.status.textContent.startsWith("Preparing cue")) {
-        setStatus("Parameters applied (live)");
-      }
+    if (live && host.parameterStatus(parameterScope, param.name) === "live" &&
+      els.status.dataset.state !== "error" && !els.status.textContent.startsWith("Preparing cue")) {
+      setStatus("Parameters applied (live)");
     }
     queueShareSync();
     updateParameterStatus();
@@ -514,8 +511,7 @@ const loadExample = (exampleId, options = {}) => {
   state.selectedExample = nextExample;
   state.values = toParamState(nextExample);
   applyParamOverrides(paramOverrides);
-  parameterScope = { values: state.values };
-  appliedParams = currentParams();
+  parameterScope = { values: state.values, initial: currentParams() };
   els.code.value = hasCodeOverride
     ? codeOverride
     : nextExample.code.trimStart();
@@ -566,10 +562,10 @@ function updateParameterStatus() {
   const pending = [];
   for (const row of els.controls.querySelectorAll("[data-parameter]")) {
     const name = row.dataset.parameter;
-    const live = rendererReady && host?.hasLiveParam(parameterScope, name);
-    const waitsForRun = !live && !isSameNumber(appliedParams[name], state.values[name]);
-    row.dataset.parameterState = waitsForRun ? "pending" : live ? "live" : "applied";
-    if (waitsForRun) pending.push(row.querySelector("label").textContent);
+    const status = rendererReady ? host?.parameterStatus(parameterScope, name) : undefined;
+    const untracked = isSameNumber(parameterScope.initial[name], state.values[name]) ? "applied" : "pending";
+    row.dataset.parameterState = status ?? untracked;
+    if (row.dataset.parameterState === "pending") pending.push(row.querySelector("label").textContent);
   }
   parameterStatus.textContent = pending.length ? `Parameters pending. Run to apply ${pending.join(", ")}.` : "";
 }
@@ -609,15 +605,11 @@ async function runSketch(gesture) {
     }
     const lease = host.admit(destinations);
     const compiled = compileCue(source, range, gesture);
+    const paramFootprints = cueParameterFootprints(source, range, destinations);
     const id = await host.run(lease, (scope) =>
       evaluate(Object.assign(scope, { params: values }), "(async () => {\n" + compiled + "\n})()"),
-    { preset, presetDestinations, replacePreset: isPreset, params, paramScope: paramOwner });
-    if (parameterScope === paramOwner) {
-      const applied = { ...appliedParams };
-      for (const name of reads) applied[name] = params[name];
-      appliedParams = applied;
-      updateParameterStatus();
-    }
+    { preset, presetDestinations, replacePreset: isPreset, params, paramScope: paramOwner, paramFootprints, paramReads: reads });
+    updateParameterStatus();
     if (attempt !== invocation) return;
     hasWorkingOutput = true;
     setStatus("Scene committed (" + id + ")");

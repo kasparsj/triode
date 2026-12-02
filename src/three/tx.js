@@ -442,3 +442,12 @@ export {
     atlas,
     fbo,
 }
+
+// Keep the runtime namespace limited to the public texture helpers.
+export default Object.freeze({
+    get, set,
+    data, dataArray, load, save,
+    wrap, repeat, mirror, mirror1, pointsym,
+    atlas,
+    fbo,
+});

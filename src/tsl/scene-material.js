@@ -10,14 +10,17 @@ import { resolveTexture } from '../output.js';
 import { Signal } from '../graph/index.js';
 import { asColor, compileSignal, samplerColor } from './signal-node.js';
 
-function bindSignal(runtime, signal, coordinates, output, registry = runtime.generator.registry) {
-  return compileSignal(signal.toGraph(), signal.factory?.registry ?? registry, {
+function bindSignal(runtime, signal, coordinates, output, observeSignal) {
+  const graph = signal.toGraph();
+  const registry = signal.factory?.registry ?? runtime.generator.registry;
+  observeSignal?.(graph, registry);
+  return compileSignal(graph, registry, {
     resolveTexture, coordinates, previousOutput: output,
   });
 }
 
-export function createHydraMaterial(runtime, signal, { lighting, output } = {}) {
-  const compiled = bindSignal(runtime, signal, uv(), output);
+export function createHydraMaterial(runtime, signal, { lighting, output, observeSignal } = {}) {
+  const compiled = bindSignal(runtime, signal, uv(), output, observeSignal);
   const color = asColor(compiled);
   const Material = lighting === 'phong' ? MeshPhongNodeMaterial : MeshBasicNodeMaterial;
   const material = new Material({ depthTest: true, blending: NoBlending, toneMapped: false });
@@ -26,24 +29,30 @@ export function createHydraMaterial(runtime, signal, { lighting, output } = {}) 
   return { material, update: compiled.update };
 }
 
-function materialTexture(source) {
-  const image = resolveTexture(source);
+function displacementTexture(source, input) {
+  const image = source?.getTexture?.() ?? source?.texture ?? source;
+  if (!image?.isTexture) throw new TypeError(`DisplacedMaterial ${input} must be a texture or output`);
+  return image;
+}
+
+function materialTexture(source, input) {
+  const image = displacementTexture(source, input);
   const coordinates = uv();
   const y = image.isRenderTargetTexture || image.isFramebufferTexture ? coordinates.y.oneMinus() : coordinates.y;
   return texture(image, vec2(coordinates.x, y)).setUpdateMatrix(false);
 }
 
 export function createDisplacedMaterial(source, amount, wireframe, color) {
+  const height = materialTexture(source, 'source');
+  const paint = color == null ? null : materialTexture(color, 'color');
   const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
-  const height = materialTexture(source);
-  const paint = color == null ? null : materialTexture(color);
   material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
   if (paint) material.colorNode = samplerColor(paint, paint.value.format).rgb;
   return {
     material,
     update() {
-      height.value = resolveTexture(source);
-      if (paint) paint.value = resolveTexture(color);
+      height.value = displacementTexture(source, 'source');
+      if (paint) paint.value = displacementTexture(color, 'color');
     },
   };
 }
@@ -57,7 +66,9 @@ function closeLoop(position) {
   return geometry;
 }
 
-export function createSignalGrid(runtime, { style, width, height, positionSignal, size = 1, colorSignal, output, depthTest = true }) {
+export function createSignalGrid(runtime, {
+  style, width, height, positionSignal, size = 1, colorSignal, output, depthTest = true, observeSignal,
+}) {
   const points = style === 'dots' || style === 'squares';
   const continuous = style === 'loop' || style === 'strip';
   let primitive = points ? 'points' : 'lines';
@@ -72,9 +83,9 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
   const coordinates = points
     ? instancedBufferAttribute(new InstancedBufferAttribute(input.array, 3)).xy
     : attribute('position', 'vec3').xy;
-  const position = bindSignal(runtime, positionSignal, coordinates, output);
-  const color = bindSignal(runtime, colorSignal, coordinates, output);
-  const sizeSignal = size instanceof Signal ? bindSignal(runtime, size, coordinates, output) : null;
+  const position = bindSignal(runtime, positionSignal, coordinates, output, observeSignal);
+  const color = bindSignal(runtime, colorSignal, coordinates, output, observeSignal);
+  const sizeSignal = size instanceof Signal ? bindSignal(runtime, size, coordinates, output, observeSignal) : null;
   const pos = asColor(position).rgb;
   const rgba = varying(asColor(color));
   const material = points
