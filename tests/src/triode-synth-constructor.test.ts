@@ -448,6 +448,30 @@ describe('triode-synth constructor adapters', () => {
     expect(mic.context.close).toHaveBeenCalledTimes(expectedSetupCount)
   })
 
+  it('initializes global audio with a custom runtime sandbox and eval blocked', async () => {
+    mockMicrophone()
+    const setup = createAdapters()
+    setup.adapters.createAudio.mockImplementation(defaultRuntimeAdapters.createAudio)
+    const hostBin = vi.fn()
+    vi.stubGlobal('a0', hostBin)
+    const blockedEval = vi.fn(() => { throw new EvalError('eval blocked') })
+    vi.stubGlobal('eval', blockedEval)
+
+    const runtime = await TriodeRenderer.create({
+      canvas: document.createElement('canvas'), adapters: setup.adapters, detectAudio: true,
+      makeGlobal: true, autoLoop: false, enableStreamCapture: false, numOutputs: 1, numSources: 0,
+    })
+    try {
+      expect(setup.adapters.createSandbox).toHaveBeenCalledTimes(1)
+      expect(window.a0).not.toBe(hostBin)
+      expect(window.a0()()).toBe(0)
+    } finally {
+      runtime.dispose()
+    }
+    expect(window.a0).toBe(hostBin)
+    expect(blockedEval).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])('restores audio bin globals in either disposal order (latest first: %s)', latestFirst => {
     mockMicrophone()
     const hostBin = vi.fn()
