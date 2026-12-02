@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Line, LineSegments, RenderTarget } from 'three';
+import { vec4 } from 'three/tsl';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { createDisplacedMaterial, createSignalGrid } from '../../src/tsl/scene-material.js';
 import { tslTransforms } from '../../src/tsl/transforms.js';
@@ -70,6 +71,31 @@ it.each([[undefined, true], [false, false]])('uses depthTest=%s for points', (de
   }
 });
 
+it('keeps callable point colors and size scales alongside signal ownership observation', () => {
+  const observed: string[] = [];
+  let colorCalls = 0;
+  const points = createSignalGrid({ generator }, {
+    style: 'dots', width: 1, height: 1, positionSignal: generator.generators.noise(1),
+    size: generator.generators.solid(1), sizeScale: 2, output: undefined, depthTest: false,
+    colorSignal(coordinates) {
+      colorCalls++;
+      return vec4(coordinates, 0, 1);
+    },
+    observeSignal(graph, registry) {
+      expect(registry).toBe(generator.registry);
+      observed.push(graph.operations[0].name);
+    },
+  });
+  try {
+    expect(colorCalls).toBe(1);
+    expect(observed).toEqual(['noise', 'solid']);
+    expect(points.object.material.depthTest).toBe(false);
+    expect(points.object.material.sizeNode.bNode.value).toBe(2);
+  } finally {
+    points.dispose();
+  }
+});
+
 it('samples live height and color textures independently', () => {
   const heightTarget = new RenderTarget(2, 2);
   const colorTarget = new RenderTarget(2, 2);
@@ -79,7 +105,7 @@ it('samples live height and color textures independently', () => {
   let color = colorTarget.texture;
   const source = { getTexture: () => height };
   const paint = { getTexture: () => color };
-  const unpainted = createDisplacedMaterial(source, 1, true);
+  const unpainted = createDisplacedMaterial(source, 1, true, undefined, true);
   const { material, update } = createDisplacedMaterial(source, 1, false, paint);
   function readTextures(node) {
     const textures = new Set();
@@ -89,6 +115,7 @@ it('samples live height and color textures independently', () => {
   try {
     expect(unpainted.material.colorNode).toBeNull();
     expect(unpainted.material.wireframe).toBe(true);
+    expect(unpainted.material.flatShading).toBe(true);
     expect(readTextures(material.positionNode)).toEqual([height]);
     expect(readTextures(material.colorNode)).toEqual([color]);
     height = heightNext.texture;

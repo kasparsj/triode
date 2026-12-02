@@ -9,6 +9,7 @@ import { mixedSketch } from "./mixed-sketch.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
 
 const runnableExamples = [mixedSketch, ...editorExamples];
+const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...runnableExamples, ...archivedExamples];
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -588,6 +589,7 @@ async function runSketch(gesture) {
   const sourceRevision = revision;
   const attempt = ++invocation;
   const example = state.selectedExample;
+  const entry = draftEntry;
   const preset = runnableExamples.includes(example) ? example : undefined;
   const wholeSource = range[0] === 0 && range[1] === source.length;
   const isPreset = preset && wholeSource && source === preset.code.trimStart();
@@ -623,7 +625,8 @@ async function runSketch(gesture) {
     const id = await host.run(lease, (scope) =>
       evaluate(Object.assign(scope, { params: values, [plan.recorder]: recordKey }), "(async () => {\n" + compiled + "\n})()"),
     { preset, presetDestinations, replacePreset: isPreset, params, paramScope: paramOwner,
-      paramFootprints: plan.footprints, paramReads: reads, computedParamReads });
+      paramFootprints: plan.footprints, paramReads: reads, computedParamReads, draftEntry: entry,
+      resetTrailHistory: isPreset && trailHistoryExamples.has(example.id) });
     updateParameterStatus();
     if (attempt !== invocation) return;
     hasWorkingOutput = true;

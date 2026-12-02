@@ -396,9 +396,9 @@ async function checkPrecision() {
   assert.equal(await slider.inputValue(), "11.1");
   assert.equal((await read()).attempts[1].params.frequency, 11.1);
   for (const [id, label, param, value] of [
-    ["line-loop-thread-jsx", "Segments", "segments", 180],
+    ["line-loop-thread-jsx", "Segments", "segments", 128],
     ["noise-lines-jsx", "Color Scale", "colorScale", 400],
-    ["dots-storm-jsx", "Color Scale", "colorScale", 800],
+    ["dots-storm-jsx", "Color Scale", "colorScale", 480],
   ]) {
     await open(id);
     assert.equal(await numeric(label).inputValue(), String(value));

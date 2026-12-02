@@ -130,6 +130,7 @@ export async function createSceneHost(runtime, onError) {
   const mounted = new Map();
   const committed = new Map();
   const presetOwners = new Map();
+  const historyEntries = new Map();
   const cameras = new Map();
   let store;
   let generation = 0;
@@ -204,7 +205,7 @@ export async function createSceneHost(runtime, onError) {
     const aspect = width / height;
     if (camera.isOrthographicCamera) {
       const mode = camera.userData.orthographic;
-      const viewAspect = mode === 'viewport' ? window.innerWidth / window.innerHeight : aspect;
+      const viewAspect = mode === 'viewport' ? window.innerWidth / window.innerHeight : mode === 'texture' ? 1 : aspect;
       camera.left = mode === 'pixels' ? -width / 2 : -Math.max(1, viewAspect);
       camera.right = -camera.left;
       camera.bottom = mode === 'pixels' ? -height / 2 : -Math.max(1, 1 / viewAspect);
@@ -232,6 +233,7 @@ export async function createSceneHost(runtime, onError) {
     camera.near = lens.near;
     camera.far = lens.far;
     if (camera.isPerspectiveCamera) camera.fov = lens.fov;
+    if (lens.zoom !== undefined) camera.zoom = lens.zoom;
     for (const [field, value] of changes ?? []) {
       if (value?.isVector3 || value?.isQuaternion) camera[field].copy(value);
       else if (field === 'view' && value) camera.view = { ...value };
@@ -244,7 +246,7 @@ export async function createSceneHost(runtime, onError) {
     const staged = candidate.camera;
     const { near, far, fov } = staged;
     staged.copy(getCamera(candidate.output).camera, false);
-    applyCandidateLens(staged, { near, far, fov }, candidate.cameraChanges);
+    applyCandidateLens(staged, { near, far, fov, zoom: candidate.authoredZoom }, candidate.cameraChanges);
   }
 
   function recordCameraChanges(candidate, before) {
@@ -289,18 +291,22 @@ export async function createSceneHost(runtime, onError) {
       liveEffects: new Set(),
       active: false,
     };
-    const previousPosition = committed.get(output)?.options.cameraPosition;
+    const previous = committed.get(output)?.options;
+    const previousPosition = previous?.cameraPosition;
+    // A baked scene always uses the authored camera instead of a previous orbit.
+    const resetZoom = replaceCamera || options.staticScene || options.cameraZoom !== previous?.cameraZoom;
     candidate.camera.userData.orthographic = projection;
     candidate.replaceCamera = replaceCamera;
-    candidate.changeLens = changeLens;
+    candidate.changeLens = changeLens || resetZoom;
     candidate.camera.near = near;
     candidate.camera.far = far;
     if (!projection) candidate.camera.fov = fov;
-    candidate.moveCamera = replaceCamera
+    candidate.moveCamera = replaceCamera || options.staticScene
       || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) positionSceneCamera(candidate.camera, options);
+    if (resetZoom) candidate.camera.zoom = candidate.authoredZoom = options.cameraZoom ?? 1;
     sizeCamera(candidate.camera, runtime.width, runtime.height);
-    candidate.pass = new ScenePass(candidate.scene, candidate.camera, options.clearAlpha ?? 0);
+    candidate.pass = new ScenePass(candidate.scene, candidate.camera, options);
     candidate.acknowledged = new Promise((resolve, reject) => {
       candidate.fail = (cause) => {
         const error = cueError(cause, 'JSX');
@@ -440,21 +446,21 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.material} attach="material" />;
   }
 
-  function TriodeGrid({ style, width, height, positionSignal, size, colorSignal, depthTest }) {
+  function TriodeGrid({ style, width, height, positionSignal, size, sizeScale, colorSignal, depthTest }) {
     const candidate = React.useContext(SceneCandidate);
     const { pass, output } = candidate;
     const resource = useMemo(() => createSignalGrid(runtime, {
-      style, width, height, positionSignal, size, colorSignal, output, depthTest,
+      style, width, height, positionSignal, size, sizeScale, colorSignal, output, depthTest,
       observeSignal: candidate.observeSignal,
-    }), [style, width, height, positionSignal, size, colorSignal, output, depthTest, candidate]);
+    }), [style, width, height, positionSignal, size, sizeScale, colorSignal, output, depthTest, candidate]);
     useSceneResource(pass, resource);
     return <primitive object={resource.object} />;
   }
 
-  function DisplacedMaterial({ source, amount, wireframe, color }) {
+  function DisplacedMaterial({ source, amount, wireframe, color, colorSource = color, flatShading }) {
     const { pass } = React.useContext(SceneCandidate);
-    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe, color),
-      [source, amount, wireframe, color]);
+    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe, colorSource, flatShading),
+      [source, amount, wireframe, colorSource, flatShading]);
     useSceneResource(pass, resource);
     return <primitive object={resource.material} attach="material" />;
   }
@@ -806,6 +812,9 @@ export async function createSceneHost(runtime, onError) {
     job.height = runtime.height;
     job.publication = publication;
     job.sizeChanged = false;
+    const trail = job.resetTrailHistory && job.display?.output;
+    // This is the last draft that actually wrote the output, including late cues after navigation.
+    job.resetHistory = historyEntries.has(trail) && historyEntries.get(trail) !== job.draftEntry ? trail : undefined;
     const retiring = new Set((job.retiredOutputs ?? []).filter(({ output, owner, passes }) =>
       output.passes === passes && presetOwners.get(output) === owner).map(({ output }) => output));
     job.feedback = planFeedbackSeeds(feedbackSources, job.graphs, retiring);
@@ -824,7 +833,7 @@ export async function createSceneHost(runtime, onError) {
         if (before) recordCameraChanges(candidate, before);
       }
       validation = job.graphs.size || job.media.size
-        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0)
+        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0, job.resetHistory)
         : Promise.resolve();
     } finally {
       drawingJob = null;
@@ -842,13 +851,14 @@ export async function createSceneHost(runtime, onError) {
   function run(lease, evaluate, {
     preset, presetDestinations = [], replacePreset = false, keepPreset = false,
     params, paramScope, paramFootprints, paramReads, computedParamReads,
+    draftEntry, resetTrailHistory,
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
       liveReaders: new Map(), params, paramScope,
-      paramFootprints, paramReads, computedParamReads,
+      paramFootprints, paramReads, computedParamReads, draftEntry, resetTrailHistory,
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
@@ -915,6 +925,7 @@ export async function createSceneHost(runtime, onError) {
               candidate.camera = newSceneCamera(candidate.camera.userData.orthographic, candidate.camera);
               candidate.pass.camera = candidate.camera;
               positionSceneCamera(candidate.camera, candidate.options);
+              candidate.camera.zoom = candidate.options.cameraZoom ?? 1;
               sizeCamera(candidate.camera, runtime.width, runtime.height);
             }
           }
@@ -1004,7 +1015,7 @@ export async function createSceneHost(runtime, onError) {
     return drawOutputs();
   };
   runtime._drawOutputs = (delta) => {
-    for (const { controls } of cameras.values()) controls?.update();
+    for (const { controls } of cameras.values()) controls?.update(delta / 1000);
     // The store's advance targets this root. Output passes only draw.
     store.getState().advance(runtime.synth.time, false);
     const staged = [...waiting].find(job => job.frame);
@@ -1044,7 +1055,7 @@ export async function createSceneHost(runtime, onError) {
       prepareVisibleScenes(job, rollbacks);
       if (!job.frame && (job.graphs.size || job.media.size)) {
         job.historyVersion = historyVersion;
-        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.feedback.seeds);
+        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.feedback.seeds, job.resetHistory);
         if (job.frame.validation) {
           job.checkingFrame = true;
           job.frame.validation.then(() => {
@@ -1083,6 +1094,7 @@ export async function createSceneHost(runtime, onError) {
       const previous = committed.get(output);
       if (previous) remove(previous);
       output.installGraph(graph);
+      if (job.draftEntry !== undefined) historyEntries.set(output, job.draftEntry);
       if (graph.preset && graph.passes.length) {
         presetOwners.set(output, graph.preset);
       } else {
@@ -1111,6 +1123,7 @@ export async function createSceneHost(runtime, onError) {
       if (candidate.options.controls && !host.controls) {
         host.controls = new OrbitControls(host.camera, renderer.domElement);
       }
+      if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
     for (const { output, owner, passes } of job.retiredOutputs ?? []) {
       // Retire only the old committed graph. Independent pending jobs keep their own leases.
@@ -1177,10 +1190,10 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function clear(output) {
-    const { orthographic, cameraPosition, fov, near, far } = committed.get(output)?.options ?? {};
+    const { orthographic, cameraPosition, cameraZoom, fov, near, far } = committed.get(output)?.options ?? {};
     const preset = presetOwners.get(output);
     return run(admissions.admit([output.label]), ({ renderScene }) => (
-      renderScene(null, output, { orthographic, cameraPosition, fov, near, far })
+      renderScene(null, output, { orthographic, cameraPosition, cameraZoom, fov, near, far })
     ), { preset, presetDestinations: [output.label], keepPreset: Boolean(preset) });
   }
 
@@ -1229,6 +1242,7 @@ export async function createSceneHost(runtime, onError) {
     }
     sourceOwners.clear();
     liveParameters.shutdown();
+    historyEntries.clear();
     feedbackSources.clear();
     replaceTextureOwners([...textureOwners.keys()]);
     suzanneAsset.shutdown();

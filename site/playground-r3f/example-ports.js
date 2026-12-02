@@ -10,9 +10,10 @@ import { dynamicWaterGeometry } from './threejs/dynamic-water-geometry.js';
 import { drawRange } from './threejs/draw-range.js';
 import { splineExtrusion } from './threejs/spline-extrusion.js';
 
-function port(id, code, extraParams = []) {
+function port(id, code, controls = {}, extraParams = []) {
   const original = playgroundExamples.find((example) => example.id === id);
-  return { ...original, id: id + '-jsx', code, params: [...original.params, ...extraParams] };
+  const params = original.params.map(param => ({ ...param, ...controls[param.name] }));
+  return { ...original, id: id + '-jsx', code, params: [...params, ...extraParams] };
 }
 
 const lighting = `
@@ -87,7 +88,7 @@ renderScene(
 render(o0);
 `),
   port('line-loop-thread', `
-const position = solid(noise(params.xScale).x, noise(params.yScale).y, noise(params.zScale).z)
+const position = solid(noise(params.xScale, 0.65).x, noise(params.yScale, 0.55).y, noise(params.zScale, 0.3).z)
   .map(-1, 1, 0, 1);
 position.out(o1);
 renderScene(
@@ -97,53 +98,85 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-src(o2).blend(solid(0, 0, 0, 1), liveParam("trail", o2)).layer(src(o0)).out(o2);
+const trail = liveParam("trail", o2);
+const fade = () => 0.6 * Math.sqrt(0.2 - trail());
+src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o0)).out(o2);
 
 render(o2);
-`),
+`, { segments: { value: 128 }, trail: { value: 0.12 } }),
   port('points-trail', `
 const position = solid(
-  noise(1).map(-1, 1, -0.1, 1.1),
-  noise(2).map(-1, 1, -0.1, 1.1),
+  noise(1, 0.24).map(-1, 1, -0.1, 1.1),
+  noise(2, 0.28).map(-1, 1, -0.1, 1.1),
 );
+const colors = (st) => {
+  const phase = st.x.mul(0.7).add(st.y.mul(0.3));
+  const color = TSL.mix(TSL.vec3(0.15, 0.72, 0.96), TSL.vec3(0.76, 0.2, 0.94), phase);
+  const gray = TSL.dot(color, TSL.vec3(0.2125, 0.7154, 0.0721));
+  return TSL.vec4(TSL.mix(TSL.vec3(gray), color, params.colorSat).clamp(0, 1), 1);
+};
 renderScene(
   <TriodeGrid style="dots" width={params.grid} height={params.grid}
     positionSignal={position}
     size={noise(0.6).map(-1, 1, params.sizeMin, params.sizeMax)}
-    colorSignal={cnoise(1000).saturate(params.colorSat)} />,
+    sizeScale={TSL.viewportSize.x.min(TSL.viewportSize.y).div(TSL.screenDPR).div(480).max(0.75)}
+    colorSignal={colors} />,
   o1,
   { orthographic: "viewport" },
 );
 
-src(o0).blend(solid(0, 0, 0, 1), liveParam("trail", o0)).layer(src(o1)).out(o0);
+const trail = liveParam("trail", o2);
+const fade = () => 2.2 * (0.2 - trail());
+src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
 
-render(o0);
-`),
+render(o2);
+`, { grid: { value: 60 }, sizeMin: { value: 1.5 }, sizeMax: { value: 5.5 }, colorSat: { value: 1.4 }, trail: { value: 0.12 } }),
   port('terrain-displacement', `
-const dots = solid(snoise(10), snoise(20)).map(-1, 1, 0, 1);
+const originalDots = params.terrainDots === 1;
+const dots = originalDots ? solid(snoise(10), snoise(20)).map(-1, 1, 0, 1) : solid(
+  snoise(10).map(-1, 1, 0, 1),
+  snoise(20).map(-1, 1, 0.04, 0.54),
+);
 renderScene(<>
   <color attach="background" args={[1, 1, 1]} />
-  <TriodeGrid style="dots" width={500} height={500} positionSignal={dots}
-    size={2} colorSignal={solid(0, 0, 1)} />
-</>, o1, { orthographic: "viewport" });
+  <TriodeGrid style="dots" width={originalDots ? 500 : 56} height={originalDots ? 500 : 44}
+    positionSignal={dots} size={originalDots ? 2 : 1}
+    sizeScale={originalDots ? 1 : TSL.viewportSize.div(TSL.screenDPR).mul(0.006)}
+    colorSignal={originalDots ? solid(0, 0, 1) : solid(0.06, 0.34, 1, 1)} />
+</>, o1, { cameraPosition: [0, 0, 1], orthographic: originalDots ? "viewport" : "texture", staticScene: true });
 
-fbm(params.noiseScale, [0.5, -2]).out(o2);
+fbm(params.noiseScale, [0.5, -2, 0]).out(o2);
 
+const wireframe = Boolean(params.wireframe);
+const segments = wireframe ? Math.ceil(params.detail / 3) : params.detail;
 renderScene(
   <>
-    ${lighting}
-    <fog attach="fog" args={[0xffffff, 0.1, 100]} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[2, 2, params.detail, params.detail]} />
-      <DisplacedMaterial source={o2} color={o1} amount={params.displacement} wireframe={Boolean(params.wireframe)} />
+    <color attach="background" args={[0.4, 0.46, 0.73]} />
+    <ambientLight color={[0.26, 0.23, 0.16]} intensity={0.5} />
+    <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
+    <directionalLight position={[4, 4, 0]} intensity={1.4} castShadow
+      shadow-mapSize={[512, 512]} shadow-bias={-0.0002}
+      shadow-camera-left={-2} shadow-camera-right={2}
+      shadow-camera-top={2} shadow-camera-bottom={-2} />
+    <mesh position={[0, -0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[20, 20]} />
+      <meshLambertMaterial color={[1, 1, 1]} />
+    </mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
+      <planeGeometry args={[2, 2, segments, segments]} />
+      <DisplacedMaterial source={o2} colorSource={o1}
+        amount={params.displacement} wireframe={wireframe} flatShading={!wireframe} />
     </mesh>
   </>,
   o0,
-  { cameraPosition: [0, 5, 3], orthographic: "viewport", controls: true },
+  { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.85, orthographic: true, controls: true, autoRotate: true, shadows: true },
 );
 
 render(o0);
-`),
+`, { detail: { value: 250 }, displacement: { value: 2.35 }, noiseScale: { value: 0.7 } }, [
+    { name: 'terrainDots', label: 'Terrain dots', min: 0, max: 1, step: 1, value: 0,
+      options: [{ value: 0, label: 'Painted band' }, { value: 1, label: 'Original dots' }] },
+  ]),
   port('orbit-cluster', `
 const group = React.createRef();
 const count = Math.max(1, Math.floor(params.count));
@@ -179,13 +212,18 @@ render(o0);
 `),
   port('instanced-columns', `
 const city = params.heightRule === 1;
+const shaded = params.heightRule === 2;
 const count = Math.floor(params.count);
 const capacity = 2 ** Math.ceil(Math.log2(count));
 const grid = city ? Math.sqrt(count) : Math.ceil(Math.sqrt(count));
+const rows = Math.ceil(count / grid);
 const unit = city ? 0.02 : 1;
 const spacing = city ? unit : Math.max(params.width, params.depth) * 1.4;
-function towerHeight(x, z) {
-  if (!city) return noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
+const fieldWidth = grid * params.width;
+const fieldDepth = rows * params.depth;
+const zoom = Math.min(1.15, 3.6 / Math.max(fieldWidth, fieldDepth));
+const eye = Math.max(3, (Math.hypot(fieldWidth, fieldDepth) / 2 + 2) / Math.sqrt(3));
+function cityHeight(x, z) {
   const simplex = noiseUtil.get2(x, z, -2, 5, 1);
   const yellow = noiseUtil.get2(x, z, 0, 20, 0.5, noiseUtil.YELLOW);
   return simplex < 0 ? yellow : simplex;
@@ -193,32 +231,68 @@ function towerHeight(x, z) {
 function Columns() {
   const mesh = React.useRef(null);
   React.useLayoutEffect(() => {
+    const valley = new THREE.Color(0x398bd3);
+    const hills = new THREE.Color(0x68ebc1);
+    const cliffs = new THREE.Color(0xaa80e5);
+    const peaks = new THREE.Color(0xffd791);
+    const color = new THREE.Color();
     writeInstances(mesh.current, count, (column, i) => {
       const x = i % grid;
       const z = Math.floor(i / grid);
-      const height = towerHeight(x, z);
+      if (shaded) {
+        const low = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale);
+        const rise = low < 0
+          ? noiseUtil.get2(x, z, 0, params.heightMax * 4, params.noiseScale / 2, noiseUtil.YELLOW)
+          : low;
+        const height = rise * 0.02;
+        column.scale.set(1, height, 1);
+        column.position.set((x - (grid - 1) / 2) * params.width, height / 2,
+          (z - (rows - 1) / 2) * params.depth);
+        const blend = THREE.MathUtils.clamp(rise / Math.max(1, params.heightMax), 0, 1);
+        if (low < 0) color.lerpColors(cliffs, peaks, blend * 0.7);
+        else color.lerpColors(valley, hills, blend);
+        mesh.current.setColorAt(i, color);
+        return;
+      }
+      const height = city ? cityHeight(x, z)
+        : noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
       column.position.set((x - grid / 2) * spacing, height * unit / 2, (z - grid / 2) * spacing);
       column.scale.set(1, height, 1);
     });
+    if (shaded) mesh.current.instanceColor.needsUpdate = true;
   }, []);
   return <instancedMesh ref={mesh} args={[undefined, undefined, capacity]}>
     <boxGeometry args={city ? [unit, unit, unit] : [params.width, 1, params.depth]} />
-    {city ? <meshLambertMaterial color={[0.5, 0.5, 0.5]} /> : <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />}
+    {city && <meshLambertMaterial color={[0.5, 0.5, 0.5]} />}
+    {shaded && <meshLambertMaterial />}
+    {!city && !shaded && <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />}
   </instancedMesh>;
 }
 renderScene(
   <>
-    <color attach="background" args={city ? [1, 1, 0] : [0.98, 0.96, 0.9]} />
+    <color attach="background" args={shaded ? [0.085, 0.095, 0.14] : city ? [1, 1, 0] : [0.98, 0.96, 0.9]} />
+    {shaded && <>
+      <hemisphereLight args={[0xf0f0ff, 0x9eaaca, 1.3]} />
+      <directionalLight position={[1, 1, 0]} intensity={2} />
+    </>}
     {city && <>${lighting}</>}
     <Columns />
   </>,
   o0,
-  { cameraPosition: city ? [3, 3, 3] : [5, 5, 5], orthographic: city ? "viewport" : false, controls: true },
+  shaded ? { cameraPosition: [eye, eye, eye], orthographic: true, cameraZoom: zoom, controls: true }
+    : { cameraPosition: city ? [3, 3, 3] : [5, 5, 5], orthographic: city ? "viewport" : false, controls: true },
 );
 
 render(o0);
-`, [{ name: 'heightRule', label: 'Height rule', min: 0, max: 1, step: 1, value: 0,
-    options: [{ value: 0, label: 'Stock columns' }, { value: 1, label: 'City' }] }]),
+`, {
+    count: { max: 50000, value: 50000 },
+    heightMin: { label: 'Low Field Min', min: -5, value: -2 },
+    heightMax: { value: 5 },
+    noiseScale: { value: 1 },
+    width: { value: 0.02 },
+    depth: { value: 0.02 },
+  }, [{ name: 'heightRule', label: 'Height rule', min: 0, max: 2, step: 1, value: 2,
+    options: [{ value: 0, label: 'Oscillator columns' }, { value: 1, label: 'City' }, { value: 2, label: 'Shaded landscape' }] }]),
   {
     id: 'stack-circle-jsx',
     label: 'Stack and Circle',
@@ -283,10 +357,11 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-src(o0).blend(solid(0, 0, 0, 1), liveParam("trail", o0)).layer(src(o1)).out(o0);
+const trail = liveParam("trail", o0);
+src(o0).blend(solid(0, 0, 0, 1), () => 0.2 - trail()).layer(src(o1)).out(o0);
 
 render(o0);
-`),
+`, { trail: { value: 0.18 } }),
   port('kaleid-plane', `
 const pattern = osc(liveParam("freq", o0), liveParam("sync", o0), 0.3)
   .kaleid(liveParam("sides", o0)).modulate(noise(liveParam("modNoise", o0)), liveParam("modAmt", o0));
@@ -337,23 +412,43 @@ renderScene(
 render(o0);
 `),
   port('dots-storm', `
+const brightness = liveParam("brightness", o1);
+const gain = TSL.uniform(brightness());
+// Integer hashing keeps the palette consistent across renderers.
+const colors = (st) => {
+  const cell = st.mul(480).div(params.colorScale).floor().toUVec2();
+  const key = cell.x.add(cell.y.mul(65537));
+  const color = TSL.vec3(TSL.hash(key), TSL.hash(key.add(17)), TSL.hash(key.add(31)));
+  const blue = TSL.vec3(0, 0.0805664, 0.5922852);
+  return TSL.vec4(key.equal(0).select(blue, color).add(gain), 1);
+};
+function Brightness() {
+  useFrame(() => { gain.value = brightness(); });
+  return null;
+}
 const position = solid(
   noise(params.freq).map(-1, 1, 0, 1),
   noise(params.freq * 1.4).map(-1, 1, 0, 1),
 );
 renderScene(
-  <TriodeGrid style="dots" width={params.grid} height={params.grid}
-    positionSignal={position}
-    size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
-    colorSignal={cnoise(params.colorScale).brightness(liveParam("brightness", o1))} />,
+  <>
+    <TriodeGrid style="dots" width={params.grid} height={params.grid}
+      positionSignal={position}
+      size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
+      sizeScale={TSL.viewportSize.x.min(TSL.viewportSize.y).div(TSL.screenDPR).div(480).max(0.75)}
+      colorSignal={colors} />
+    <Brightness />
+  </>,
   o1,
   { orthographic: "viewport" },
 );
 
-src(o0).blend(solid(0, 0, 0, 1), liveParam("trail", o0)).layer(src(o1)).out(o0);
+const trail = liveParam("trail", o2);
+const fade = () => 0.6 * Math.sqrt(0.2 - trail());
+src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
 
-render(o0);
-`),
+render(o2);
+`, { grid: { value: 40 }, dotSize: { value: 5 }, colorScale: { step: 1, value: 480 }, trail: { value: 0.12 } }),
   port('repeat-plane', `
 const size = Math.floor(params.texSize);
 let seed = 134;

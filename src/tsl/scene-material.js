@@ -4,7 +4,7 @@ import {
   NoBlending, Sprite,
 } from 'three';
 import { LineBasicNodeMaterial, MeshBasicNodeMaterial, MeshPhongNodeMaterial, PointsNodeMaterial } from 'three/webgpu';
-import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smoothstep, texture, uv, varying, vec2, vec3 } from 'three/tsl';
+import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smoothstep, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { GridGeometry } from '../lib/GridGeometry.js';
 import { resolveTexture } from '../output.js';
 import { Signal } from '../graph/index.js';
@@ -42,10 +42,10 @@ function materialTexture(source, input) {
   return texture(image, vec2(coordinates.x, y)).setUpdateMatrix(false);
 }
 
-export function createDisplacedMaterial(source, amount, wireframe, color) {
+export function createDisplacedMaterial(source, amount, wireframe, color, flatShading = false) {
   const height = materialTexture(source, 'source');
   const paint = color == null ? null : materialTexture(color, 'color');
-  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
+  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe), flatShading });
   material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
   if (paint) material.colorNode = samplerColor(paint, paint.value.format).rgb;
   return {
@@ -67,7 +67,7 @@ function closeLoop(position) {
 }
 
 export function createSignalGrid(runtime, {
-  style, width, height, positionSignal, size = 1, colorSignal, output, depthTest = true, observeSignal,
+  style, width, height, positionSignal, size = 1, sizeScale = 1, colorSignal, output, depthTest = true, observeSignal,
 }) {
   const points = style === 'dots' || style === 'squares';
   const continuous = style === 'loop' || style === 'strip';
@@ -84,10 +84,10 @@ export function createSignalGrid(runtime, {
     ? instancedBufferAttribute(new InstancedBufferAttribute(input.array, 3)).xy
     : attribute('position', 'vec3').xy;
   const position = bindSignal(runtime, positionSignal, coordinates, output, observeSignal);
-  const color = bindSignal(runtime, colorSignal, coordinates, output, observeSignal);
+  const color = typeof colorSignal === 'function' ? null : bindSignal(runtime, colorSignal, coordinates, output, observeSignal);
   const sizeSignal = size instanceof Signal ? bindSignal(runtime, size, coordinates, output, observeSignal) : null;
   const pos = asColor(position).rgb;
-  const rgba = varying(asColor(color));
+  const rgba = varying(color ? asColor(color) : vec4(colorSignal(coordinates)));
   const material = points
     ? new PointsNodeMaterial({ sizeAttenuation: false, alphaToCoverage: false, depthTest })
     : new LineBasicNodeMaterial();
@@ -97,7 +97,7 @@ export function createSignalGrid(runtime, {
   material.toneMapped = false;
   let object;
   if (points) {
-    material.sizeNode = sizeSignal ? asColor(sizeSignal).x : vec3(size).x;
+    material.sizeNode = (sizeSignal ? asColor(sizeSignal).x : vec3(size).x).mul(sizeScale);
     if (style === 'dots') {
       material.opacityNode = rgba.a.mul(smoothstep(0.45, 0.5, uv().sub(0.5).length()).oneMinus());
       material.alphaTest = 0.005;
@@ -110,7 +110,7 @@ export function createSignalGrid(runtime, {
   object.frustumCulled = false;
   return {
     object,
-    update(frame) { position.update(frame); color.update(frame); sizeSignal?.update(frame); },
+    update(frame) { position.update(frame); color?.update(frame); sizeSignal?.update(frame); },
     dispose() { material.dispose(); geometry.dispose(); },
   };
 }

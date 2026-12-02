@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- A typed `triode/tsl` entry point that emits GLSL and WGSL fragment functions from built-in signal graphs in Node, with host bindings for controls and history sampling.
 - JavaScript and JSX syntax coloring and fullscreen live coding in the Playground, with a fullscreen source overlay in the Examples viewer.
 - Output-scoped live scalar controls and a pending state for setup values that need a cue Run.
 - Ten editable Three.js r157 examples in the JSX Playground and Examples gallery.
@@ -33,6 +34,7 @@
 - Runtime docs now explicitly define browser-only package execution and non-global mode usage.
 
 ### Fixed
+- Restore the Playground trails in Line Loop Thread and Dots Storm, and restore the standalone gallery compositions for Terrain Displacement and Instanced Columns.
 - Restored the sketch color, vector, matrix and coordinate helpers.
 - Fixed custom combine callback arguments, portable graph output references and TypeScript support for built-in graph chains.
 - Removed implicit `hydraSynth` global runtime coupling from 3D internals by introducing explicit runtime context wiring.
