@@ -10,9 +10,9 @@ import { dynamicWaterGeometry } from './threejs/dynamic-water-geometry.js';
 import { drawRange } from './threejs/draw-range.js';
 import { splineExtrusion } from './threejs/spline-extrusion.js';
 
-function port(id, code) {
+function port(id, code, extraParams = []) {
   const original = playgroundExamples.find((example) => example.id === id);
-  return { ...original, id: id + '-jsx', code };
+  return { ...original, id: id + '-jsx', code, params: [...original.params, ...extraParams] };
 }
 
 const lighting = `
@@ -149,68 +149,128 @@ const group = React.createRef();
 const count = Math.max(1, Math.floor(params.count));
 const colors = Array.from({ length: count }, (_, i) =>
   new THREE.Color().setHSL((i * 0.61803398875 + 0.07) % 1, 0.7, 0.55));
-function Spin() {
-  useFrame(({ clock }, dt) => {
-    if (!group.current) return;
-    group.current.rotation.y += params.spin * dt * 60;
-    group.current.rotation.x = Math.sin(clock.elapsedTime * params.wobble) * 0.25;
+const spin = liveParam("spin", o0);
+const wobble = liveParam("wobble", o0);
+function Wobble() {
+  useFrame(({ clock }) => {
+    if (group.current) group.current.rotation.x = Math.sin(clock.elapsedTime * wobble()) * 0.25;
   });
   return null;
 }
 renderScene(
   <>
     ${lighting}
-    <group ref={group} name="preset-motion">
-      {Array.from({ length: count }, (_, i) => {
-        const angle = i / count * 2 * Math.PI;
-        return <mesh key={i} position={[Math.cos(angle) * params.orbitRadius, 0, Math.sin(angle) * params.orbitRadius]}>
+    <Circle ref={group} name="preset-motion" radius={params.orbitRadius}>
+      {colors.map((color, i) => (
+        <mesh key={i}>
           <sphereGeometry args={[params.radius, 32, 16]} />
-          <meshPhongMaterial color={colors[i]} />
-        </mesh>;
-      })}
-    </group>
-    <Spin />
+          <meshPhongMaterial color={color} />
+        </mesh>
+      ))}
+    </Circle>
+    <Spin target={group} y={() => spin() * 60} />
+    <Wobble />
   </>,
   o0,
   { cameraPosition: [2.5, 2, 3], controls: true },
 );
+
 render(o0);
 `),
   port('instanced-columns', `
+const city = params.heightRule === 1;
+const count = Math.floor(params.count);
+const capacity = 2 ** Math.ceil(Math.log2(count));
+const grid = city ? Math.sqrt(count) : Math.ceil(Math.sqrt(count));
+const unit = city ? 0.02 : 1;
+const spacing = city ? unit : Math.max(params.width, params.depth) * 1.4;
+function towerHeight(x, z) {
+  if (!city) return noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
+  const simplex = noiseUtil.get2(x, z, -2, 5, 1);
+  const yellow = noiseUtil.get2(x, z, 0, 20, 0.5, noiseUtil.YELLOW);
+  return simplex < 0 ? yellow : simplex;
+}
 function Columns() {
   const mesh = React.useRef(null);
-  const count = Math.max(1, Math.floor(params.count));
   React.useLayoutEffect(() => {
-    const column = new THREE.Object3D();
-    const grid = Math.ceil(Math.sqrt(count));
-    const spacing = Math.max(params.width, params.depth) * 1.4;
-    for (let i = 0; i < count; i++) {
+    writeInstances(mesh.current, count, (column, i) => {
       const x = i % grid;
       const z = Math.floor(i / grid);
-      const height = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
-      column.position.set((x - grid / 2) * spacing, height / 2, (z - grid / 2) * spacing);
+      const height = towerHeight(x, z);
+      column.position.set((x - grid / 2) * spacing, height * unit / 2, (z - grid / 2) * spacing);
       column.scale.set(1, height, 1);
-      column.updateMatrix();
-      mesh.current.setMatrixAt(i, column.matrix);
-    }
-    mesh.current.instanceMatrix.needsUpdate = true;
-    mesh.current.computeBoundingSphere();
-  }, [count]);
-  return <instancedMesh ref={mesh} args={[undefined, undefined, count]}>
-    <boxGeometry args={[params.width, 1, params.depth]} />
-    <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />
+    });
+  }, []);
+  return <instancedMesh ref={mesh} args={[undefined, undefined, capacity]}>
+    <boxGeometry args={city ? [unit, unit, unit] : [params.width, 1, params.depth]} />
+    {city ? <meshLambertMaterial color={[0.5, 0.5, 0.5]} /> : <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />}
   </instancedMesh>;
 }
 renderScene(
   <>
-    <color attach="background" args={[0.98, 0.96, 0.9]} />
+    <color attach="background" args={city ? [1, 1, 0] : [0.98, 0.96, 0.9]} />
+    {city && <>${lighting}</>}
     <Columns />
   </>,
   o0,
-  { cameraPosition: [5, 5, 5], controls: true },
+  { cameraPosition: city ? [3, 3, 3] : [5, 5, 5], orthographic: city ? "viewport" : false, controls: true },
 );
+
 render(o0);
-`),
+`, [{ name: 'heightRule', label: 'Height rule', min: 0, max: 1, step: 1, value: 0,
+    options: [{ value: 0, label: 'Stock columns' }, { value: 1, label: 'City' }] }]),
+  {
+    id: 'stack-circle-jsx',
+    label: 'Stack and Circle',
+    params: [],
+    code: `solid(0.06, 0.07, 0.1).out(o1);
+
+renderScene(<>
+  <ambientLight intensity={0.9} />
+  <directionalLight position={[3, 5, 2]} intensity={1.6} />
+  <Stack gap={0.15}>
+    <mesh key="box" name="layout-box">
+      <boxGeometry args={[0.9, 1.3, 0.75]} />
+      <meshPhongMaterial color={0x73c2be} />
+    </mesh>
+    <mesh key="sphere" name="layout-sphere">
+      <sphereGeometry args={[0.45, 32, 16]} />
+      <meshPhongMaterial color={0xef9d56} />
+    </mesh>
+  </Stack>
+</>, o2, { cameraPosition: [4.5, 3.8, 4.5], controls: true });
+
+src(o1).layer(src(o2)).out(o0);
+
+render(o0);`,
+  },
+  {
+    id: 'bounded-noise-jsx',
+    label: 'Bounded Noise',
+    params: [],
+    code: `const min = [-2, -1, -2];
+const max = [2, 1, 2];
+const offsets = [0, 10000, 20000];
+const motion = (i, time) => offsets.map((offset, axis) =>
+  noiseUtil.get2(time + offset, i, min[axis], max[axis], 0.5));
+renderScene(<>
+  <color attach="background" args={[1, 1, 0]} />
+  <ambientLight intensity={1} />
+  <directionalLight position={[2, 4, 3]} intensity={1.6} />
+  <Place bounds={[min, max]} position={motion}>
+    {Array.from({ length: 500 }, (_, i) => {
+      const size = [0.618, 0.414, 0.732].map(step => 0.01 + 0.04 * (i * step % 1));
+      const color = new THREE.Color().setHSL((i * 0.61803398875) % 1, 0.7, 0.55);
+      return <mesh key={i} name={"noise-box-" + i}>
+        <boxGeometry args={size} />
+        <meshPhongMaterial color={color} />
+      </mesh>;
+    })}
+  </Place>
+</>, o0, { cameraPosition: [4, 3, 5], controls: true });
+
+render(o0);`,
+  },
   port('noise-lines', `
 const position = solid(
   noise(params.scaleX, 0.02).map(-1, 1, 0, 1),
@@ -244,10 +304,7 @@ render(o0);
   port('world-fog-lattice', `
 const group = React.createRef();
 const grid = Math.max(1, Math.floor(params.grid));
-function Spin() {
-  useFrame((_, dt) => { if (group.current) group.current.rotation.y += params.spin * dt * 60; });
-  return null;
-}
+const spin = liveParam("spin", o0);
 renderScene(
   <>
     <color attach="background" args={[0.95, 0.97, 1]} />
@@ -269,11 +326,12 @@ renderScene(
         </mesh>;
       })}
     </group>
-    <Spin />
+    <Spin target={group} y={() => spin() * 60} />
   </>,
   o0,
   { cameraPosition: [3, 3, 3], controls: true },
 );
+
 render(o0);
 `),
   port('dots-storm', `

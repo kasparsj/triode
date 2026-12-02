@@ -18,6 +18,8 @@ const entries = [
   ["terrain-displacement-jsx", "Textures", "Use dots to color a plane and noise to shape its relief.", "tex-map.js"],
   ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
   ["instanced-columns-jsx", "Geometry", "Vary the height of instanced columns and texture them with an oscillator.", "box-instanced-grid.js"],
+  ["stack-circle-jsx", "Geometry", "Stack unequal shapes by height or place them around a circle.", "cmp-stack.js"],
+  ["bounded-noise-jsx", "Geometry", "Move 500 colored boxes through a bounded field of noise.", "cmp-noise.js"],
   ["noise-lines-jsx", "Lines", "Animate colored lines through a noise field.", "lines/noise.js"],
   ["kaleid-plane-jsx", "Textures", "Map a modulated kaleidoscope onto a plane."],
   ["world-fog-lattice-jsx", "Geometry", "Use fog and lighting to give a rotating lattice depth."],

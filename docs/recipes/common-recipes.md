@@ -13,6 +13,10 @@ In the [Playground](../playground.md), select a preset and change its sliders. S
 | [Repeat Plane](https://kasparsj.github.io/triode/playground/index.html?example=repeat-plane-jsx)                 | Edit the bytes, repeat count, and filter in `o1`, then mix the tile with an oscillator on the plane in `o0`.                           |
 | [Squares Sky](https://kasparsj.github.io/triode/playground/index.html?example=squares-sky-jsx)                   | Use separate X and Y textures to place 500 squares, then change how fast the field scrolls.                                            |
 | [Scrolling Dots Storm](https://kasparsj.github.io/triode/playground/index.html?example=dots-storm-scroll-jsx)    | Use a random Y texture and a noise signal on X, then scroll the dot field.                                                             |
+| [Stack and Circle](https://kasparsj.github.io/triode/playground/index.html?example=stack-circle-jsx)             | Enlarge the stacked box, then change `Stack` to `Circle` and set a radius. Run the scene cue after each edit.                          |
+| [Bounded Noise](https://kasparsj.github.io/triode/playground/index.html?example=bounded-noise-jsx)               | Change the bounds or time offsets to move 500 colored boxes through noise.                                                             |
+| [Instanced Columns](https://kasparsj.github.io/triode/playground/index.html?example=instanced-columns-jsx)       | Set Height rule to City and run the scene cue. Edit the height rule to change which towers rise.                                       |
+| [Dynamic Instancing](https://kasparsj.github.io/triode/playground/index.html?example=dynamic-instancing-jsx)     | Adjust Rotation Speed while the same Suzanne geometry plays. Run the scene cue after changing Visible instances.                       |
 
 In Repeat Plane, `flipY: false` keeps the supplied byte order. The first row starts at texture `v = 0`. Switch `filter` from `"nearest"` to `"linear"` to blend neighboring texels. `wrap: "repeat"` tiles beyond the texture bounds.
 

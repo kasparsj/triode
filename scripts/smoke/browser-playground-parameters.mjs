@@ -384,10 +384,10 @@ try {
         barrier === "loss" ? "webgl2" : undefined,
       );
       if (barrier === "history") {
-        await picker.selectOption("orbit-cluster-jsx");
+        await picker.selectOption("noise-lines-jsx");
         await status("Scene committed (2)");
       }
-      const parameter = barrier === "history" ? "param-spin" : "param-radius";
+      const parameter = barrier === "history" ? "param-scaleX" : "param-radius";
       const index = (await read()).attempts.length;
       await page.evaluate(() => window.parameterProbe.holdNext());
       if (admitted) {
@@ -575,8 +575,9 @@ try {
     const before = await read();
     assert.ok(before.groupRotation > 0);
     await spin.fill("0");
-    await status("Parameters applied (2)");
+    await status("Parameters applied (live)");
     const frozen = await read();
+    assert.equal(frozen.attempts.length, before.attempts.length);
     assert.ok(frozen.groupRotation >= before.groupRotation, id);
     await waitForFrames();
     assert.equal((await read()).groupRotation, frozen.groupRotation, id);
@@ -594,7 +595,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "animated group poses and seeded Repeat Plane samples survived replay",
+    "animated group spin paused without replacing its graph, and Repeat Plane samples survived replay",
   );
   console.log(
     `Playground parameter smoke passed (${browser.browserType().name()} ${browser.version()})`,

@@ -291,6 +291,8 @@ const visibilityCases = {
 const liveVisibilityControls = new Set(["mixed-sketch", "points-waves-jsx"]);
 const runVisibilityControls = new Map([
   ["textured-box-jsx", 0], ["torus-pulse-jsx", 0], ["points-trail-jsx", 1],
+  ["orbit-cluster-jsx", 0], ["instanced-columns-jsx", 0],
+  ["world-fog-lattice-jsx", 0], ["dynamic-instancing-jsx", 0],
 ]);
 
 function installVisibilityCapture() {
@@ -450,7 +452,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       }
       await checkVisibility(`${control}:${value}`);
       if (liveVisibilityControls.has(id)) {
-        assert.equal(await status.textContent(), previous);
+        assert.equal(await status.textContent(), "Parameters applied (live)");
         assert.deepEqual(await readGraphs(), before, `${id} retains published passes while changing ${control}`);
       }
 

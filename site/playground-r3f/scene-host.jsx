@@ -16,6 +16,8 @@ import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createCueParameters } from './cue-parameters.js';
 import { createCuePointer } from './cue-pointer.js';
+import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
+import { createSuzanneAsset } from './suzanne-asset.js';
 
 extend(THREE);
 
@@ -137,6 +139,8 @@ export async function createSceneHost(runtime, onError) {
   const admissions = createCueAdmission();
   const liveParameters = createCueParameters();
   const pointer = createCuePointer(renderer.domElement);
+  const writeInstances = createInstanceWriter();
+  const suzanneAsset = createSuzanneAsset();
   const waiting = new Set();
   const sourceOwners = new Map();
   const textureOwners = new Map();
@@ -378,6 +382,30 @@ export async function createSceneHost(runtime, onError) {
     return null;
   }
 
+  function usePlacementGroup(ref) {
+    const group = React.useRef(null);
+    React.useImperativeHandle(ref, () => group.current, []);
+    return group;
+  }
+
+  function Stack({ gap = 0, children, ref, ...props }) {
+    const group = usePlacementGroup(ref);
+    useLayoutEffect(() => stackChildren(group.current, gap), [children, gap]);
+    return <group {...props} ref={group}>{children}</group>;
+  }
+
+  function Circle({ radius = 1, children, ref, ...props }) {
+    const group = usePlacementGroup(ref);
+    useLayoutEffect(() => circleChildren(group.current, radius), [children, radius]);
+    return <group {...props} ref={group}>{children}</group>;
+  }
+
+  function Place({ position, bounds, children, ref, ...props }) {
+    const group = usePlacementGroup(ref);
+    useCueFrame(({ clock }) => placeChildren(group.current, position, clock.elapsedTime, bounds));
+    return <group {...props} ref={group}>{children}</group>;
+  }
+
   function useSceneResource(pass, resource, sampler) {
     useLayoutEffect(() => {
       const update = (renderer, frame) => {
@@ -479,6 +507,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, PointerFollow,
+      Stack, Circle, Place, writeInstances,
     });
     function claim(destination) {
       lease.claim(destination);
@@ -496,6 +525,16 @@ export async function createSceneHost(runtime, onError) {
       scopedDataTextures.set(texture, true);
       holdDataTexture(job, texture);
       return texture;
+    };
+    scope.suzanne = () => {
+      lease.signal.throwIfAborted();
+      if (!job.evaluating) throw new Error('Suzanne must be loaded during cue evaluation');
+      const ready = suzanneAsset.acquire(job).then(geometry => {
+        lease.signal.throwIfAborted();
+        return geometry;
+      });
+      ready.catch(() => {});
+      return ready;
     };
     function bindGenerator(name, generate) {
       scope[name] = (...args) => {
@@ -737,6 +776,7 @@ export async function createSceneHost(runtime, onError) {
       job.media.clear();
       for (const graph of job.graphs.values()) discardGraph(graph);
       job.graphs.clear();
+      suzanneAsset.release(job);
     }
     job.discard = discard;
     return new Promise((resolve, reject) => {
@@ -798,7 +838,9 @@ export async function createSceneHost(runtime, onError) {
         await Promise.all(candidates.map((candidate) => candidate.acknowledged));
         lease.signal.throwIfAborted();
         for (const graph of job.graphs.values()) {
-          if (graph.candidate) holdSceneTextures(job, graph);
+          if (!graph.candidate) continue;
+          holdSceneTextures(job, graph);
+          graph.usesSuzanne = suzanneAsset.stage(job, graph.candidate.scene);
         }
         waiting.add(job);
       }).catch((error) => {
@@ -994,6 +1036,7 @@ export async function createSceneHost(runtime, onError) {
       presetOwners.delete(output);
       liveParameters.retire(output);
       replaceTextureOwners([output]);
+      suzanneAsset.release(output);
     }
     if (job.graphs.size) mount();
     for (const [slot, { resource }] of job.media) {
@@ -1009,6 +1052,7 @@ export async function createSceneHost(runtime, onError) {
     for (const [name, value] of job.hooks) runtime.sandbox.set(name, value);
     liveParameters.publish(job);
     transferTextures(job);
+    suzanneAsset.publish(job, job.graphs);
     job.hooks.clear();
     if (job.capture) runtime.synth.screencap();
     if (job.record) {
@@ -1094,6 +1138,7 @@ export async function createSceneHost(runtime, onError) {
     sourceOwners.clear();
     liveParameters.shutdown();
     replaceTextureOwners([...textureOwners.keys()]);
+    suzanneAsset.shutdown();
     mounted.clear();
     committed.clear();
     cameras.clear();
