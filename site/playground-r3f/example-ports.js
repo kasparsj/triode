@@ -149,7 +149,7 @@ renderScene(
     <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
       <planeGeometry args={[2, 2, segments, segments]} />
       <DisplacedMaterial source={heightMap} colorSource={o0}
-        amount={params.displacement} wireframe={wireframe} flatShading />
+        amount={params.displacement} wireframe={wireframe} flatShading={!wireframe} />
     </mesh>
   </>,
   o2,
