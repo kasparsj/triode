@@ -155,7 +155,11 @@ class TriodeRenderer {
       await runtime._initialize(options);
       return runtime;
     } catch (error) {
-      runtime.dispose();
+      try {
+        runtime.dispose();
+      } catch (cleanupError) {
+        console.warn('[triode] Runtime cleanup failed', cleanupError);
+      }
       if (runtime._ownsCanvas) runtime.canvas.remove();
       throw error;
     }
@@ -685,23 +689,12 @@ class TriodeRenderer {
 
   _initAudio () {
     const adapters = this.adapters || defaultRuntimeAdapters
-    this.synth.a = adapters.createAudio({
+    this._audio = adapters.createAudio({
       numBins: 4,
       parentEl: this.canvas.parentNode,
       makeGlobal: this.makeGlobal,
-      // changeListener: ({audio}) => {
-      //   that.a = audio.bins.map((_, index) =>
-      //     (scale = 1, offset = 0) => () => (audio.fft[index] * scale + offset)
-      //   )
-      //
-      //   if (that.makeGlobal) {
-      //     that.a.forEach((a, index) => {
-      //       const aname = `a${index}`
-      //       window[aname] = a
-      //     })
-      //   }
-      // }
     })
+    this.synth.a = this._audio
     if (this.synth.a && typeof this.synth.a.bin !== 'function') {
       this.synth.a.bin = (index = 0, scale = 1, offset = 0) => () => {
         const safeIndex = Number.isInteger(index) ? index : 0
@@ -723,12 +716,12 @@ class TriodeRenderer {
 
   _initOutputs (numOutputs) {
     const adapters = this.adapters || defaultRuntimeAdapters
-    const self = this
-    this.o = (Array(numOutputs)).fill().map((el, index) => {
-      var o = adapters.createOutput(index, this)
-      self.synth['o'+index] = o
-      return o
-    })
+    this.o = []
+    for (const index of Array(numOutputs).keys()) {
+      const output = adapters.createOutput(index, this)
+      this.o.push(output)
+      this.synth['o' + index] = output
+    }
 
     // set default output
     this.output = this.o[0]
@@ -843,10 +836,24 @@ class TriodeRenderer {
     }
     this._disposed = true
 
+    const errors = []
+    const cleanup = (release) => {
+      try {
+        release()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+
     if (this._loop && typeof this._loop.stop === 'function') {
-      this._loop.stop()
+      cleanup(() => this._loop.stop())
       this._loop = null
     }
+
+    if (typeof this._audio?.dispose === 'function') {
+      cleanup(() => this._audio.dispose())
+    }
+    this._audio = null
 
     if (this.synth && this.synth.vidRecorder && this.synth.vidRecorder.mediaRecorder) {
       const recorder = this.synth.vidRecorder.mediaRecorder
@@ -860,7 +867,7 @@ class TriodeRenderer {
     if (this.captureStream && typeof this.captureStream.getTracks === 'function') {
       this.captureStream.getTracks().forEach((track) => {
         if (track && typeof track.stop === 'function') {
-          track.stop()
+          cleanup(() => track.stop())
         }
       })
     }
@@ -868,7 +875,7 @@ class TriodeRenderer {
     if (this.s) {
       this.s.forEach((source) => {
         if (source && typeof source.clear === 'function') {
-          source.clear()
+          cleanup(() => source.clear())
         }
       })
     }
@@ -876,21 +883,21 @@ class TriodeRenderer {
     if (this.o) {
       this.o.forEach((output) => {
         if (output && typeof output.dispose === 'function') {
-          output.dispose()
+          cleanup(() => output.dispose())
         } else if (output && typeof output.stop === 'function') {
-          output.stop()
+          cleanup(() => output.stop())
         }
       })
     }
 
-    this.presentation?.dispose()
+    cleanup(() => this.presentation?.dispose())
 
     if (this.renderer && typeof this.renderer.dispose === 'function') {
-      this.renderer.dispose()
+      cleanup(() => this.renderer.dispose())
     }
 
     if (this.sandbox && typeof this.sandbox.destroy === 'function') {
-      this.sandbox.destroy()
+      cleanup(() => this.sandbox.destroy())
     }
 
     this._restoreGlobalHelpers()
@@ -898,6 +905,7 @@ class TriodeRenderer {
     detachCanvasInput(this.canvas, this)
     if (mouseOwners.delete(this) && mouseOwners.size === 0) Mouse.enabled = false
     clearRuntime(this)
+    if (errors.length) throw errors[0]
   }
 
   onFrame(callback) {
