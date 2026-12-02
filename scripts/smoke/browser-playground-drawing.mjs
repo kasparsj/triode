@@ -75,7 +75,7 @@ async function rehearse(backend) {
       const status = document.querySelector("#status");
       const message = status.textContent;
       const changed = message !== before || status.getAttribute("data-source-revision") !== revision;
-      return changed && (invalid ? /^(Eval|Draw|Runtime|Prepare|Parse):/.test(message) : message.startsWith("Scene committed"));
+      return changed && (invalid ? /^(Evaluation|Draw|Runtime|Prepare|Parse):/.test(message) : message.startsWith("Scene committed"));
     }, { before, revision, invalid }, { timeout: 8000 }).catch(async error => {
       throw new Error(marker + " — " + await status.textContent(), { cause: error });
     });
