@@ -14,6 +14,7 @@ import { createDisplacedMaterial, createHydraMaterial, createSignalGrid } from '
 import { observeSignalNodes } from '../../src/tsl/signal-node.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
+import { bindDrawing } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createCueParameters } from './cue-parameters.js';
 import { createCuePointer } from './cue-pointer.js';
@@ -772,6 +773,9 @@ export async function createSceneHost(runtime, onError) {
       claim(output.label);
       prepareScene(tree, output, options, job);
     };
+    bindDrawing(scope, runtime.o, (props, output) => {
+      scope.renderScene(<TriodeGrid {...props} />, output, { orthographic: 'viewport' });
+    });
     scope.render = (output) => {
       claim('display');
       if (output !== undefined && !runtime.o.includes(output)) throw new Error('Expected a Triode display output');

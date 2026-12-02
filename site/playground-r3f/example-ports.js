@@ -558,15 +558,12 @@ render(o1);`,
     id: 'polygon-rings-jsx',
     label: 'Polygon Rings',
     params: [],
-    code: `const vertices = 3;
-const style = "loop";
-const harmonic = 0;
-const pos = solid(
+    code: `const harmonic = 0;
+const path = solid(
   sin(1, 0.45).add(sin(7, harmonic)).add(0.5),
   cos(1, 0.45).add(cos(7, harmonic)).add(0.5),
 );
-renderScene(<TriodeGrid style={style} width={vertices} positionSignal={pos}
-  size={3} colorSignal={cnoise(1000).rotateDeg(0, 1).saturate(8)} />, o1, { orthographic: "viewport" });
+draw("loop", 3, { position: path, size: 3, color: cnoise(1000).rotateDeg(0, 1).saturate(8) }).out(o1);
 
 render(o1);`,
   },
