@@ -571,6 +571,12 @@ const checkTrailSwitch = async (browser, baseUrl) => {
     await picker.selectOption(id);
     await waitForStatus(prefix, previous);
   };
+  const runCue = async (source) => {
+    const previous = await status.textContent();
+    await editor.fill(source);
+    await editor.press("Control+Shift+Enter");
+    await waitForStatus("Scene committed", previous);
+  };
   const sampleFrame = async () => {
     const sample = await page.evaluate(() => window.sampleTrailFrame());
     assert.ok(sample, "Expected the trail probe to present a frame");
@@ -589,12 +595,11 @@ const checkTrailSwitch = async (browser, baseUrl) => {
     const { corner: terrainCorner } = await sampleFrame();
     assert.ok(terrainCorner.some(channel => channel > 32), "Terrain must render a colored corner");
 
-    const previous = await status.textContent();
-    await editor.fill("solid(0.7, 0.2, 0.1, 1).out(o2); render(o2);");
-    await editor.press("Control+Shift+Enter");
-    await waitForStatus("Scene committed", previous);
+    await runCue("solid(0.7, 0.2, 0.1, 1).out(o2); render(o2);");
     const { corner: seededCorner } = await sampleFrame();
     assert.ok(seededCorner[0] > 128 && seededCorner[1] < 128, "The trail output has a colored history");
+    await runCue("src(o2).out(o2); render(o2);");
+    assert.deepEqual((await sampleFrame()).corner, seededCorner, "The active cue reads the seeded history");
 
     await page.evaluate(() => window.rejectNextTrailDraw());
     await selectPreset("line-loop-thread-jsx", "Draw:");
