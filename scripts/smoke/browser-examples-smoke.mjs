@@ -1058,14 +1058,15 @@ const checkDrawingCues = async (browser, baseUrl) => {
     const rendering = await page.evaluate(() => window.drawingCueProbe.rendering);
     checkRenderer(rendering);
     const dots = await editor.inputValue();
-    const faded = dots.replace("0.05).layer", "0.2).layer");
+    const updatedTrail = "trail(o1, { fade: 0.2 }).out(o0)";
+    const faded = dots.replace("trail(o1, { fade: 0.05 }).out(o0)", updatedTrail);
     assert.notEqual(faded, dots, "Dots Noise should start with fade 0.05");
     await page.evaluate(() => window.drawingCueProbe.watchField());
     const readField = () => page.evaluate(() => window.drawingCueProbe.fieldState());
     const initial = await readField();
     assert.ok(initial.commit > 0);
     const dotsCommit = await status.textContent();
-    await runBlock(faded, "src(o0).blend");
+    await runBlock(faded, updatedTrail);
     await waitForCommit(dotsCommit);
     const fade = await readField();
     assert.equal(fade.mixChanged, true, "Changing fade should replace the mix pass");
