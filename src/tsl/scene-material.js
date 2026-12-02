@@ -32,13 +32,13 @@ function readDisplacementTexture(source, input) {
   return resolved;
 }
 
-export function createDisplacedMaterial(source, amount, wireframe, colorSource) {
+export function createDisplacedMaterial(source, amount, wireframe, colorSource, flatShading = false) {
   const coordinates = vec2(uv().x, uv().y.oneMinus());
   const height = texture(readDisplacementTexture(source, 'source'), coordinates).setUpdateMatrix(false);
   const color = colorSource === undefined
     ? null
     : texture(readDisplacementTexture(colorSource, 'colorSource'), coordinates).setUpdateMatrix(false);
-  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
+  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe), flatShading });
   if (color) material.colorNode = color.rgb;
   material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
   return {
@@ -59,7 +59,7 @@ function closeLoop(position) {
   return geometry;
 }
 
-export function createSignalGrid(runtime, { style, width, height, positionSignal, size = 1, colorSignal, output }) {
+export function createSignalGrid(runtime, { style, width, height, positionSignal, size = 1, sizeScale = 1, colorSignal, output }) {
   const points = style === 'dots' || style === 'squares';
   const primitive = points ? 'points' : style === 'loop' ? 'lineloop' : 'lines';
   const grid = new GridGeometry(primitive, width, height);
@@ -86,7 +86,7 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
   material.toneMapped = false;
   let object;
   if (points) {
-    material.sizeNode = sizeSignal ? asColor(sizeSignal).x : vec3(size).x;
+    material.sizeNode = (sizeSignal ? asColor(sizeSignal).x : vec3(size).x).mul(sizeScale);
     if (style === 'dots') {
       material.opacityNode = rgba.a.mul(smoothstep(0.45, 0.5, uv().sub(0.5).length()).oneMinus());
       material.alphaTest = 0.005;

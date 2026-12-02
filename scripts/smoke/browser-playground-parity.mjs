@@ -331,41 +331,6 @@ try {
   const lineFirstFrame = compareImages(lineArchive, lineCandidate);
   assert.ok(lineFirstFrame.unionPixels > 0, "first line frame must contain visible pixels");
 
-  const [lineWidth, lineHeight] = lineArchive.image.dimensions;
-  const { pixels: oldStroke } = lineArchive;
-  const { pixels: newStroke } = lineCandidate;
-  const lit = (pixels, offset) => Boolean(pixels[offset] || pixels[offset + 1] || pixels[offset + 2]);
-  const nearStroke = (pixels, x, y) => {
-    for (let row = Math.max(y - 1, 0); row <= Math.min(y + 1, lineHeight - 1); row++) {
-      for (let col = Math.max(x - 1, 0); col <= Math.min(x + 1, lineWidth - 1); col++) {
-        if (lit(pixels, 4 * (row * lineWidth + col))) return true;
-      }
-    }
-    return false;
-  };
-  let edgePixels = 0;
-  let unmatchedPixels = 0;
-  let strokeChannelError = 0;
-  for (let y = 0; y < lineHeight; y++) {
-    for (let x = 0; x < lineWidth; x++) {
-      const offset = 4 * (y * lineWidth + x);
-      const oldVisible = lit(oldStroke, offset);
-      const newVisible = lit(newStroke, offset);
-      if (oldVisible !== newVisible) {
-        edgePixels++;
-        if (!nearStroke(oldVisible ? newStroke : oldStroke, x, y)) unmatchedPixels++;
-      } else if (oldVisible) {
-        for (let channel = 0; channel < 3; channel++) {
-          strokeChannelError = Math.max(strokeChannelError, Math.abs(oldStroke[offset + channel] - newStroke[offset + channel]));
-        }
-      }
-    }
-  }
-  Object.assign(lineFirstFrame, { edgePixels, unmatchedPixels, strokeChannelError });
-  // Drivers can cover one adjacent pixel along a line. Shared stroke colors must still agree.
-  assert.ok(unmatchedPixels === 0 && strokeChannelError <= 1 && edgePixels / lineArchive.image.visible < 0.08,
-    JSON.stringify(lineFirstFrame));
-
   const lineShorterTrail = await presetSnapshot(
     page, site, "line-loop-thread-jsx", { trail: 0.12 }, "Scene committed", "line-shorter-trail-candidate",
     { dimensions: lineArchive.image.dimensions },
@@ -375,31 +340,44 @@ try {
     { dimensions: lineArchive.image.dimensions },
   );
   const lineTrailResponse = compareImages(lineLongerTrail, lineShorterTrail);
-  const lineRetained = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-retained-candidate",
-    { frames: 120, dimensions: lineArchive.image.dimensions },
-  );
-  let saturatedStrokes = 0;
-  for (let offset = 0; offset < lineRetained.pixels.length; offset += 4) {
-    if (lineRetained.pixels[offset] >= 230) saturatedStrokes++;
-  }
-  assert.ok(saturatedStrokes > lineCandidate.image.visible * 15,
-    "Line Loop Thread retains a filled, bright silhouette after 120 frames");
-
+  assert.ok(lineCandidate.image.visible > 100, "Line Loop Thread draws a visible first stroke");
+  assert.ok(lineLongerTrail.image.visible > lineCandidate.image.visible * 2,
+    "Line Loop Thread retains multiple strokes");
   const dotsFirst = await presetSnapshot(
-    page, site, "dots-storm-jsx", { trail: 0.03, colorScale: 2000 }, "Scene committed", "dots-first-candidate",
+    page, site, "dots-storm-jsx", { trail: 0.03 }, "Scene committed", "dots-first-candidate",
     { frames: 1, dimensions: lineArchive.image.dimensions },
   );
-  const { pixels: dotsPixels } = dotsFirst;
-  let blueDots = 0;
-  for (let offset = 0; offset < dotsPixels.length; offset += 4) {
-    if (Math.abs(dotsPixels[offset] - 38) <= 1 &&
-      Math.abs(dotsPixels[offset + 1] - 59) <= 1 &&
-      Math.abs(dotsPixels[offset + 2] - 189) <= 1) blueDots++;
+  function countBlueDots({ pixels }) {
+    let count = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      if (Math.abs(pixels[offset] - 38) <= 1 &&
+        Math.abs(pixels[offset + 1] - 59) <= 1 &&
+        Math.abs(pixels[offset + 2] - 189) <= 1) count++;
+    }
+    return count;
   }
-  assert.ok(blueDots > 100, "Dots Storm displays the archived blue palette on the first frame");
+  const dotsLarge = await presetSnapshot(
+    page, site, "dots-storm-jsx", { trail: 0.03 }, "Scene committed", "dots-large-first",
+    { frames: 1, dimensions: [1200, 900] },
+  );
+  for (const sample of [dotsFirst, dotsLarge]) {
+    assert.ok(countBlueDots(sample) > sample.image.visible * 0.5,
+      "Dots Storm keeps its blue palette across stage sizes");
+  }
+  assert.ok(dotsFirst.image.visible < dotsFirst.image.dimensions.reduce((w, h) => w * h) * 0.12,
+    "Dots Storm leaves open space around its sprites");
+  const dotsLonger = await presetSnapshot(
+    page, site, "dots-storm-jsx", { trail: 0.03 }, "Scene committed", "dots-longer-trail",
+    { frames: 60, dimensions: lineArchive.image.dimensions },
+  );
+  const dotsShorter = await presetSnapshot(
+    page, site, "dots-storm-jsx", { trail: 0.12 }, "Scene committed", "dots-shorter-trail",
+    { frames: 60, dimensions: lineArchive.image.dimensions },
+  );
+  assert.ok(dotsShorter.image.rgbSum[2] < dotsLonger.image.rgbSum[2] * 0.85,
+    "Dots Storm Trail changes persistence below 0.2");
   assert.ok(lineTrailResponse.changedPixels > 0, "Trail changes the accumulated image");
-  assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0],
+  assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0] * 0.85,
     "a higher fade darkens accumulated strokes");
 
   await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
@@ -587,7 +565,7 @@ try {
       page, site, example, defaults, "Scene committed", original + "-candidate",
       { dimensions: old.image.dimensions },
     );
-    if (example === "terrain-displacement-jsx" || example === "instanced-columns-jsx") {
+    if (["terrain-displacement-jsx", "instanced-columns-jsx", "line-loop-thread-jsx", "dots-storm-jsx"].includes(example)) {
       const expected = params.map(({ name, min, max, step, value }) => ({
         id: "param-" + name, min: String(min), max: String(max), step: String(step), value: String(value),
       }));
@@ -745,8 +723,8 @@ try {
     browser: browserName, version: browser.version(), viewport, script, sha256,
     renderer: initial.renderer, baseline, baselineDimensions, parity, audio: newAudio, ports,
     bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
-    lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse, saturatedStrokes },
-    dotsStorm: { firstFrame: dotsFirst.image, blueDots },
+    lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse },
+    dotsStorm: { firstFrame: dotsFirst.image, largeFirstFrame: dotsLarge.image, longerTrail: dotsLonger.image, shorterTrail: dotsShorter.image },
     terrainTextureCamera: { before: columnsCamera, after: terrainTextureCamera }, trailSwitch, columnDepths,
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },

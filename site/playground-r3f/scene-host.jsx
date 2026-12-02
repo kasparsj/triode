@@ -187,7 +187,7 @@ export async function createSceneHost(runtime, onError) {
     const aspect = width / height;
     if (camera.isOrthographicCamera) {
       const mode = camera.userData.orthographic;
-      const viewAspect = mode === 'viewport' ? window.innerWidth / window.innerHeight : aspect;
+      const viewAspect = mode === 'viewport' ? window.innerWidth / window.innerHeight : mode === 'texture' ? 1 : aspect;
       camera.left = mode === 'pixels' ? -width / 2 : -Math.max(1, viewAspect);
       camera.right = -camera.left;
       camera.bottom = mode === 'pixels' ? -height / 2 : -Math.max(1, 1 / viewAspect);
@@ -299,19 +299,19 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.material} attach="material" />;
   }
 
-  function TriodeGrid({ style, width, height, positionSignal, size, colorSignal }) {
+  function TriodeGrid({ style, width, height, positionSignal, size, sizeScale, colorSignal }) {
     const { pass, output } = React.useContext(SceneCandidate);
     const resource = useMemo(() => createSignalGrid(runtime, {
-      style, width, height, positionSignal, size, colorSignal, output,
-    }), [style, width, height, positionSignal, size, colorSignal, output]);
+      style, width, height, positionSignal, size, sizeScale, colorSignal, output,
+    }), [style, width, height, positionSignal, size, sizeScale, colorSignal, output]);
     useSceneResource(pass, resource);
     return <primitive object={resource.object} />;
   }
 
-  function DisplacedMaterial({ source, colorSource, amount, wireframe }) {
+  function DisplacedMaterial({ source, colorSource, amount, wireframe, flatShading }) {
     const { pass } = React.useContext(SceneCandidate);
-    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe, colorSource),
-      [source, amount, wireframe, colorSource]);
+    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe, colorSource, flatShading),
+      [source, amount, wireframe, colorSource, flatShading]);
     useSceneResource(pass, resource);
     return <primitive object={resource.material} attach="material" />;
   }
