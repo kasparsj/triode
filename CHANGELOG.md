@@ -23,6 +23,7 @@
   - `npm run format:check`
 
 ### Changed
+- Seven Playground presets use shorter `trail()` cues with their existing fade and Trail controls. The Playground Guide shows how to open and close Shared Ring while keeping the same markers.
 - The JSX Playground uses `PointField`, `Path`, and `Segments` for drawing. Use `samples()` to share ordered positions and colors between a path and its markers. Inline `TriodeGrid` sketches require migration. See [Drawing in the Playground Guide](docs/playground.md#drawing).
 - Initialize library clients with `await Triode.create(options)`. The `rendering` property reports the actual backend and adapter.
 - Define custom transforms with `setFunction({ name, type, inputs, node })`. Raw GLSL and composer effects run in the archived editor. WebGL 1, shader precision options, and the GLSL registry package entry were removed.

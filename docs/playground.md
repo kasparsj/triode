@@ -35,7 +35,11 @@ Use the short forms for a drawing that has its own sampling pattern.
 
 Use `samples()` when multiple drawings need identical ordered coordinates and expressions. An ordered source samples both endpoints by default. Set `endpoint: false` for periodic positions so there is one sample at the seam. The path joins the last sample to the first with `closed`, and the point field draws one marker per sample. A path and its markers can share positions and colors even when their position signal moves them away from the original sample coordinates. The sampling and connectivity distinction follows [Grid POP](https://docs.derivative.ca/Grid_POP) and [Connectivity POP](https://docs.derivative.ca/Connectivity_POP).
 
-Select **Shared Ring** in the Playground, change `corners` from 3 to 5, and press Ctrl+Shift+Enter.
+Rehearse the seam in the **Shared Ring** preset.
+
+1. Change `corners` from 3 to 5. With the cursor on that line, press Alt+Enter to run the drawing block.
+2. Remove `closed` from `<Path source={ring} closed />` and press Alt+Enter on that line. The final edge opens while all five markers stay in place.
+3. Restore `closed` and run the block again to rejoin the last sample to the first. Keep `source={ring}` on both components and `endpoint: false` for all three edits.
 
 ```jsx
 const corners = 3;

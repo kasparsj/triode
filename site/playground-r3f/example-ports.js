@@ -95,9 +95,8 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-const trail = liveParam("trail", o2);
-const fade = () => 0.6 * Math.sqrt(0.2 - trail());
-src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o0)).out(o2);
+const persistence = liveParam("trail", o2);
+trail(o0, { fade: () => 0.6 * Math.sqrt(0.2 - persistence()) }).out(o2);
 
 render(o2);
 `, { segments: { value: 128 }, trail: { value: 0.12 } }),
@@ -123,9 +122,8 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-const trail = liveParam("trail", o2);
-const fade = () => 2.2 * (0.2 - trail());
-src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
+const persistence = liveParam("trail", o2);
+trail(o1, { fade: () => 2.2 * (0.2 - persistence()) }).out(o2);
 
 render(o2);
 `, { grid: { value: 60 }, sizeMin: { value: 1.5 }, sizeMax: { value: 5.5 }, colorSat: { value: 1.4 }, trail: { value: 0.12 } }),
@@ -364,8 +362,8 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-const trail = liveParam("trail", o0);
-src(o0).blend(solid(0, 0, 0, 1), () => 0.2 - trail()).layer(src(o1)).out(o0);
+const persistence = liveParam("trail", o0);
+trail(o1, { fade: () => 0.2 - persistence() }).out(o0);
 
 render(o0);
 `, { trail: { value: 0.18 } }),
@@ -451,9 +449,8 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-const trail = liveParam("trail", o2);
-const fade = () => 0.6 * Math.sqrt(0.2 - trail());
-src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
+const persistence = liveParam("trail", o2);
+trail(o1, { fade: () => 0.6 * Math.sqrt(0.2 - persistence()) }).out(o2);
 
 render(o2);
 `, { grid: { value: 40 }, dotSize: { value: 5 }, colorScale: { max: 480, step: 1, value: 480 }, trail: { value: 0.12 } }),
@@ -521,7 +518,7 @@ render(o0);`,
 const size = noise(0.4).map(-1, 1, 1, 10)
 renderScene(<PointField width={50} height={50} position={pos} size={size} color={cnoise(1000)} />, o1, { orthographic: "viewport" })
 
-src(o0).blend(solid(0, 0, 0, 1), 0.05).layer(src(o1)).out(o0)
+trail(o1, { fade: 0.05 }).out(o0)
 
 render(o0)`,
   },
@@ -624,7 +621,7 @@ const paint = cnoise(100).saturate(({ time }) => time % 2);
 renderScene(<PointField width={500} height={500} position={pos}
   size={size} color={paint} />, o1, { orthographic: "viewport" });
 
-src(o0).blend(solid(0, 0, 0, 1), 0.001).layer(src(o1)).out(o0);
+trail(o1, { fade: 0.001 }).out(o0);
 
 render(o0);`,
   },
@@ -637,7 +634,7 @@ const y = noise(2, 0.01).map(-1, 1, -0.2, 1.2);
 renderScene(<PointField width={800} height={800} position={solid(x, y)}
   size={noise(1).mult(3)} color={solid(1, 1, 1)} />, o1, { orthographic: "viewport" });
 
-src(o0).blend(solid(0, 0, 0, 1), 0.05).layer(src(o1)).out(o0);
+trail(o1, { fade: 0.05 }).out(o0);
 
 render(o0);`,
   },
