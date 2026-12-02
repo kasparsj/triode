@@ -30,27 +30,45 @@ const ensureGlobalBinding = (name) => {
   return binding
 }
 
+const syncGlobalOwner = (name, entry) => {
+  if (entry?.owner.userProps.includes(name)) {
+    entry.value = window[name]
+    entry.owner.parent[name] = entry.value
+  }
+}
+
 const registerGlobalOwner = (name, owner, value) => {
   const binding = ensureGlobalBinding(name)
+  const current = binding.owners.at(-1)
   const ownerEntry = binding.owners.find((entry) => entry.owner === owner)
   if (ownerEntry) {
     ownerEntry.value = value
+    if (ownerEntry !== current) return
   } else {
+    // Capture edits made between ticks before another owner replaces the window value.
+    syncGlobalOwner(name, current)
     binding.owners.push({ owner, value })
   }
-  setWindowGlobal(name, binding.owners[binding.owners.length - 1].value)
+  setWindowGlobal(name, value)
 }
 
 const unregisterGlobalOwner = (name, owner) => {
   const binding = globalBindings.get(name)
   if (!binding) return
-  binding.owners = binding.owners.filter((entry) => entry.owner !== owner)
-  if (binding.owners.length > 0) {
-    setWindowGlobal(name, binding.owners[binding.owners.length - 1].value)
-    return
+  const index = binding.owners.findIndex((entry) => entry.owner === owner)
+  if (index === -1) return
+  const current = binding.owners.at(-1)
+  const [removed] = binding.owners.splice(index, 1)
+  if (removed !== current) return
+
+  syncGlobalOwner(name, removed)
+  const next = binding.owners.at(-1)
+  if (next) {
+    setWindowGlobal(name, next.value)
+  } else {
+    setWindowGlobal(name, binding.base)
+    globalBindings.delete(name)
   }
-  setWindowGlobal(name, binding.base)
-  globalBindings.delete(name)
 }
 
 class EvalSandbox {
@@ -58,10 +76,10 @@ class EvalSandbox {
     this.makeGlobal = makeGlobal
     this.sandbox = Sandbox(parent)
     this.parent = parent
+    this.userProps = userProps
     this.boundGlobalProps = new Set()
     var properties = Object.keys(parent)
     properties.forEach((property) => this.add(property))
-    this.userProps = userProps
   }
 
   _bindGlobal(name, value) {
@@ -87,14 +105,11 @@ class EvalSandbox {
   }
 
   tick() {
-    if(this.makeGlobal) {
-      this.userProps.forEach((property) => {
-        this.parent[property] = window[property]
-      })
-      //  this.parent.speed = window.speed
-    } else {
-
-    }
+    if (!this.makeGlobal) return
+    this.userProps.forEach((property) => {
+      const current = globalBindings.get(property)?.owners.at(-1)
+      if (current?.owner === this) syncGlobalOwner(property, current)
+    })
   }
 
   eval(code) {

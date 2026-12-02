@@ -69,14 +69,9 @@ const smokeHtml = `<!doctype html>
       window.__smoke = {
         ready: false,
         error: null,
-        globalHelpersInstalled: null,
-        globalHelpersPersistAfterFirstDispose: null,
-        globalHelpersRestored: null,
-        mathHelpersInstalled: null,
-        mathHelpersPersistAfterFirstDispose: null,
-        mathHelpersRestored: null,
         guiFallbackUsed: null,
-        datGuiLoadOrder: []
+        datGuiLoadOrder: [],
+        globalOwnershipOrders: []
       };
       (async () => {
         const root = document.getElementById('root');
@@ -136,43 +131,82 @@ const smokeHtml = `<!doctype html>
           throw new Error('Second renderer did not draw after first renderer disposal');
         }
 
-        const globalCanvasA = document.createElement('canvas');
-        const globalCanvasB = document.createElement('canvas');
-        root.appendChild(globalCanvasA);
-        root.appendChild(globalCanvasB);
         const originalLoadScript = window.loadScript;
         const originalGetCode = window.getCode;
         const originalGridGeometry = window.GridGeometry;
         const originalMathMap = Math.map;
-        const hydraGlobalA = await Triode.create({
-          detectAudio: false,
-          makeGlobal: true,
-          autoLoop: false,
-          canvas: globalCanvasA
-        });
-        const hydraGlobalB = await Triode.create({
-          detectAudio: false,
-          makeGlobal: true,
-          autoLoop: false,
-          canvas: globalCanvasB
-        });
-        window.__smoke.globalHelpersInstalled =
+        const hostUpdate = () => { throw new Error('Host hook ran as a Triode update'); };
+        window.speed = 7;
+        window.update = hostUpdate;
+
+        const globalHelpersPresent = () =>
           typeof window.loadScript === 'function' &&
           typeof window.getCode === 'function' &&
-          window.GridGeometry === originalGridGeometry;
-        window.__smoke.mathHelpersInstalled = typeof Math.map === 'function';
-        hydraGlobalA.dispose();
-        window.__smoke.globalHelpersPersistAfterFirstDispose =
-          typeof window.loadScript === 'function' &&
-          typeof window.getCode === 'function' &&
-          window.GridGeometry === originalGridGeometry;
-        window.__smoke.mathHelpersPersistAfterFirstDispose = typeof Math.map === 'function';
-        hydraGlobalB.dispose();
-        window.__smoke.globalHelpersRestored =
+          window.GridGeometry === originalGridGeometry &&
+          typeof Math.map === 'function';
+        const globalHelpersRestored = () =>
           window.loadScript === originalLoadScript &&
           window.getCode === originalGetCode &&
-          window.GridGeometry === originalGridGeometry;
-        window.__smoke.mathHelpersRestored = Math.map === originalMathMap;
+          window.GridGeometry === originalGridGeometry &&
+          Math.map === originalMathMap;
+
+        const createGlobalRuntime = async () => {
+          const canvas = root.appendChild(document.createElement('canvas'));
+          return Triode.create({
+            detectAudio: false, makeGlobal: true, autoLoop: false, canvas,
+            width: 32, height: 32, numOutputs: 1, numSources: 0,
+          });
+        };
+        for (const order of ['covered-first', 'active-first']) {
+          const calls = [];
+          const updateA = () => calls.push('A');
+          const updateB = () => calls.push('B');
+          const latestB = () => calls.push('latest B');
+          const globalA = await createGlobalRuntime();
+          window.speed = 2;
+          window.update = updateA;
+          const globalB = await createGlobalRuntime();
+          window.speed = 3;
+          window.update = updateB;
+
+          if (!globalHelpersPresent()) {
+            throw new Error(order + ': global helpers did not install');
+          }
+
+          globalA.tick(1000);
+          globalB.tick(1000);
+          if (globalA.synth.time !== 2 || globalB.synth.time !== 3 || calls.join(',') !== 'A,B') {
+            throw new Error(order + ': global speed or update crossed runtime boundaries');
+          }
+
+          window.speed = 5;
+          window.update = latestB;
+          const [first, remaining, speed, update, time, trace] = order === 'covered-first'
+            ? [globalA, globalB, 5, latestB, 8, 'A,B,latest B']
+            : [globalB, globalA, 2, updateA, 4, 'A,B,A'];
+          first.dispose();
+          if (window.speed !== speed || window.update !== update) {
+            throw new Error(order + ': first disposal changed the surviving global speed or update');
+          }
+          if (!globalHelpersPresent()) {
+            throw new Error(order + ': global helpers disappeared while an owner remained');
+          }
+
+          remaining.tick(1000);
+          if (remaining.synth.time !== time || calls.join(',') !== trace) {
+            throw new Error(order + ': survivor tick used the wrong speed or update');
+          }
+          remaining.dispose();
+          if (window.speed !== 7 || window.update !== hostUpdate) {
+            throw new Error(order + ': final disposal did not restore host speed and update');
+          }
+          if (!globalHelpersRestored()) {
+            throw new Error(order + ': final disposal did not restore host helpers');
+          }
+          window.__smoke.globalOwnershipOrders.push(order);
+          globalA.canvas.remove();
+          globalB.canvas.remove();
+        }
 
         window.__smoke.ready = true;
         window.__smoke.disposedState = hydraA._disposed === true && hydraB._disposed === false;
@@ -343,36 +377,7 @@ try {
       false,
       "Expected non-global mode to avoid window.osc",
     );
-    assert.equal(
-      diagnostics.globalHelpersInstalled,
-      true,
-      "Expected global-mode helper globals to install",
-    );
-    assert.equal(
-      diagnostics.globalHelpersPersistAfterFirstDispose,
-      true,
-      "Expected helper globals to persist while one global instance remains",
-    );
-    assert.equal(
-      diagnostics.globalHelpersRestored,
-      true,
-      "Expected helper globals to restore after all global instances dispose",
-    );
-    assert.equal(
-      diagnostics.mathHelpersInstalled,
-      true,
-      "Expected Math helper bindings to install in global mode",
-    );
-    assert.equal(
-      diagnostics.mathHelpersPersistAfterFirstDispose,
-      true,
-      "Expected Math helper bindings to persist while one global instance remains",
-    );
-    assert.equal(
-      diagnostics.mathHelpersRestored,
-      true,
-      "Expected Math helper bindings to restore after all global instances dispose",
-    );
+    assert.deepEqual(diagnostics.globalOwnershipOrders, ["covered-first", "active-first"]);
     assert.equal(
       diagnostics.guiFallbackUsed,
       true,
