@@ -16,6 +16,10 @@ function port(id, code, controls = {}, extraParams = []) {
   return { ...original, id: id + '-jsx', code, params: [...params, ...extraParams] };
 }
 
+function motionPort(id, code) {
+  return { ...port(id, code), retireOnPresetSwitch: true };
+}
+
 const lighting = `
     <ambientLight color={0x404040} intensity={0.1} />
     <hemisphereLight args={[0x0077ff, 0xffffff, 0.5]} position={[0, 50, 0]} />
@@ -62,28 +66,21 @@ renderScene(
 
 render(o0);
 `),
-  port('torus-pulse', `
-const ring = React.createRef();
-const spin = liveParam("spin", o0);
-const pulse = liveParam("pulse", o0);
-function Pulse() {
-  useFrame(({ clock }) => {
-    if (ring.current) ring.current.scale.setScalar(1 + pulse() * Math.sin(clock.elapsedTime * 2));
-  });
-  return null;
-}
+  motionPort('torus-pulse', `
+const spin = liveParam("spin", o1);
+const pulse = liveParam("pulse", o1);
 renderScene(
-  <>
-    <mesh ref={ring}>
+  <Motion spinX={() => spin() * 36} spinY={() => spin() * 60}
+    scale={t => 1 + pulse() * Math.sin(t * 2)}>
+    <mesh>
       <torusGeometry args={[params.ringRadius, params.tubeRadius, 32, 120]} />
       <TriodeMaterial signal={osc(params.freq, 0.1, 0.5)} />
     </mesh>
-    <Spin target={ring} x={() => spin() * 0.6 * 60} y={() => spin() * 60} />
-    <Pulse />
-  </>,
-  o0,
-  { cameraPosition: [2.6, 1.6, 2.8], controls: true },
+  </Motion>,
+  o1, { cameraPosition: [2.6, 1.6, 2.8], controls: true },
 );
+
+src(o1).out(o0);
 
 render(o0);
 `),
@@ -192,36 +189,31 @@ render(o0);
     { name: 'terrainDots', label: 'Terrain dots', min: 0, max: 1, step: 1, value: 0,
       options: [{ value: 0, label: 'Painted band' }, { value: 1, label: 'Original dots' }] },
   ]),
-  port('orbit-cluster', `
-const group = React.createRef();
+  motionPort('orbit-cluster', `
 const count = Math.max(1, Math.floor(params.count));
 const colors = Array.from({ length: count }, (_, i) =>
   new THREE.Color().setHSL((i * 0.61803398875 + 0.07) % 1, 0.7, 0.55));
-const spin = liveParam("spin", o0);
-const wobble = liveParam("wobble", o0);
-function Wobble() {
-  useFrame(({ clock }) => {
-    if (group.current) group.current.rotation.x = Math.sin(clock.elapsedTime * wobble()) * 0.25;
-  });
-  return null;
-}
+const spin = liveParam("spin", o1);
+const wobble = liveParam("wobble", o1);
 renderScene(
   <>
     ${lighting}
-    <Circle ref={group} name="preset-motion" radius={params.orbitRadius}>
-      {colors.map((color, i) => (
-        <mesh key={i}>
-          <sphereGeometry args={[params.radius, 32, 16]} />
-          <meshPhongMaterial color={color} />
-        </mesh>
-      ))}
-    </Circle>
-    <Spin target={group} y={() => spin() * 60} />
-    <Wobble />
+    <Motion name="preset-motion" spinY={() => spin() * 60} rotationX={t => Math.sin(t * wobble()) * 0.25}>
+      <Circle radius={params.orbitRadius}>
+        {colors.map((color, i) => (
+          <mesh key={i}>
+            <sphereGeometry args={[params.radius, 32, 16]} />
+            <meshPhongMaterial color={color} />
+          </mesh>
+        ))}
+      </Circle>
+    </Motion>
   </>,
-  o0,
+  o1,
   { cameraPosition: [2.5, 2, 3], controls: true },
 );
+
+src(o1).out(o0);
 
 render(o0);
 `),

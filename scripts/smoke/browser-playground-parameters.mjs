@@ -37,6 +37,8 @@ function observeParameters() {
     const outputs = () =>
       runtime.o.map((output) => {
         const scene = output.passes.find((pass) => pass.scene)?.scene;
+        const motionGroup = scene?.getObjectByName("preset-motion") ?? scene?.children.find(object => object.isGroup);
+        const motionMesh = motionGroup?.getObjectByProperty("type", "Mesh");
         let spriteCount;
         scene?.traverse((object) => {
           if (object.isSprite) spriteCount = object.count;
@@ -50,7 +52,9 @@ function observeParameters() {
           ].sort(),
           geometry: scene?.children.find(({ isMesh }) => isMesh)?.geometry
             .parameters,
-          groupRotation: scene?.getObjectByName("preset-motion")?.rotation.y,
+          groupRotation: motionGroup?.rotation.y,
+          motionMesh: motionMesh?.uuid,
+          motionGeometry: motionMesh?.geometry.parameters,
           spriteCount,
         };
       });
@@ -340,7 +344,7 @@ async function checkBridge() {
 async function checkStructuralTorus() {
   await open("torus-pulse-jsx");
   await page.waitForFunction(
-    () => window.parameterProbe.inspect().outputs[0].rotation > 0.24,
+    () => window.parameterProbe.inspect().outputs[1].groupRotation > 0.24,
   );
   let before = await read();
   for (const [label, radius, property, commit] of [
@@ -351,18 +355,18 @@ async function checkStructuralTorus() {
     await pending(label);
     await waitForFrames();
     const waiting = await read();
-    assert.equal(waiting.outputs[0].mesh, before.outputs[0].mesh);
+    assert.equal(waiting.outputs[1].motionMesh, before.outputs[1].motionMesh);
     assert.equal(
-      waiting.outputs[0].geometry[property],
-      before.outputs[0].geometry[property],
+      waiting.outputs[1].motionGeometry[property],
+      before.outputs[1].motionGeometry[property],
     );
-    assert.ok(waiting.outputs[0].rotation > before.outputs[0].rotation);
+    assert.ok(waiting.outputs[1].groupRotation > before.outputs[1].groupRotation);
     assert.equal(waiting.attempts.length, before.attempts.length);
     await runBlock("torusGeometry");
     await status(`Scene committed (${commit})`);
     const after = await read();
-    assert.equal(after.outputs[0].geometry[property], radius);
-    assert.notEqual(after.outputs[0].mesh, before.outputs[0].mesh);
+    assert.equal(after.outputs[1].motionGeometry[property], radius);
+    assert.notEqual(after.outputs[1].motionMesh, before.outputs[1].motionMesh);
     before = after;
   }
   console.log("Torus Pulse kept rotating until its pending radius edits ran.");
@@ -420,23 +424,24 @@ async function checkPrecision() {
 
 async function checkGroupSpin() {
   for (const id of ["orbit-cluster-jsx", "world-fog-lattice-jsx"]) {
+    const output = id === "orbit-cluster-jsx" ? 1 : 0;
     await open(id);
     await waitForFrames();
     const before = await read();
-    assert.ok(before.outputs[0].groupRotation > 0);
+    assert.ok(before.outputs[output].groupRotation > 0);
     await spin.fill("0");
     await status("Parameters applied (live)");
     const frozen = await read();
     assertSamePasses(before, frozen);
     assert.equal(frozen.attempts.length, before.attempts.length);
     assert.ok(
-      frozen.outputs[0].groupRotation >= before.outputs[0].groupRotation,
+      frozen.outputs[output].groupRotation >= before.outputs[output].groupRotation,
       id,
     );
     await waitForFrames();
     assert.equal(
-      (await read()).outputs[0].groupRotation,
-      frozen.outputs[0].groupRotation,
+      (await read()).outputs[output].groupRotation,
+      frozen.outputs[output].groupRotation,
       id,
     );
   }

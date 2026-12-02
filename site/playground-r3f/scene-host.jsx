@@ -18,6 +18,7 @@ import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { bindDrawing, bindTrail } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createCueParameters } from './cue-parameters.js';
+import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
 import { createSuzanneAsset } from './suzanne-asset.js';
@@ -366,6 +367,30 @@ export async function createSceneHost(runtime, onError) {
     return null;
   }
 
+  function Motion({ children, name, ...props }) {
+    const group = React.useRef(null);
+    const phase = React.useRef({ x: 0, y: 0 });
+    const candidate = React.useContext(SceneCandidate);
+    const apply = (time, dt) => applyMotion(group.current, phase.current, props, time, dt);
+    useCueFrame(({ clock }, dt) => apply(clock.elapsedTime, dt));
+
+    useLayoutEffect(() => {
+      // Only a unique top-level Motion can inherit a previous cue's spin.
+      const roots = React.Children.toArray(candidate.tree?.type === React.Fragment
+        ? candidate.tree.props.children : candidate.tree);
+      const wrappers = roots.filter(root => root.type === Motion);
+      if (wrappers.length !== 1 || wrappers[0].props.children !== children || group.current.parent !== candidate.scene) return;
+      const child = React.isValidElement(children) ? children : null;
+      if (!child) return;
+      const slot = {
+        wrapperKey: wrappers[0].key, childKey: child.key, childType: child.type, phase: phase.current, apply,
+      };
+      candidate.motion = slot;
+      return () => { if (candidate.motion === slot) candidate.motion = null; };
+    }, [candidate, children, apply]);
+    return <group name={name} ref={group}>{children}</group>;
+  }
+
   function PointerFollow({ height = 0, scale = 0.01 }) {
     const candidate = React.useContext(SceneCandidate);
     useLayoutEffect(() => {
@@ -610,6 +635,7 @@ export async function createSceneHost(runtime, onError) {
       lease.claim(destination);
       if (job.finished || !job.evaluating) throw new Error('Managed writes require a new cue');
     }
+    scope.Motion = Motion;
     scope.liveParam = (name, output = runtime.o[0]) => {
       if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode parameter output');
       claim(output.label);
@@ -846,6 +872,11 @@ export async function createSceneHost(runtime, onError) {
     job.reject(cueError(error, 'Draw'));
   }
 
+  function canRetire({ output, owner, passes }) {
+    return presetOwners.get(output) === owner &&
+      (output.passes === passes || owner.retireOnPresetSwitch);
+  }
+
   function validate(job, delta) {
     job.validating = true;
     job.width = runtime.width;
@@ -855,8 +886,7 @@ export async function createSceneHost(runtime, onError) {
     const trail = job.resetTrailHistory && job.display?.output;
     // This is the last draft that actually wrote the output, including late cues after navigation.
     job.resetHistory = historyEntries.has(trail) && historyEntries.get(trail) !== job.draftEntry ? trail : undefined;
-    const retiring = new Set((job.retiredOutputs ?? []).filter(({ output, owner, passes }) =>
-      output.passes === passes && presetOwners.get(output) === owner).map(({ output }) => output));
+    const retiring = new Set((job.retiredOutputs ?? []).filter(canRetire).map(({ output }) => output));
     job.feedback = planFeedbackSeeds(feedbackSources, job.graphs, retiring);
     let validation;
     drawingJob = job;
@@ -894,6 +924,15 @@ export async function createSceneHost(runtime, onError) {
     draftEntry, resetTrailHistory,
   } = {}) {
     lease.signal.throwIfAborted();
+    const presetMotions = new Map();
+    if (preset?.retireOnPresetSwitch && !replacePreset && draftEntry !== undefined) {
+      for (const [output, owner] of presetOwners) {
+        const motion = committed.get(output)?.motion;
+        if (owner === preset && motion && historyEntries.get(output) === draftEntry) {
+          presetMotions.set(output, motion);
+        }
+      }
+    }
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
@@ -972,7 +1011,8 @@ export async function createSceneHost(runtime, onError) {
         }
         if (publishesPreset && replacePreset) {
           job.retiredOutputs = [...presetOwners].filter(([output, owner]) =>
-            !job.graphs.has(output) && owner !== preset && (owner.reference || preset.reference))
+            !job.graphs.has(output) && owner !== preset &&
+            (owner.reference || preset.reference || owner.retireOnPresetSwitch))
             .map(([output, owner]) => ({ output, owner, passes: output.passes }));
         }
         const candidates = [...job.graphs.values()].flatMap(({ candidate }) => candidate ? [candidate] : []);
@@ -980,8 +1020,12 @@ export async function createSceneHost(runtime, onError) {
         if (candidates.length) mount();
         await Promise.all(candidates.map((candidate) => candidate.acknowledged));
         lease.signal.throwIfAborted();
-        for (const graph of job.graphs.values()) {
+        for (const [output, graph] of job.graphs) {
           if (!graph.candidate) continue;
+          // A compatible edit in the same draft still belongs to the preset.
+          if (!graph.preset && compatibleMotion(presetMotions.get(output), graph.candidate.motion)) {
+            graph.continuingPreset = preset;
+          }
           holdSceneTextures(job, graph);
           graph.usesSuzanne = suzanneAsset.stage(job, graph.candidate.scene);
         }
@@ -1035,12 +1079,28 @@ export async function createSceneHost(runtime, onError) {
     }
   }
 
+  function compatibleMotion(prior, motion) {
+    return prior && motion && prior.wrapperKey === motion.wrapperKey &&
+      prior.childType === motion.childType && prior.childKey === motion.childKey;
+  }
+
   function prepareVisibleScenes(job, rollbacks) {
-    for (const [output, { candidate }] of job.graphs) {
+    for (const [output, { candidate, continuingPreset }] of job.graphs) {
       job.lease.claim(output.label);
       if (!candidate) continue;
       if (candidate.error) throw candidate.error;
+      if (continuingPreset && presetOwners.get(output) !== continuingPreset) {
+        throw new Error('The previous motion preset was replaced');
+      }
       const previous = committed.get(output);
+      const motion = candidate.motion;
+      if (motion) {
+        const prior = previous?.motion;
+        const compatible = compatibleMotion(prior, motion);
+        motion.phase.x = compatible ? prior.phase.x : 0;
+        motion.phase.y = compatible ? prior.phase.y : 0;
+        motion.apply(store.getState().clock.elapsedTime, 0);
+      }
       rollbacks.push(prepareVisibleScene(candidate, previous, Spin));
       if (!candidate.moveCamera) {
         if (candidate.changeLens) syncCandidatePose(candidate);
@@ -1135,8 +1195,9 @@ export async function createSceneHost(runtime, onError) {
       if (previous) remove(previous);
       output.installGraph(graph);
       if (job.draftEntry !== undefined) historyEntries.set(output, job.draftEntry);
-      if (graph.preset && graph.passes.length) {
-        presetOwners.set(output, graph.preset);
+      const owner = graph.preset ?? graph.continuingPreset;
+      if (owner && graph.passes.length) {
+        presetOwners.set(output, owner);
       } else {
         presetOwners.delete(output);
       }
@@ -1152,7 +1213,7 @@ export async function createSceneHost(runtime, onError) {
       }
       committed.set(output, candidate);
       host.retired = false;
-      host.preset = graph.preset ?? null;
+      host.preset = owner ?? null;
       setCandidateActive(candidate, true);
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
@@ -1165,9 +1226,10 @@ export async function createSceneHost(runtime, onError) {
       }
       if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
-    for (const { output, owner, passes } of job.retiredOutputs ?? []) {
-      // Retire only the old committed graph. Independent pending jobs keep their own leases.
-      if (output.passes !== passes || presetOwners.get(output) !== owner) continue;
+    for (const retirement of job.retiredOutputs ?? []) {
+      // Leave independent outputs in place if they were republished during the switch.
+      if (!canRetire(retirement)) continue;
+      const { output } = retirement;
       const previous = committed.get(output);
       if (previous) remove(previous);
       committed.delete(output);
