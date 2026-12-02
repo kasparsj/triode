@@ -620,7 +620,8 @@ const checkTrailSwitch = async (browser, baseUrl) => {
 const checkGalleryIndex = async (browser, baseUrl) => {
   const page = await browser.newPage();
   try {
-    await page.addInitScript(() => {
+    await page.context().addInitScript(() => {
+      window.observeTriodePlayground = runtime => { window.triodeRendering = runtime.rendering; };
       const getContext = window.HTMLCanvasElement.prototype.getContext;
       window.galleryCanvasContexts = new WeakMap();
       window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
@@ -669,6 +670,10 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     ]);
     const status = editor.locator("#status");
     await status.filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const editorUrl = new URL(editor.url());
+    assert.equal(editorUrl.searchParams.get("example"), texturedBoxId);
+    assert.equal(editorUrl.searchParams.get("backend"), forcedWebgl2 ? "webgl2" : null);
+    checkRenderer(await editor.evaluate(() => window.triodeRendering));
     assert.equal(await editor.locator("#example-select").inputValue(), texturedBoxId);
     assert.equal(await editor.locator("#stage-output-label").textContent(), "Output o0");
 
