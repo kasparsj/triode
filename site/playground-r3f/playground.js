@@ -578,6 +578,7 @@ async function runSketch(gesture) {
   const params = currentParams();
   const paramOwner = parameterScope;
   const reads = new Set();
+  const computedParamReads = new Map();
   const values = new Proxy(params, {
     get(target, name) {
       if (Object.hasOwn(target, name)) reads.add(name);
@@ -604,11 +605,25 @@ async function runSketch(gesture) {
       presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
     const lease = host.admit(destinations);
-    const compiled = compileCue(source, range, gesture);
-    const paramFootprints = cueParameterFootprints(source, range, destinations);
+    const plan = cueParameterFootprints(source, range, destinations);
+    const compiled = compileCue(source, range, gesture, plan);
+    const recordKey = (site, key) => {
+      if ((key !== null && typeof key === "object") || typeof key === "function") {
+        // The property access will coerce this value. Avoid running its code twice.
+        computedParamReads.set(site, null);
+      } else if (computedParamReads.get(site) !== null) {
+        const name = typeof key === "symbol" ? key : String(key);
+        if (Object.hasOwn(params, name)) {
+          if (!computedParamReads.has(site)) computedParamReads.set(site, new Set());
+          computedParamReads.get(site).add(name);
+        }
+      }
+      return key;
+    };
     const id = await host.run(lease, (scope) =>
-      evaluate(Object.assign(scope, { params: values }), "(async () => {\n" + compiled + "\n})()"),
-    { preset, presetDestinations, replacePreset: isPreset, params, paramScope: paramOwner, paramFootprints, paramReads: reads });
+      evaluate(Object.assign(scope, { params: values, [plan.recorder]: recordKey }), "(async () => {\n" + compiled + "\n})()"),
+    { preset, presetDestinations, replacePreset: isPreset, params, paramScope: paramOwner,
+      paramFootprints: plan.footprints, paramReads: reads, computedParamReads });
     updateParameterStatus();
     if (attempt !== invocation) return;
     hasWorkingOutput = true;

@@ -1,9 +1,12 @@
 import { hookNames } from './cue-bindings.js';
 import {
-  createSourceFile, flattenDiagnosticMessageText, forEachChild, isBinaryExpression, isCallExpression,
-  isClassDeclaration, isElementAccessExpression, isFunctionDeclaration, isIdentifier, isJsxAttribute,
-  isObjectLiteralExpression, isPropertyAccessExpression, isPropertyAssignment, isStringLiteralLike, isVariableStatement,
-  JsxEmit, ScriptKind, ScriptTarget, SyntaxKind, transpileModule,
+  createProgram, createSourceFile, flattenDiagnosticMessageText, forEachChild, isArrowFunction, isBinaryExpression,
+  isCallExpression, isClassDeclaration, isElementAccessExpression, isFunctionDeclaration, isFunctionExpression,
+  isIdentifier, isJsxAttribute,
+  isObjectLiteralExpression, isParenthesizedExpression, isPropertyAccessExpression,
+  isPropertyAssignment, isShorthandPropertyAssignment, isSpreadAssignment, isStringLiteralLike, isVariableDeclaration,
+  isVariableStatement,
+  JsxEmit, NodeFlags, ScriptKind, ScriptTarget, SymbolFlags, SyntaxKind, transpileModule,
 } from 'typescript';
 
 function parse(text) {
@@ -53,16 +56,116 @@ export function cueLocation(source, offset) {
   return `${line + 1}:${character + 1}`;
 }
 
-export function compileCue(source, range, gesture) {
+function cueChecker(parsed, text) {
+  return createProgram(['cue.jsx'], { allowJs: true, noLib: true, noResolve: true }, {
+    getSourceFile: name => name === 'cue.jsx' ? parsed : undefined,
+    getDefaultLibFileName: () => '', getCurrentDirectory: () => '',
+    getCanonicalFileName: name => name, useCaseSensitiveFileNames: () => true,
+    getNewLine: () => '\n', fileExists: name => name === 'cue.jsx', readFile: () => text,
+    writeFile() {},
+  }).getTypeChecker();
+}
+
+function transformTextureReaders(text) {
+  if (!text.includes('setFunction')) return text;
+  const parsed = createSourceFile('cue.jsx', text, ScriptTarget.ESNext, true, ScriptKind.JSX);
+  if (parsed.parseDiagnostics.length) return text;
+  const calls = [];
+  function findRegistration(node) {
+    if (isCallExpression(node) && isIdentifier(node.expression) && node.expression.text === 'setFunction' &&
+        node.arguments.length === 1) calls.push(node);
+    forEachChild(node, findRegistration);
+  }
+  findRegistration(parsed);
+  if (!calls.length) return text;
+
+  const checker = cueChecker(parsed, text);
+  function callbackFor(definition, seen = new Set()) {
+    if (seen.has(definition)) return definition;
+    seen.add(definition);
+    if (isParenthesizedExpression(definition)) return callbackFor(definition.expression, seen);
+    if (isIdentifier(definition)) {
+      const binding = checker.getSymbolAtLocation(definition)?.valueDeclaration;
+      if (binding && isVariableDeclaration(binding) && binding.initializer) {
+        return callbackFor(binding.initializer, seen);
+      }
+    }
+    if (isObjectLiteralExpression(definition)) {
+      const property = definition.properties.findLast(property => {
+        const { name } = property;
+        return isSpreadAssignment(property) || (name &&
+          (isIdentifier(name) || isStringLiteralLike(name)) && name.text === 'node');
+      });
+      if (property && isPropertyAssignment(property)) return property.initializer;
+      if (property && isSpreadAssignment(property)) return callbackFor(property.expression, seen);
+      if (property) return property;
+    }
+    return definition;
+  }
+  const insertions = [];
+  for (const call of calls) {
+    if (checker.getSymbolAtLocation(call.expression)?.valueDeclaration) continue;
+    const [definition] = call.arguments;
+    const seen = new Set();
+    const readers = new Set();
+    function trace(node) {
+      if (isIdentifier(node)) {
+        const { parent } = node;
+        const symbol = isShorthandPropertyAssignment(parent) && parent.name === node
+          ? checker.getShorthandAssignmentValueSymbol(parent)
+          : checker.getSymbolAtLocation(node);
+        const binding = symbol?.valueDeclaration;
+        if (binding && binding.getSourceFile() === parsed && !seen.has(binding)) {
+          seen.add(binding);
+          if (checker.resolveName(node.text, call, SymbolFlags.Value, false) === symbol) {
+            readers.add(node.getText(parsed));
+            if (isFunctionDeclaration(binding)) trace(binding);
+            if (isVariableDeclaration(binding) && binding.initializer) {
+              const { initializer } = binding;
+              if (isArrowFunction(initializer) || isFunctionExpression(initializer) || isIdentifier(initializer)) {
+                trace(initializer);
+              }
+            }
+          }
+        }
+      }
+      forEachChild(node, trace);
+    }
+    trace(callbackFor(definition));
+    if (readers.size) insertions.push([
+      definition.end, `, [${[...readers].map(name => `() => ${name}`).join(', ')}]`,
+    ]);
+  }
+  for (const [offset, insertion] of insertions.sort(([a], [b]) => b - a)) {
+    text = text.slice(0, offset) + insertion + text.slice(offset);
+  }
+  return text;
+}
+
+function transformParameterKeys(text, plan) {
+  if (!plan?.computed.length) return text;
+  const insertions = plan.computed.flatMap(({ id, start, end }) => [
+    [start, `${plan.recorder}(${id}, (`], [end, '))'],
+  ]);
+  for (const [offset, insertion] of insertions.sort(([a], [b]) => b - a)) {
+    text = text.slice(0, offset) + insertion + text.slice(offset);
+  }
+  return text;
+}
+
+export function compileCue(source, range, gesture, parameterPlan) {
   const [start, end] = range;
   const text = source.slice(start, end);
-  const { outputText, diagnostics } = transpileModule(text, {
+  const input = transformTextureReaders(transformParameterKeys(text, parameterPlan));
+  const options = {
     fileName: 'cue.jsx',
     reportDiagnostics: true,
     compilerOptions: { jsx: JsxEmit.React, target: ScriptTarget.ESNext },
-  });
+  };
+  const { outputText, diagnostics } = transpileModule(input, options);
   if (diagnostics.length) {
-    const [diagnostic] = diagnostics;
+    const [diagnostic] = input === text ? diagnostics : transpileModule(text, options).diagnostics;
+    if (!diagnostic) throw new Error('Unable to prepare cue bindings');
     const absoluteOffset = start + (diagnostic.start ?? 0);
     const { line, character } = parse(source).getLineAndCharacterOfPosition(absoluteOffset);
     const message = flattenDiagnosticMessageText(diagnostic.messageText, '\n');
@@ -149,36 +252,76 @@ export function cueDestinations(source, range, gesture) {
 
 export function cueParameterFootprints(source, range, destinations) {
   const text = source.slice(...range);
-  const parsed = parse(text);
+  const footprints = new Map();
+  const computed = [];
+  let recorder = '__cueParameterKey';
+  while (text.includes(recorder)) recorder += '_';
+  const plan = { footprints, computed, recorder };
+  if (!/\bparams\b/.test(text)) return plan;
+
+  const parsed = createSourceFile('cue.jsx', text, ScriptTarget.ESNext, true, ScriptKind.JSX);
+  if (parsed.parseDiagnostics.length) return plan;
+  const checker = cueChecker(parsed, text);
+  const aliases = new Set();
+  const aliasInitializers = new Set();
+  function bindingFor(node) {
+    return isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+      ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+  }
+  function isParamBinding(node) {
+    const declaration = bindingFor(node)?.valueDeclaration;
+    return declaration ? aliases.has(declaration) : node.text === 'params';
+  }
+  function findAliases(node) {
+    if (isVariableDeclaration(node) && (node.parent.flags & NodeFlags.Const)) {
+      let initializer = node.initializer;
+      while (initializer && isParenthesizedExpression(initializer)) initializer = initializer.expression;
+      if (isIdentifier(node.name) && initializer && isIdentifier(initializer) && isParamBinding(initializer)) {
+        aliases.add(node);
+        aliasInitializers.add(initializer);
+      }
+    }
+    forEachChild(node, findAliases);
+  }
+  findAliases(parsed);
   const boundaries = cueBoundaries(text, parsed);
   const admittedOutputs = [...destinations].filter(name => outputName.test(name));
   const declarations = new Map();
   const blocks = new Map();
-  const statements = parsed.statements.map(node => {
+  const statements = parsed.statements.flatMap(node => isVariableStatement(node) ? [...node.declarationList.declarations] : [node]).map(node => {
     const footprint = readDestinations('', parsed, node);
     const outputs = footprint.unknown ? admittedOutputs : [...footprint.destinations].filter(name => outputName.test(name));
     const block = boundaries.findLastIndex(({ end }) => end <= node.getStart(parsed));
     if (!blocks.has(block)) blocks.set(block, new Set());
     for (const output of outputs) blocks.get(block).add(output);
-    const info = { block, outputs, names: new Set(), references: new Set(), dynamic: false };
+    const info = { block, outputs, names: new Set(), references: new Set(), computed: new Set(), opaque: false };
     function declare(name) {
-      if (isIdentifier(name)) declarations.set(name.text, info);
+      if (isIdentifier(name)) declarations.set(bindingFor(name), info);
       else for (const element of name.elements) if (element.name) declare(element.name);
     }
-    if (isVariableStatement(node)) for (const declaration of node.declarationList.declarations) declare(declaration.name);
+    if (isVariableDeclaration(node)) declare(node.name);
     if ((isFunctionDeclaration(node) || isClassDeclaration(node)) && node.name) declare(node.name);
     function visit(child, parent) {
       if (isIdentifier(child)) {
         const propertyName = parent?.name === child &&
           (isPropertyAccessExpression(parent) || isPropertyAssignment(parent) || isJsxAttribute(parent));
-        if (!propertyName && child.text === 'params') {
+        if (!propertyName && !aliasInitializers.has(child) && isParamBinding(child)) {
           if (parent && isPropertyAccessExpression(parent) && parent.expression === child) {
             info.names.add(parent.name.text);
           } else if (parent && isElementAccessExpression(parent) && parent.expression === child &&
-            parent.argumentExpression && isStringLiteralLike(parent.argumentExpression)) {
-            info.names.add(parent.argumentExpression.text);
-          } else info.dynamic = true;
-        } else if (!propertyName) info.references.add(child.text);
+            parent.argumentExpression) {
+            const key = parent.argumentExpression;
+            if (isStringLiteralLike(key)) info.names.add(key.text);
+            else {
+              const id = computed.length;
+              info.computed.add(id);
+              computed.push({ id, start: key.getStart(parsed), end: key.end });
+            }
+          } else if (!aliases.has(parent)) info.opaque = true;
+        } else if (!propertyName) {
+          const symbol = bindingFor(child);
+          if (symbol) info.references.add(symbol);
+        }
       }
       forEachChild(child, nested => { visit(nested, child); });
     }
@@ -186,15 +329,15 @@ export function cueParameterFootprints(source, range, destinations) {
     return info;
   });
 
-  const footprints = new Map();
   const traced = new Set();
   function attribute(info, outputs) {
-    if (!info.names.size && !info.dynamic) return;
+    if (!info.names.size && !info.computed.size && !info.opaque) return;
     for (const output of outputs) {
-      if (!footprints.has(output)) footprints.set(output, { names: new Set(), dynamic: false });
+      if (!footprints.has(output)) footprints.set(output, { names: new Set(), computed: new Set(), opaque: false });
       const owner = footprints.get(output);
       for (const name of info.names) owner.names.add(name);
-      owner.dynamic ||= info.dynamic;
+      for (const id of info.computed) owner.computed.add(id);
+      owner.opaque ||= info.opaque;
     }
     traced.add(info);
   }
@@ -216,5 +359,5 @@ export function cueParameterFootprints(source, range, destinations) {
     const outputs = blocks.get(statement.block);
     attribute(statement, outputs.size ? outputs : admittedOutputs);
   }
-  return footprints;
+  return plan;
 }

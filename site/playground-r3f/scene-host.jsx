@@ -11,6 +11,7 @@ import { resolveTexture } from '../../src/output.js';
 import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
 import { createDisplacedMaterial, createHydraMaterial, createSignalGrid } from '../../src/tsl/scene-material.js';
+import { observeSignalNodes } from '../../src/tsl/signal-node.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { createCueAdmission } from './cue-admission.js';
@@ -315,7 +316,7 @@ export async function createSceneHost(runtime, onError) {
     });
     const graph = { passes: [candidate.pass], candidate, textures: new Set(), functionReaders: new Set() };
     candidate.observeSignal = (signal, registry) => {
-      if (!job.finished) holdSignalTextures(job, signal, registry, graph.textures, graph.functionReaders);
+      if (!job.finished) watchSignalTextures(job, signal, registry, graph.textures, graph.functionReaders);
     };
     setGraph(job, output, graph);
     return candidate;
@@ -481,31 +482,64 @@ export async function createSceneHost(runtime, onError) {
     job.provisionalTextures.add(target);
   }
 
-  function holdSignalTextures(job, graph, registry, readers, functionReaders) {
+  function readFunctionTextures(job, { readBindings }, readers) {
+    for (const read of readBindings ?? []) {
+      let value;
+      try { value = read(); }
+      catch (error) {
+        // A callback may close over a binding initialized later in the cue.
+        if (error instanceof ReferenceError) continue;
+        throw error;
+      }
+      holdDataTexture(job, value, readers);
+    }
+  }
+
+  function holdSignalTextures(job, graph, registry, readers) {
     for (const { name, inputs } of graph.operations) {
       const resources = functionTextures.get(registry.get(name)?.node);
       if (resources) {
         for (const target of resources.targets) holdRenderTarget(job, target);
         for (const texture of resources.dataTextures) holdDataTexture(job, texture);
-        functionReaders?.add(resources.dataTextures);
+        readFunctionTextures(job, resources);
       }
       for (const { value } of inputs) {
-        if (value.kind === 'signal') holdSignalTextures(job, value.graph, registry, readers, functionReaders);
+        if (value.kind === 'signal') holdSignalTextures(job, value.graph, registry, readers);
         if (value.kind === 'texture') holdDataTexture(job, resolveTexture(value.reference), readers);
       }
     }
   }
 
-  function holdSceneTextures(job, graph) {
-    const readers = graph.textures;
+  function readTextureNodes(job, readers) {
     const visited = new Set();
-    const visitAttribute = (attribute) => {
+    function visitAttribute(attribute) {
       if (attribute?.isTexture) holdDataTexture(job, attribute, readers);
-      if (!attribute?.isNode || visited.has(attribute)) return;
+      if (!attribute?.isNode || visited.has(attribute)) return false;
       visited.add(attribute);
       if (attribute.isTextureNode) holdDataTexture(job, attribute.value, readers);
-      for (const child of attribute.getChildren()) visitAttribute(child);
-    };
+      let lazy = Boolean(attribute.isShaderCallNodeInternal);
+      for (const child of attribute.getChildren()) lazy = visitAttribute(child) || lazy;
+      return lazy;
+    }
+    return visitAttribute;
+  }
+
+  function watchSignalTextures(job, signal, registry, readers, functionReaders) {
+    holdSignalTextures(job, signal, registry, readers);
+    const visit = readTextureNodes(job, readers);
+    observeSignalNodes(signal, (definition, node) => {
+      const resources = functionTextures.get(definition.node);
+      // TSL functions run their JavaScript setup later. Their node tree can omit closed-over textures here.
+      if (resources && visit(node) && functionReaders) {
+        readFunctionTextures(job, resources, readers);
+        functionReaders.add(resources);
+      }
+    });
+  }
+
+  function holdSceneTextures(job, graph) {
+    const visited = new Set();
+    const visitAttribute = readTextureNodes(job, graph.textures);
     const visitMaterial = (material) => {
       if (!material || visited.has(material)) return;
       visited.add(material);
@@ -541,7 +575,6 @@ export async function createSceneHost(runtime, onError) {
       if (!job.evaluating) throw new Error('Data textures must be created during cue evaluation');
       const texture = createDataTexture(data, options);
       scopedDataTextures.set(texture, true);
-      job.authoredTextures.add(texture);
       holdDataTexture(job, texture);
       return texture;
     };
@@ -592,7 +625,7 @@ export async function createSceneHost(runtime, onError) {
           const signal = chain.toGraph();
           const textures = new Set();
           const functionReaders = new Set();
-          holdSignalTextures(job, signal, chain.factory.registry, textures, functionReaders);
+          watchSignalTextures(job, signal, chain.factory.registry, textures, functionReaders);
           const graph = output.prepareGraph(signal, settings, chain.factory.registry);
           setGraph(job, output, { ...graph, textures, functionReaders, seedFrom });
           return chain;
@@ -611,7 +644,7 @@ export async function createSceneHost(runtime, onError) {
             throw new Error('Cue textures render offscreen. Use out() to update an output.');
           }
           const graph = chain.toGraph();
-          holdSignalTextures(job, graph, chain.factory.registry);
+          watchSignalTextures(job, graph, chain.factory.registry);
           const target = output.createFbo({ ...textureOptions, ...fbo });
           cueTargets.add(target);
           holdRenderTarget(job, target);
@@ -656,7 +689,7 @@ export async function createSceneHost(runtime, onError) {
       },
     ]));
     let registry;
-    scope.setFunction = (definition) => {
+    scope.setFunction = (definition, readBindings) => {
       claim('registry');
       if (!registry) {
         registry = createSignalFactory([...runtime.generator.registry.values()], {
@@ -679,8 +712,12 @@ export async function createSceneHost(runtime, onError) {
       }
       for (const target of functionTextures.get(node)?.targets ?? []) holdRenderTarget(job, target);
       const registered = { ...definition, node: (...args) => node(...args) };
-      // The callback can close over any texture authored during this cue, including later declarations.
-      functionTextures.set(registered.node, { targets: job.targets, dataTextures: job.authoredTextures });
+      const resources = {
+        targets: job.targets, dataTextures: new Set(), readBindings: Array.isArray(readBindings) ? readBindings : null,
+      };
+      readFunctionTextures(job, resources);
+      functionTextures.set(registered.node, resources);
+      job.functionRegistrations.add(resources);
       registry.setFunction(registered);
       job.functions.set(name, registered);
     };
@@ -789,14 +826,14 @@ export async function createSceneHost(runtime, onError) {
 
   function run(lease, evaluate, {
     preset, presetDestinations = [], replacePreset = false, keepPreset = false,
-    params, paramScope, paramFootprints, paramReads,
+    params, paramScope, paramFootprints, paramReads, computedParamReads,
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
-      targets: new Set(), authoredTextures: new Set(), provisionalTextures: new Set(), textureChecks: [],
+      targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
       liveReaders: new Map(), params, paramScope,
-      paramFootprints, paramReads,
+      paramFootprints, paramReads, computedParamReads,
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
@@ -833,6 +870,10 @@ export async function createSceneHost(runtime, onError) {
           job.evaluating = false;
         }
         lease.signal.throwIfAborted();
+        for (const resources of job.functionRegistrations) {
+          readFunctionTextures(job, resources, resources.dataTextures);
+          resources.readBindings = null;
+        }
         await Promise.all([
           ...job.textureChecks,
           ...Array.from(job.media.values(), async (entry) => { entry.resource = await entry.pending; }),
@@ -911,7 +952,7 @@ export async function createSceneHost(runtime, onError) {
     for (const [output, graph] of job.graphs) {
       if (graph.candidate) graph.candidate.observeSignal = undefined;
       const textures = new Set([...job.targets, ...(graph.textures ?? [])]);
-      for (const dataTextures of graph.functionReaders ?? []) {
+      for (const { dataTextures } of graph.functionReaders ?? []) {
         for (const texture of dataTextures) textures.add(texture);
       }
       owners.set(output, textures);

@@ -60450,6 +60450,7 @@ var<${access}> ${name} : ${structName};`;
   }
   const vector = { vec2: vec2$1, vec3: vec3$1, vec4: vec4$1 };
   const Vector = { vec2: Vector2, vec3: Vector3, vec4: Vector4 };
+  const signalNodeReaders = /* @__PURE__ */ new WeakMap();
   function convert(node, type, actual = type, alpha = 0) {
     var _a;
     if (type === "int") return int$1(actual === "int" || actual === "float" ? node : node.x);
@@ -60499,6 +60500,7 @@ var<${access}> ${name} : ${structName};`;
     sampleReference,
     resolveConstant
   }) {
+    const readNode = signalNodeReaders.get(graph);
     const updates = [];
     const textureNodes = /* @__PURE__ */ new Map();
     function sampleTexture(reference2) {
@@ -60584,7 +60586,11 @@ var<${access}> ${name} : ${structName};`;
           return () => node2;
         });
         const args = (st, frame2) => argumentsFor.map((fn) => fn(st, frame2));
-        const call2 = (frame2, ...nodes2) => implementation(...nodes2, frame2);
+        const call2 = (frame2, ...nodes2) => {
+          const node2 = implementation(...nodes2, frame2);
+          readNode == null ? void 0 : readNode(definition, node2);
+          return node2;
+        };
         const typeOfOperation = definition.returnType ?? (type === "coord" || type === "combineCoord" ? "vec2" : name === "sum" ? "float" : "vec4");
         resultType = (type === "coord" || type === "combineCoord") && previous2 ? previousType : typeOfOperation;
         if (type === "src") expression3 = (st, frame2) => call2(frame2, st, ...args(st, frame2));

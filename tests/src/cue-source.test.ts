@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest';
-import { cueDestinations, cueParameterFootprints } from '../../site/playground-r3f/cue-source.js';
+import { compileCue, cueDestinations, cueParameterFootprints } from '../../site/playground-r3f/cue-source.js';
 
-const footprints = (source) => {
+const analysis = (source) => {
   const range = [0, source.length];
   return cueParameterFootprints(source, range, cueDestinations(source, range, 'buffer'));
 };
+const footprints = source => analysis(source).footprints;
 
 it('attributes independent statements to their actual outputs even in one block', () => {
-  const readers = footprints(`const size = params.grid;
-const tint = params['tint'];
+  const readers = footprints(`const size = params.grid, tint = params['tint'];
 renderScene(<mesh scale={size} />, o0);
 solid(tint).out(o1);
 solid(liveParam('grid', o2)).out(o2);
@@ -38,8 +38,43 @@ const values = params;
 renderScene(<mesh scale={values[key]} />, o0);
 
 solid(params.tint).out(o1);`);
-  expect(readers.get('o0').dynamic).toBe(true);
-  expect(readers.get('o1').dynamic).toBe(false);
+  expect([...readers.get('o0').computed]).toEqual([0]);
+  expect(readers.get('o0').opaque).toBe(false);
+  expect(readers.get('o1').computed.size).toBe(0);
   expect([...readers.get('o1').names]).toEqual(['tint']);
   expect(footprints('const ignored = params.width; render(o0);').size).toBe(0);
+});
+
+it('attributes transparent aliases to the fields they read and respects local shadowing', () => {
+  const readers = footprints(`const values = params;
+const alias = (values);
+solid(alias.side / 100).out(o0);
+
+function show(values) { return values.side; }
+solid(params.speed / 2 + show({ side: 5 })).out(o1);
+render(o1);`);
+  expect(readers.get('o0')).toEqual({ names: new Set(['side']), computed: new Set(), opaque: false });
+  expect(readers.get('o1')).toEqual({ names: new Set(['speed']), computed: new Set(), opaque: false });
+});
+
+it('records each computed access at its own site without evaluating its key twice', () => {
+  const source = `const values = params;
+solid(values[key('side')]).out(o0);
+
+solid(params[key('speed')]).out(o1);`;
+  const plan = analysis(source);
+  const record = new Map();
+  const writes = new Map();
+  const keys = [];
+  const compiled = compileCue(source, [0, source.length], 'buffer', plan);
+  const execute = new Function('params', 'key', 'solid', 'o0', 'o1', plan.recorder, compiled);
+  execute({ side: 50, speed: 1.5 }, name => { keys.push(name); return name; },
+    value => ({ out: output => writes.set(output, value) }), 'o0', 'o1', (site, name) => {
+      record.set(site, name);
+      return name;
+    });
+  expect(keys).toEqual(['side', 'speed']);
+  expect(writes).toEqual(new Map([['o0', 50], ['o1', 1.5]]));
+  expect([...plan.footprints.get('o0').computed].map(site => record.get(site))).toEqual(['side']);
+  expect([...plan.footprints.get('o1').computed].map(site => record.get(site))).toEqual(['speed']);
 });

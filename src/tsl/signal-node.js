@@ -6,6 +6,11 @@ import { signalGraphVersion } from '../graph/signal.js';
 
 const vector = { vec2, vec3, vec4 };
 const Vector = { vec2: Vector2, vec3: Vector3, vec4: Vector4 };
+const signalNodeReaders = new WeakMap();
+
+export function observeSignalNodes(graph, read) {
+  signalNodeReaders.set(graph, read);
+}
 
 function convert(node, type, actual = type, alpha = 0) {
   if (type === 'int') return int(actual === 'int' || actual === 'float' ? node : node.x);
@@ -55,6 +60,7 @@ function assignUniform(node, value) {
 export function compileSignal(graph, registry, {
   resolveTexture, coordinates, previousOutput, transformPrevious, frame: hostFrame, sampleReference, resolveConstant,
 }) {
+  const readNode = signalNodeReaders.get(graph);
   const updates = [];
   const textureNodes = new Map();
   function sampleTexture(reference) {
@@ -136,7 +142,11 @@ export function compileSignal(graph, registry, {
         return () => node;
       });
       const args = (st, frame) => argumentsFor.map(fn => fn(st, frame));
-      const call = (frame, ...nodes) => implementation(...nodes, frame);
+      const call = (frame, ...nodes) => {
+        const node = implementation(...nodes, frame);
+        readNode?.(definition, node);
+        return node;
+      };
       const typeOfOperation = definition.returnType ?? (type === 'coord' || type === 'combineCoord' ? 'vec2' : name === 'sum' ? 'float' : 'vec4');
       resultType = (type === 'coord' || type === 'combineCoord') && previous ? previousType : typeOfOperation;
       if (type === 'src') expression = (st, frame) => call(frame, st, ...args(st, frame));

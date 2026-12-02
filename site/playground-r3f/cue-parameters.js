@@ -35,7 +35,13 @@ export function createCueParameters() {
       const readers = job.liveReaders.get(output) ?? new Map();
       const footprint = job.paramFootprints?.get(output.label);
       const names = new Set(footprint?.names);
-      if (footprint?.dynamic) for (const name of job.paramReads) names.add(name);
+      let opaque = footprint?.opaque;
+      for (const site of footprint?.computed ?? []) {
+        const keys = job.computedParamReads.get(site);
+        if (keys === null) opaque = true;
+        else for (const name of keys ?? []) names.add(name);
+      }
+      if (opaque) for (const name of job.paramReads) names.add(name);
       const snapshots = new Map();
       for (const name of names) if (Object.hasOwn(job.params, name)) snapshots.set(name, job.params[name]);
       if (readers.size || snapshots.size) published.set(output, { scope: job.paramScope, readers, snapshots });

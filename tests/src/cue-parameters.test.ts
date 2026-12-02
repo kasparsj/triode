@@ -102,9 +102,23 @@ describe('published cue parameter readers', () => {
     const scope = { values: { width: 2 } };
     const output = { label: 'o1' };
     controls.publish({ ...job(scope, output), params: { width: 1 }, paramReads: new Set(['width']),
-      paramFootprints: new Map([['o1', { dynamic: true }]]) });
+      paramFootprints: new Map([['o1', { opaque: true }]]) });
     expect(controls.status(scope, 'width')).toBe('pending');
     controls.publish(job(scope, output));
     expect(controls.status(scope, 'width')).toBeUndefined();
+  });
+
+  it('only considers the computed keys observed by each published output', () => {
+    const controls = createCueParameters();
+    const scope = { values: { speed: 1.5, side: 50 } };
+    const field = { label: 'o0' };
+    const wave = { label: 'o1' };
+    controls.publish({ ...job(scope, field, wave), params: { speed: 1, side: 50 },
+      paramFootprints: new Map([['o0', { computed: new Set([0]) }], ['o1', { names: new Set(['speed']) }]]),
+      paramReads: new Set(['speed', 'side']), computedParamReads: new Map([[0, new Set(['side'])]]) });
+    expect(controls.status(scope, 'speed')).toBe('pending');
+    controls.publish({ ...job(scope, wave), params: { speed: 1.5 },
+      paramFootprints: new Map([['o1', { names: new Set(['speed']) }]]) });
+    expect(controls.status(scope, 'speed')).toBe('applied');
   });
 });

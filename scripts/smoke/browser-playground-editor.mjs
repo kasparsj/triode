@@ -524,6 +524,24 @@ ${original.replace(spinNode, "<FrameFixture />" + spinNode)}`;
   await fullCue("solid(0.15).out(o1);", "Scene committed");
   assert.equal(await page.evaluate(() => window.backgroundTextureDisposals), 1);
 
+  const unrelatedTransform = [
+    "const image = dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 });",
+    "window.unrelatedTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.unrelatedTextureDisposals++);",
+    "src(image).out(o1);",
+    "setFunction({ name: 'flatBlue', type: 'src', inputs: [], node: () => TSL.vec4(0, 0, 1, 1) });",
+    "flatBlue().out(o0); render(o0);",
+  ].join("\n");
+  await fullCue(unrelatedTransform, "Scene committed");
+  await advanceFrames();
+  assert.deepEqual(await directSample(0), [0, 0, 1, 1]);
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.unrelatedTextureDisposals), 0);
+  await fullCue("solid(0.15, 0.25, 0.5).out(o1);", "Scene committed");
+  assert.deepEqual(await directSample(0), [0, 0, 1, 1]);
+  assert.equal(await page.evaluate(() => window.unrelatedTextureDisposals), 1);
+  await fullCue("bakedSource().out(o0); render(o0);", "Scene committed");
+
   transactions.publicationRollback = { afterReentrant, retainedTexturePixel: await directSample(3) };
 
   await resetGate();
