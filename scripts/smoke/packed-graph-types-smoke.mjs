@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,8 @@ try {
   const installed = join(consumer, "node_modules", "triode");
   mkdirSync(installed, { recursive: true });
   execFileSync("tar", ["-xzf", join(consumer, filename), "-C", installed, "--strip-components=1"]);
+
+  cpSync(join(root, "node_modules", "three"), join(consumer, "node_modules", "three"), { recursive: true });
 
   const consumerCode = `${snippet}
 import type { TriodeSynthApi } from 'triode';
@@ -90,8 +92,7 @@ interface HostNode extends SignalFunctionNode {
   clamp(minimum: number, maximum: number): HostNode;
 }
 const registry = new Map<string, SignalFunctionTransform>([
-  ['level', { returnType: 'int', node: (st: HostNode) => st }],
-  ['count', { returnType: 'uint', node: (st: HostNode) => st }],
+  ['src', { returnType: 'vec4', node: (st: HostNode, sample: (st: HostNode) => HostNode) => sample(st) }],
 ]);
 emitSignalFunction(graph, { language: 'glsl', layout, registry,
   bindings: (p: Readonly<Record<typeof layout.inputs[number]['name'], HostNode>>) => ({
@@ -102,6 +103,12 @@ emitSignalFunction(graph, { language: 'glsl', layout, registry,
 
 // @ts-expect-error Layouts use TSL type names rather than language-specific names.
 const invalidLayout: SignalFunctionLayout = { name: 'shade', type: 'f32', inputs: [] };
+// @ts-expect-error The public fragment layout returns RGBA.
+const scalarLayout: SignalFunctionLayout = { name: 'shade', type: 'float', inputs: [] };
+// @ts-expect-error Public layout inputs are float or vec2.
+const colorInputLayout: SignalFunctionLayout = { name: 'shade', type: 'vec4', inputs: [{ name: 'color', type: 'vec4' }] };
+// @ts-expect-error The src override returns RGBA.
+const scalarSource: SignalFunctionTransform = { returnType: 'int', node: (st: HostNode) => st };
 // @ts-expect-error Headless emission requires explicit frame bindings.
 const invalidBindings: SignalFunctionBindings = { coordinates: { isNode: true } };
 `);
@@ -109,8 +116,39 @@ const invalidBindings: SignalFunctionBindings = { coordinates: { isNode: true } 
     join(root, "node_modules/typescript/bin/tsc"),
     "--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext", "consumer.ts", "emitter.ts",
   ], { cwd: consumer, stdio: "inherit" });
+  writeFileSync(join(consumer, "run-emitter.mjs"), `
+import assert from 'node:assert/strict';
+import { createSignalFactory, transformDefinitions } from 'triode/graph';
+import { emitSignalFunction } from 'triode/tsl';
+import { glslFn, wgslFn } from 'three/tsl';
+
+const { generators: { src } } = createSignalFactory(transformDefinitions, { textureReference: value => value });
+const graph = src('o0').toGraph();
+for (const language of ['glsl', 'wgsl']) {
+  const sample = language === 'glsl'
+    ? glslFn('vec4 previous(vec2 st) { return vec4(st, 0.0, 1.0); }')
+    : wgslFn('fn previous(st: vec2f) -> vec4f { return vec4f(st, 0, 1); }');
+  const source = emitSignalFunction(graph, {
+    language,
+    layout: { name: 'shade', type: 'vec4', inputs: [
+      { name: 'st', type: 'vec2' }, { name: 'time', type: 'float' }, { name: 'size', type: 'vec2' },
+    ] },
+    registry: new Map([['src', { node: (st, lookup) => lookup(st) }]]),
+    bindings: ({ st, time, size }) => ({
+      coordinates: st, frame: { time, resolution: size },
+      sampleReference: reference => {
+        assert.equal(reference, 'o0');
+        return coordinates => sample(coordinates);
+      },
+    }),
+  });
+  assert.ok(source.includes(language === 'glsl' ? 'vec4 shade(' : 'fn shade('));
+  assert.ok(source.includes('previous( st )'));
+}
+`);
+  execFileSync(process.execPath, ["run-emitter.mjs"], { cwd: consumer, stdio: "inherit" });
 } finally {
   rmSync(consumer, { recursive: true, force: true });
 }
 
-console.log("Packed TypeScript consumer compiled the public graph and emitter examples and sketch helpers");
+console.log("Packed consumer checked strict TypeScript and emitted GLSL and WGSL through public Node imports");

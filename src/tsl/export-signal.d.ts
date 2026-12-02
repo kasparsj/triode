@@ -1,13 +1,12 @@
 import type { InputType, SignalGraph, TransformType } from '../graph/index.js';
 
 export type SignalFunctionLanguage = 'glsl' | 'wgsl';
-export type SignalFunctionValueType = 'bool' | 'int' | 'uint' | 'float' | 'color'
-  | `${'' | 'b' | 'i' | 'u'}vec${2 | 3 | 4}` | `mat${2 | 3 | 4}`;
+export type SignalFunctionValueType = 'float' | 'vec2' | 'vec4';
 
 export interface SignalFunctionLayout<Name extends string = string> {
   name: string;
-  type: SignalFunctionValueType;
-  inputs: readonly { name: Name; type: SignalFunctionValueType }[];
+  type: 'vec4';
+  inputs: readonly { name: Name; type: Exclude<SignalFunctionValueType, 'vec4'> }[];
 }
 
 /** A Three.js TSL expression node. Hosts can supply their concrete TSL node type. */
@@ -31,7 +30,7 @@ type SignalFunctionTransformNode = (...args: any[]) => SignalFunctionNode;
 
 export interface SignalFunctionTransform {
   node: SignalFunctionTransformNode | Partial<Record<TransformType, SignalFunctionTransformNode>>;
-  returnType?: SignalFunctionValueType;
+  returnType?: 'vec4';
 }
 
 export interface SignalFunctionOptions<
@@ -41,7 +40,7 @@ export interface SignalFunctionOptions<
 > {
   language: SignalFunctionLanguage;
   layout: SignalFunctionLayout<Name>;
-  /** Optional complete transform registry, keyed by operation name. */
+  /** Optional built-in transform overrides. Only src may differ from the stock entry. */
   registry?: ReadonlyMap<string, SignalFunctionTransform>;
   bindings: (parameters: Readonly<Record<NoInfer<Name>, Node>>) => SignalFunctionBindings<Reference, Node>;
 }
