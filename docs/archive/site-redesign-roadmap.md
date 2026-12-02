@@ -1,5 +1,7 @@
 # Triode brand and website redesign roadmap
 
+Archived after the implementation merged in [Triode PR #6](https://github.com/kasparsj/triode/pull/6).
+
 Status **Patch Circuit walkthrough and theme direction approved. Built site ready for preview review.** · 2026-11-30
 
 Design and rebuild the Triode site around Patch Circuit and the selected Front and Front wireframe marks. Carry the identity across light and dark themes. Make it easy to see what Triode can do, find a relevant example, and turn it into a working sketch in the Playground.

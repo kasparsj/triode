@@ -1,8 +1,10 @@
 # Triode WebGPU and TSL roadmap
 
+Archived after the implementation merged in [Triode PR #5](https://github.com/kasparsj/triode/pull/5).
+
 Triode will use one TSL rendering pipeline on `main`. Three.js `WebGPURenderer` will select WebGPU when available and its WebGL 2 backend otherwise. Both backends will run the same maintained sketches, including mixed Hydra chains and JSX scenes. Three.js handles shader generation for each backend. [Three.js renderer guide](https://github.com/mrdoob/three.js/blob/dev/manual/pages/webgpurenderer.html)
 
-The migration baseline is `9c9603c79159d315a487dbcfda5f6b5a09d194e4` on `main`. See the [migration inventory](./webgpu-migration-inventory.md) for dispositions and reproduction commands. Use the Playground for the first proof and include the exported runtime, distribution bundles, examples, and docs at cutover. That scope keeps the Playground and library on the same renderer. [Package entry](../../src/package-entry.js) · [Playground scene host](../../site/playground-r3f/scene-host.jsx)
+The migration baseline is `9c9603c79159d315a487dbcfda5f6b5a09d194e4` on `main`. See the [migration inventory](../workflows/webgpu-migration-inventory.md) for dispositions and reproduction commands. Use the Playground for the first proof and include the exported runtime, distribution bundles, examples, and docs at cutover. That scope keeps the Playground and library on the same renderer. [Package entry](../../src/package-entry.js) · [Playground scene host](../../site/playground-r3f/scene-host.jsx)
 
 ## 1. Record the GLSL baseline and decide what to port
 
@@ -24,7 +26,7 @@ The migration baseline is `9c9603c79159d315a487dbcfda5f6b5a09d194e4` on `main`. 
 
 ## 3. Port the maintained runtime
 
-- Build the independent 2D graph from the existing JavaScript transform chains and compile it to TSL for Triode. Preserve chain syntax, argument defaults, dynamic inputs, and `src(...).out(oN)` behavior for retained features. Introduce a documented TSL extension API for users who define custom transforms. Route existing raw GLSL sketches to the archived Playground. [Signal graph](./signal-graph.md) · [Public transform definitions](../../src/index.d.ts#L110)
+- Build the independent 2D graph from the existing JavaScript transform chains and compile it to TSL for Triode. Preserve chain syntax, argument defaults, dynamic inputs, and `src(...).out(oN)` behavior for retained features. Introduce a documented TSL extension API for users who define custom transforms. Route existing raw GLSL sketches to the archived Playground. [Signal graph](../workflows/signal-graph.md) · [Public transform definitions](../../src/index.d.ts#L110)
 - Replace the output composers and shader passes with TSL materials and render-target operations. Preserve read and write ordering, one presentation per frame, `render(oN)` and the output grid, target resize and clear behavior, and color and alpha handling. Port the texture sources, JSX materials, effects, and helpers selected in phase 1. [Output implementation](../../src/output.js) · [Candidate frame rendering](../../site/playground-r3f/output-frame.js)
 - Keep the existing cue publication semantics as validation becomes asynchronous. Draw candidates into scratch targets, check destination ownership and size immediately before commit, and publish outputs and display selection together. Exercise newer overlapping runs, independent destinations, resize, clear, late media, and shutdown. Keep resource ownership explicit for pending work, render targets, and media. [Cue admission](../../site/playground-r3f/cue-admission.js) · [Scene host](../../site/playground-r3f/scene-host.jsx)
 - Publish the initialization contract through the library entry points and types. Verify package import and browser bundle consumption, including external canvases, multiple instances, disposal, and manual ticks where retained. Surface startup or device-loss failures with a recovery action and keep sketch text available. [Public API types](../../src/index.d.ts) · [Build configuration](../../vite.config.js)
