@@ -3,33 +3,61 @@ import { withRendererState } from '../../src/output.js';
 import { createBlit, createTarget } from '../../src/tsl/renderer.js';
 
 export class ScenePass {
-  constructor(scene, camera, clearAlpha) {
+  constructor(scene, camera, { clearAlpha = 0, shadows = false, staticScene = false } = {}) {
     this.scene = scene;
     this.camera = camera;
     this.clearAlpha = clearAlpha;
+    this.shadows = shadows;
+    this.staticScene = staticScene;
     this.prepare = new Set();
     this.enabled = true;
   }
 
   draw(renderer, target, frame) {
     withRendererState(renderer, () => {
-      for (const prepare of this.prepare) prepare(renderer, frame);
-      this.scene.traverse(object => {
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        if (materials.some(material => material?.isShaderMaterial)) {
-          throw new TypeError('Open ShaderMaterial sketches in the archived GLSL Playground.');
+      if (this.staticScene) {
+        const { width, height } = target;
+        if (this.cache?.width !== width || this.cache?.height !== height) {
+          const cache = createTarget(width, height);
+          try {
+            this.render(renderer, cache, frame);
+          } catch (error) {
+            cache.dispose();
+            throw error;
+          }
+          this.cache?.dispose();
+          this.cache = cache;
         }
-      });
-      renderer.setRenderTarget(target);
-      renderer.setScissorTest(false);
-      renderer.setClearColor(0, this.clearAlpha);
-      // WebGL clears depth and stencil together when both flags are set.
-      renderer.clear(true, target.depthBuffer, target.stencilBuffer);
-      renderer.render(this.scene, this.camera);
+        renderer.copyTextureToTexture(this.cache.texture, target.texture);
+        return;
+      }
+      this.render(renderer, target, frame);
     });
   }
 
-  dispose() {}
+  render(renderer, target, frame) {
+    for (const prepare of this.prepare) prepare(renderer, frame);
+    this.scene.traverse(object => {
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      if (materials.some(material => material?.isShaderMaterial)) {
+        throw new TypeError('Open ShaderMaterial sketches in the archived GLSL Playground.');
+      }
+    });
+    renderer.setRenderTarget(target);
+    renderer.setScissorTest(false);
+    renderer.setClearColor(0, this.clearAlpha);
+    // WebGL clears depth and stencil together when both flags are set.
+    renderer.clear(true, target.depthBuffer, target.stencilBuffer);
+    const shadowsEnabled = renderer.shadowMap.enabled;
+    try {
+      if (this.shadows) renderer.shadowMap.enabled = true;
+      renderer.render(this.scene, this.camera);
+    } finally {
+      renderer.shadowMap.enabled = shadowsEnabled;
+    }
+  }
+
+  dispose() { this.cache?.dispose(); }
 }
 
 export function createMipmappedSampler(output) {

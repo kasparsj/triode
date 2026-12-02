@@ -320,64 +320,227 @@ try {
   assert.equal(green.texture.id, points.texture.id);
   assert.ok(red.center[0] > red.center[1] && green.center[1] > green.center[0], JSON.stringify({ red, green }));
 
-  const lineInputs = { trail: 0.03 };
   const lineArchive = await presetSnapshot(
-    archivePage, archive, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-archive", { frames: 1 },
+    archivePage, archive, "line-loop-thread-jsx", { trail: 0.03 }, "Scene committed", "line-first-archive", { frames: 1 },
   );
   const lineCandidate = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-candidate",
+    page, site, "line-loop-thread-jsx", {}, "Scene committed", "line-first-candidate",
     { frames: 1, dimensions: lineArchive.image.dimensions },
   );
   const lineFirstFrame = compareImages(lineArchive, lineCandidate);
   assert.ok(lineFirstFrame.unionPixels > 0, "first line frame must contain visible pixels");
 
-  const [lineWidth, lineHeight] = lineArchive.image.dimensions;
-  const { pixels: oldStroke } = lineArchive;
-  const { pixels: newStroke } = lineCandidate;
-  const lit = (pixels, offset) => Boolean(pixels[offset] || pixels[offset + 1] || pixels[offset + 2]);
-  const nearStroke = (pixels, x, y) => {
-    for (let row = Math.max(y - 1, 0); row <= Math.min(y + 1, lineHeight - 1); row++) {
-      for (let col = Math.max(x - 1, 0); col <= Math.min(x + 1, lineWidth - 1); col++) {
-        if (lit(pixels, 4 * (row * lineWidth + col))) return true;
-      }
-    }
-    return false;
-  };
-  let edgePixels = 0;
-  let unmatchedPixels = 0;
-  let strokeChannelError = 0;
-  for (let y = 0; y < lineHeight; y++) {
-    for (let x = 0; x < lineWidth; x++) {
-      const offset = 4 * (y * lineWidth + x);
-      const oldVisible = lit(oldStroke, offset);
-      const newVisible = lit(newStroke, offset);
-      if (oldVisible !== newVisible) {
-        edgePixels++;
-        if (!nearStroke(oldVisible ? newStroke : oldStroke, x, y)) unmatchedPixels++;
-      } else if (oldVisible) {
-        for (let channel = 0; channel < 3; channel++) {
-          strokeChannelError = Math.max(strokeChannelError, Math.abs(oldStroke[offset + channel] - newStroke[offset + channel]));
-        }
-      }
-    }
-  }
-  Object.assign(lineFirstFrame, { edgePixels, unmatchedPixels, strokeChannelError });
-  // Drivers can cover one adjacent pixel along a line. Shared stroke colors must still agree.
-  assert.ok(unmatchedPixels === 0 && strokeChannelError <= 1 && edgePixels / lineArchive.image.visible < 0.08,
-    JSON.stringify(lineFirstFrame));
-
   const lineShorterTrail = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", { trail: 0.12 }, "Scene committed", "line-shorter-trail-candidate",
+    page, site, "line-loop-thread-jsx", { trail: 0.08 }, "Scene committed", "line-shorter-trail-candidate",
     { dimensions: lineArchive.image.dimensions },
   );
   const lineLongerTrail = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-longer-trail-candidate",
+    page, site, "line-loop-thread-jsx", { trail: 0.17 }, "Scene committed", "line-longer-trail-candidate",
     { dimensions: lineArchive.image.dimensions },
   );
   const lineTrailResponse = compareImages(lineLongerTrail, lineShorterTrail);
+  assert.ok(lineCandidate.image.visible > 100, "Line Loop Thread draws a visible first stroke");
+  assert.ok(lineLongerTrail.image.visible > lineCandidate.image.visible * 2,
+    "Line Loop Thread retains multiple strokes");
+  const dotsFirst = await presetSnapshot(
+    page, site, "dots-storm-jsx", {}, "Scene committed", "dots-first-candidate",
+    { frames: 1, dimensions: lineArchive.image.dimensions },
+  );
+  function countBlueDots({ pixels }) {
+    let count = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      if (Math.abs(pixels[offset] - 38) <= 1 &&
+        Math.abs(pixels[offset + 1] - 59) <= 1 &&
+        Math.abs(pixels[offset + 2] - 189) <= 1) count++;
+    }
+    return count;
+  }
+  const dotsLarge = await presetSnapshot(
+    page, site, "dots-storm-jsx", {}, "Scene committed", "dots-large-first",
+    { frames: 1, dimensions: [1200, 900] },
+  );
+  for (const sample of [dotsFirst, dotsLarge]) {
+    assert.ok(countBlueDots(sample) > sample.image.visible * 0.5,
+      "Dots Storm keeps its blue palette across stage sizes");
+    const dimensions = sample.image.dimensions;
+    const palette = await presetSnapshot(
+      page, site, "dots-storm-jsx", { colorScale: 120 }, "Scene committed", "dots-color-scale-" + dimensions.join("x"),
+      { frames: 1, dimensions },
+    );
+    assert.ok(countBlueDots(palette) < palette.image.visible * 0.25,
+      "Dots Storm Color Scale adds other colors at both stage sizes");
+  }
+  assert.ok(dotsFirst.image.visible < dotsFirst.image.dimensions.reduce((w, h) => w * h) * 0.12,
+    "Dots Storm leaves open space around its sprites");
+  const dotsLonger = await presetSnapshot(
+    page, site, "dots-storm-jsx", { trail: 0.17 }, "Scene committed", "dots-longer-trail",
+    { frames: 60, dimensions: lineArchive.image.dimensions },
+  );
+  const dotsShorter = await presetSnapshot(
+    page, site, "dots-storm-jsx", { trail: 0.08 }, "Scene committed", "dots-shorter-trail",
+    { frames: 60, dimensions: lineArchive.image.dimensions },
+  );
+  assert.ok(dotsShorter.image.rgbSum[2] < dotsLonger.image.rgbSum[2] * 0.85,
+    "Increasing Trail makes Dots Storm's trail longer");
   assert.ok(lineTrailResponse.changedPixels > 0, "Trail changes the accumulated image");
-  assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0],
-    "a higher fade darkens accumulated strokes");
+  assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0] * 0.85,
+    "Increasing Trail makes Line Loop Thread's trail longer");
+
+  const pointsFirst = await presetSnapshot(
+    page, site, "points-trail-jsx", {}, "Scene committed", "points-first-frame",
+    { frames: 1, dimensions: [351, 263] },
+  );
+  assert.ok(pointsFirst.image.visible > 100 && pointsFirst.image.visible < 351 * 263 * 0.2,
+    "Points Trail draws individual points on the first tick with cleared history");
+  const trailResponses = {};
+  for (const id of ["points-trail-jsx", "noise-lines-jsx"]) {
+    const sampleTrail = async (trail) => {
+      const { image } = await presetSnapshot(
+        page, site, id, { trail }, "Scene committed", id + "-trail-" + trail,
+        { frames: 60, dimensions: [351, 263] },
+      );
+      return image;
+    };
+    const shorter = await sampleTrail(0.08);
+    const longer = await sampleTrail(0.18);
+    assert.ok(shorter.rgbSum[2] < longer.rgbSum[2] * 0.90,
+      `${id} retains more history at higher Trail (${shorter.rgbSum[2]} vs ${longer.rgbSum[2]})`);
+    trailResponses[id] = { shorter, longer };
+  }
+
+  await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
+    { dimensions: lineArchive.image.dimensions });
+  const retainedOutputCamera = () => page.evaluate(() => {
+    const { camera } = window.fixtureRuntime.o[0].passes[0];
+    return { position: camera.position.toArray(), zoom: camera.zoom };
+  });
+  const columnsCamera = await retainedOutputCamera();
+  assert.ok(columnsCamera.position[0] > 2, "Columns starts with an oblique orthographic camera");
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#example-select").selectOption("terrain-displacement-jsx");
+  await page.waitForFunction(() => {
+    const status = document.querySelector("#status").textContent;
+    return /^Scene committed/.test(status) &&
+      window.fixtureRuntime.o[0].passes[0]?.scene?.children.some(object => object.isSprite);
+  }).catch(async error => {
+    throw new Error("Columns to Terrain cue: " + await page.locator("#status").textContent(), { cause: error });
+  });
+  const terrainTextureCamera = await retainedOutputCamera();
+  assert.deepEqual(terrainTextureCamera, { position: [0, 0, 1], zoom: 1 },
+    "Terrain bakes the color map from its own pose after switching from Columns");
+  await cue("renderScene(<mesh><planeGeometry /><DisplacedMaterial source={null} amount={1} /></mesh>, o0);",
+    "Control+Shift+Enter", "JSX:");
+  assert.match(await page.locator("#error").textContent(), /DisplacedMaterial source expects an output or texture/);
+  assert.deepEqual(await retainedOutputCamera(), terrainTextureCamera,
+    "A malformed displaced material leaves the last committed output intact");
+
+  async function selectPreset(id, status = "Scene committed") {
+    const previous = await page.locator("#status").textContent();
+    const accept = dialog => dialog.accept();
+    page.on("dialog", accept);
+    try {
+      await page.locator("#example-select").selectOption(id);
+      await page.waitForFunction(({ previous, status }) => {
+        const current = document.querySelector("#status").textContent;
+        return current !== previous && current.startsWith(status);
+      }, { previous, status });
+    } finally {
+      page.off("dialog", accept);
+    }
+  }
+
+  const stageSample = () => page.evaluate(() => {
+    window.stepPreset(1);
+    const { bytes, visible } = window.readFullFrame();
+    return { corner: Array.from(bytes.slice(0, 3)), visible };
+  });
+  const terrainCorner = (await stageSample()).corner;
+  assert.ok(terrainCorner.some(channel => channel > 32));
+  await page.evaluate(() => {
+    const output = window.fixtureRuntime.o[2];
+    const prepare = output.prepareGraph;
+    output.prepareGraph = (...args) => {
+      output.prepareGraph = prepare;
+      const graph = prepare.apply(output, args);
+      graph.passes[0].draw = () => { throw new Error("Injected trail draw failure"); };
+      return graph;
+    };
+  });
+  await selectPreset("line-loop-thread-jsx", "Draw:");
+  assert.match(await page.locator("#error").textContent(), /Injected trail draw failure/);
+  assert.deepEqual((await stageSample()).corner, terrainCorner, "Rejected trail cue leaves the terrain history on screen");
+
+  const trailSwitch = {};
+  for (const id of ["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]) {
+    await selectPreset("terrain-displacement-jsx");
+    await selectPreset(id);
+    trailSwitch[id] = await stageSample();
+    assert.deepEqual(trailSwitch[id].corner, [0, 0, 0], id + " begins with clean history after Terrain");
+    assert.ok(trailSwitch[id].visible > 0, id + " draws immediately after the switch");
+  }
+
+  await selectPreset("line-loop-thread", "Original sketch loaded");
+  await cue("solid(0.9, 0.2, 0.3).out(o2); render(o2);");
+  assert.ok((await stageSample()).corner[0] > 200, "The custom cue writes a colored history");
+  const beforeBack = await page.locator("#status").textContent();
+  await page.goBack();
+  await page.waitForFunction(previous => {
+    const current = document.querySelector("#status").textContent;
+    return current !== previous && current.startsWith("Scene committed");
+  }, beforeBack);
+  trailSwitch.historyBack = await stageSample();
+  assert.deepEqual(trailSwitch.historyBack.corner, [0, 0, 0], "Back restores the stock trail with clean history");
+
+  await page.getByRole("spinbutton", { name: "Trail value", exact: true }).fill("0.17");
+  await waitStatus("Parameters applied");
+  await selectPreset("line-loop-thread", "Original sketch loaded");
+  await page.evaluate(() => {
+    window.trailCueGate = new Promise(resolve => { window.releaseTrailCue = resolve; });
+  });
+  await editor.fill("await window.trailCueGate; solid(0, 1, 0).out(o2); render(o2);");
+  await editor.press("Control+Shift+Enter");
+  await waitStatus("Preparing cue");
+  await page.goBack();
+  await waitStatus("Shared sketch loaded");
+  await page.evaluate(() => window.releaseTrailCue());
+  await page.waitForFunction(() => window.readPlayground().rgba?.[0]?.[1] > 250);
+  assert.match(await page.locator("#status").textContent(), /^Shared sketch loaded/);
+  await editor.press("Control+Shift+Enter");
+  await waitStatus("Scene committed");
+  trailSwitch.delayedBack = await stageSample();
+  assert.deepEqual(trailSwitch.delayedBack.corner, [0, 0, 0], "A late publishing cue cannot seed the restored trail");
+
+  await selectPreset("instanced-columns-jsx");
+  for (const control of ["Width", "Depth"]) {
+    await page.getByRole("spinbutton", { name: control + " value", exact: true }).fill("0.3");
+  }
+  await waitStatus("Parameters applied");
+  const columnDepths = await page.evaluate(() => {
+    const { o, synth } = window.fixtureRuntime;
+    const { scene, camera } = o[0].passes[0];
+    const mesh = scene.children.find(object => object.isInstancedMesh);
+    mesh.computeBoundingBox();
+    const { min, max } = mesh.boundingBox;
+    const boundsInView = (view) => {
+      const depths = [];
+      for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+        depths.push(-synth.vec3(x, y, z).applyMatrix4(mesh.matrixWorld).applyMatrix4(view.matrixWorldInverse).z);
+      }
+      return { closest: Math.min(...depths), furthest: Math.max(...depths) };
+    };
+    const horizontal = camera.clone();
+    const diagonal = camera.position.length() / Math.sqrt(2);
+    horizontal.position.set(diagonal, 0, diagonal);
+    horizontal.lookAt(0, 0, 0);
+    horizontal.updateMatrixWorld(true);
+    return { near: camera.near, far: camera.far, elevated: boundsInView(camera), horizontal: boundsInView(horizontal),
+      position: camera.position.toArray() };
+  });
+  assert.ok(columnDepths.position[0] > 28, JSON.stringify(columnDepths));
+  for (const { closest, furthest } of [columnDepths.elevated, columnDepths.horizontal]) {
+    assert.ok(closest > columnDepths.near && furthest < columnDepths.far,
+      "The 50,000-column landscape fits between clipping planes at maximum Width and Depth");
+  }
 
   async function audioTrace(targetPage, bundle) {
     await targetPage.goto(new URL("../index.html", bundle).href);
@@ -430,7 +593,14 @@ try {
       page, site, example, defaults, "Scene committed", original + "-candidate",
       { dimensions: old.image.dimensions },
     );
-    assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
+    if (["terrain-displacement-jsx", "instanced-columns-jsx", "line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"].includes(example)) {
+      const expected = params.map(({ name, min, max, step, value }) => ({
+        id: "param-" + name, min: String(min), max: String(max), step: String(step), value: String(value),
+      }));
+      assert.deepEqual(current.controls, expected, example + " exposes the restored preset controls");
+    } else {
+      assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
+    }
     assert.equal(current.controls.length, params.length);
     const first = await get();
     await page.waitForFunction((time) => window.readPlayground().time > time + 0.15, first.time);
@@ -443,9 +613,7 @@ try {
       slider.value = value;
       slider.dispatchEvent(new window.Event("input", { bubbles: true }));
     }, changed);
-    assert.deepEqual((await get()).scenes.map(({ commit }) => commit), second.scenes.map(({ commit }) => commit));
-    await editor.press("Control+Shift+Enter");
-    await waitStatus("Scene committed (2)");
+    await waitStatus("Parameters applied (2)");
     const edited = await get();
     const editedPixels = await page.evaluate(() => window.countColoredPixels());
     ports[example] = { ...compareImages(old, current), first, second, coloredPixels,
@@ -584,6 +752,10 @@ try {
     renderer: initial.renderer, baseline, baselineDimensions, parity, audio: newAudio, ports,
     bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
     lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse },
+    dotsStorm: { firstFrame: dotsFirst.image, largeFirstFrame: dotsLarge.image, longerTrail: dotsLonger.image, shorterTrail: dotsShorter.image },
+    pointsTrail: { firstFrame: pointsFirst.image, trailResponse: trailResponses["points-trail-jsx"] },
+    noiseLines: { trailResponse: trailResponses["noise-lines-jsx"] },
+    terrainTextureCamera: { before: columnsCamera, after: terrainTextureCamera }, trailSwitch, columnDepths,
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },
     capture: {

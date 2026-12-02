@@ -1,8 +1,11 @@
 import { playgroundExamples } from '../playground/examples.js';
 
-function port(id, code) {
+function port(id, code, controls = {}) {
   const original = playgroundExamples.find((example) => example.id === id);
-  return { ...original, id: id + '-jsx', code };
+  const params = original.params
+    .filter(({ name }) => controls[name] !== false)
+    .map(param => ({ ...param, ...controls[param.name] }));
+  return { ...original, id: id + '-jsx', code, params };
 }
 
 const lighting = `
@@ -78,7 +81,7 @@ renderScene(
 render(o0);
 `),
   port('line-loop-thread', `
-const position = solid(noise(params.xScale).x, noise(params.yScale).y, noise(params.zScale).z)
+const position = solid(noise(params.xScale, 0.65).x, noise(params.yScale, 0.55).y, noise(params.zScale, 0.3).z)
   .map(-1, 1, 0, 1);
 renderScene(
   <TriodeGrid style="loop" width={Math.floor(params.segments)}
@@ -86,41 +89,92 @@ renderScene(
   o0,
   { orthographic: "viewport" },
 );
-src(o2).blend(solid(0, 0, 0, 1), params.trail).layer(src(o0)).out(o2);
+const fade = 0.6 * Math.sqrt(0.2 - params.trail);
+src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o0)).out(o2);
 render(o2);
-`),
+`, {
+    segments: { value: 128 },
+    trail: { value: 0.12 },
+  }),
   port('points-trail', `
 const position = solid(
-  noise(1).map(-1, 1, -0.1, 1.1),
-  noise(2).map(-1, 1, -0.1, 1.1),
+  noise(1, 0.24).map(-1, 1, -0.1, 1.1),
+  noise(2, 0.28).map(-1, 1, -0.1, 1.1),
 );
+const colors = (st) => {
+  const phase = st.x.mul(0.7).add(st.y.mul(0.3));
+  const color = TSL.mix(TSL.vec3(0.15, 0.72, 0.96), TSL.vec3(0.76, 0.2, 0.94), phase);
+  const gray = TSL.dot(color, TSL.vec3(0.2125, 0.7154, 0.0721));
+  return TSL.vec4(TSL.mix(TSL.vec3(gray), color, params.colorSat).clamp(0, 1), 1);
+};
 renderScene(
   <TriodeGrid style="dots" width={params.grid} height={params.grid}
     positionSignal={position}
     size={noise(0.6).map(-1, 1, params.sizeMin, params.sizeMax)}
-    colorSignal={cnoise(1000).saturate(params.colorSat)} />,
+    sizeScale={TSL.viewportSize.x.min(TSL.viewportSize.y).div(TSL.screenDPR).div(480).max(0.75)}
+    colorSignal={colors} />,
   o1,
   { orthographic: "viewport" },
 );
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
-render(o0);
-`),
+const fade = 2.2 * (0.2 - params.trail);
+src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
+render(o2);
+`, {
+    grid: { value: 60 },
+    sizeMin: { value: 1.5 },
+    sizeMax: { value: 5.5 },
+    colorSat: { value: 1.4 },
+    trail: { value: 0.12 },
+  }),
   port('terrain-displacement', `
-fbm(params.noiseScale, [0.2, 0.5, 0.1]).out(o1);
+// In the standalone texture the dots occupy the lower band.
+const dots = solid(
+  snoise(10).map(-1, 1, 0, 1),
+  snoise(20).map(-1, 1, 0.04, 0.54),
+);
 renderScene(
   <>
-    ${lighting}
-    <fog attach="fog" args={[0xffffff, 0.1, 100]} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[2.4, 2.4, params.detail, params.detail]} />
-      <DisplacedMaterial source={o1} amount={params.displacement} wireframe={Boolean(params.wireframe)} />
+    <color attach="background" args={[1, 1, 1]} />
+    <TriodeGrid style="dots" width={56} height={44}
+      positionSignal={dots} size={1} sizeScale={TSL.viewportSize.div(TSL.screenDPR).mul(0.006)}
+      colorSignal={solid(0.06, 0.34, 1, 1)} />
+  </>,
+  o0,
+  { cameraPosition: [0, 0, 1], orthographic: "texture", staticScene: true },
+);
+const heightMap = fbm(params.noiseScale, [0.5, -2, 0]).tex(o1, { width: 512, height: 512 });
+const wireframe = Boolean(params.wireframe);
+// Keep the mesh lines readable when the solid surface is highly tessellated.
+const segments = wireframe ? Math.ceil(params.detail / 3) : params.detail;
+renderScene(
+  <>
+    <color attach="background" args={[0.4, 0.46, 0.73]} />
+    <ambientLight color={[0.26, 0.23, 0.16]} intensity={0.5} />
+    <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
+    <directionalLight position={[4, 4, 0]} intensity={1.4} castShadow
+      shadow-mapSize={[512, 512]} shadow-bias={-0.0002}
+      shadow-autoUpdate={false} shadow-needsUpdate={true}
+      shadow-camera-left={-2} shadow-camera-right={2}
+      shadow-camera-top={2} shadow-camera-bottom={-2} />
+    <mesh position={[0, -0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[20, 20]} />
+      <meshLambertMaterial color={[1, 1, 1]} />
+    </mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
+      <planeGeometry args={[2, 2, segments, segments]} />
+      <DisplacedMaterial source={heightMap} colorSource={o0}
+        amount={params.displacement} wireframe={wireframe} flatShading={!wireframe} />
     </mesh>
   </>,
   o2,
-  { cameraPosition: [0, 4.8, 3.6], controls: true },
+  { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.85, orthographic: true, controls: true, autoRotate: true, shadows: true },
 );
 render(o2);
-`),
+`, {
+    detail: { value: 250 },
+    displacement: { value: 2.35 },
+    noiseScale: { value: 0.7 },
+  }),
   port('orbit-cluster', `
 const group = React.createRef();
 const count = Math.max(1, Math.floor(params.count));
@@ -154,40 +208,73 @@ renderScene(
 render(o0);
 `),
   port('instanced-columns', `
+const count = Math.max(1, Math.floor(params.count));
+const grid = Math.ceil(Math.sqrt(count));
+const rows = Math.ceil(count / grid);
+const fieldWidth = grid * params.width;
+const fieldDepth = rows * params.depth;
+const cameraZoom = Math.min(1.15, 3.6 / Math.max(fieldWidth, fieldDepth));
+// Leave room to orbit the field when its diagonal grows past the default view.
+const fieldRadius = Math.hypot(fieldWidth, fieldDepth) / 2;
+const eye = Math.max(3, (fieldRadius + 2) / Math.sqrt(3));
+
 function Columns() {
   const mesh = React.useRef(null);
-  const count = Math.max(1, Math.floor(params.count));
   React.useLayoutEffect(() => {
-    const column = new THREE.Object3D();
-    const grid = Math.ceil(Math.sqrt(count));
-    const spacing = Math.max(params.width, params.depth) * 1.4;
+    const matrix = new THREE.Matrix4();
+    const baseHeight = 0.02;
+    const valley = new THREE.Color(0x398bd3);
+    const hills = new THREE.Color(0x68ebc1);
+    const cliffs = new THREE.Color(0xaa80e5);
+    const peaks = new THREE.Color(0xffd791);
+    const color = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const x = i % grid;
       const z = Math.floor(i / grid);
-      const height = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
-      column.position.set((x - grid / 2) * spacing, height / 2, (z - grid / 2) * spacing);
-      column.scale.set(1, height, 1);
-      column.updateMatrix();
-      mesh.current.setMatrixAt(i, column.matrix);
+      const low = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale);
+      // The yellow FBM field supplies towers only in the low regions.
+      const rise = low < 0
+        ? noiseUtil.get2(x, z, 0, params.heightMax * 4, params.noiseScale / 2, noiseUtil.YELLOW)
+        : low;
+      const height = rise * baseHeight;
+      matrix.makeScale(1, height, 1);
+      matrix.setPosition((x - (grid - 1) / 2) * params.width, height / 2,
+        (z - (rows - 1) / 2) * params.depth);
+      mesh.current.setMatrixAt(i, matrix);
+      const blend = THREE.MathUtils.clamp(rise / Math.max(1, params.heightMax), 0, 1);
+      if (low < 0) color.lerpColors(cliffs, peaks, blend * 0.7);
+      else color.lerpColors(valley, hills, blend);
+      mesh.current.setColorAt(i, color);
     }
     mesh.current.instanceMatrix.needsUpdate = true;
+    mesh.current.instanceColor.needsUpdate = true;
     mesh.current.computeBoundingSphere();
-  }, [count]);
+  }, []);
   return <instancedMesh ref={mesh} args={[undefined, undefined, count]}>
     <boxGeometry args={[params.width, 1, params.depth]} />
-    <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />
+    <meshLambertMaterial />
   </instancedMesh>;
 }
 renderScene(
   <>
-    <color attach="background" args={[0.98, 0.96, 0.9]} />
+    <color attach="background" args={[0.085, 0.095, 0.14]} />
+    <hemisphereLight args={[0xf0f0ff, 0x9eaaca, 1.3]} />
+    <directionalLight position={[1, 1, 0]} intensity={2} />
     <Columns />
   </>,
   o0,
-  { cameraPosition: [5, 5, 5], controls: true },
+  { cameraPosition: [eye, eye, eye], orthographic: true, cameraZoom, controls: true },
 );
 render(o0);
-`),
+`, {
+    count: { max: 50000, value: 50000 },
+    heightMin: { label: 'Low Field Min', min: -5, max: 0, value: -2 },
+    heightMax: { value: 5 },
+    noiseScale: { value: 1 },
+    width: { value: 0.02 },
+    depth: { value: 0.02 },
+    freq: false,
+  }),
   port('noise-lines', `
 const position = solid(
   noise(params.scaleX, 0.02).map(-1, 1, 0, 1),
@@ -199,9 +286,12 @@ renderScene(
   o1,
   { orthographic: "viewport" },
 );
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+const fade = 0.2 - params.trail;
+src(o0).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o0);
 render(o0);
-`),
+`, {
+    trail: { value: 0.18 },
+  }),
   port('kaleid-plane', `
 renderScene(
   <>
@@ -252,6 +342,15 @@ renderScene(
 render(o0);
 `),
   port('dots-storm', `
+// Keep the archive’s blue first cell and hash the other cells with integers.
+// The sine/fract hash in cnoise magnifies GPU-specific rounding.
+const colors = (st) => {
+  const cell = st.mul(480).div(params.colorScale).floor().toUVec2();
+  const key = cell.x.add(cell.y.mul(65537));
+  const color = TSL.vec3(TSL.hash(key), TSL.hash(key.add(17)), TSL.hash(key.add(31)));
+  const blue = TSL.vec3(0, 0.0805664, 0.5922852);
+  return TSL.vec4(key.equal(0).select(blue, color).add(params.brightness), 1);
+};
 const position = solid(
   noise(params.freq).map(-1, 1, 0, 1),
   noise(params.freq * 1.4).map(-1, 1, 0, 1),
@@ -260,13 +359,21 @@ renderScene(
   <TriodeGrid style="dots" width={params.grid} height={params.grid}
     positionSignal={position}
     size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
-    colorSignal={cnoise(params.colorScale).brightness(params.brightness)} />,
+    sizeScale={TSL.viewportSize.x.min(TSL.viewportSize.y).div(TSL.screenDPR).div(480).max(0.75)}
+    colorSignal={colors} />,
   o1,
   { orthographic: "viewport" },
 );
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
-render(o0);
-`),
+// Draw new dots before compositing so the first frame uses the current layer.
+const fade = 0.6 * Math.sqrt(0.2 - params.trail);
+src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
+render(o2);
+`, {
+    grid: { value: 40 },
+    dotSize: { value: 5 },
+    colorScale: { max: 480, step: 1, value: 480 },
+    trail: { value: 0.12 },
+  }),
   port('repeat-plane', `
 function RepeatPlane() {
   const texture = React.useMemo(() => {

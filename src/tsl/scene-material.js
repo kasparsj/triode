@@ -4,7 +4,7 @@ import {
   NoBlending, Sprite,
 } from 'three';
 import { LineBasicNodeMaterial, MeshBasicNodeMaterial, MeshPhongNodeMaterial, PointsNodeMaterial } from 'three/webgpu';
-import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smoothstep, texture, uv, varying, vec2, vec3 } from 'three/tsl';
+import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smoothstep, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { GridGeometry } from '../lib/GridGeometry.js';
 import { resolveTexture } from '../output.js';
 import { Signal } from '../graph/index.js';
@@ -26,13 +26,28 @@ export function createHydraMaterial(runtime, signal, { lighting, output } = {}) 
   return { material, update: compiled.update };
 }
 
-export function createDisplacedMaterial(source, amount, wireframe) {
-  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe) });
-  const coordinates = uv();
-  const height = texture(source.getTexture(), vec2(coordinates.x, coordinates.y.oneMinus()))
-    .setUpdateMatrix(false);
+function readDisplacementTexture(source, input) {
+  const resolved = source?.getTexture?.() ?? source;
+  if (!resolved?.isTexture) throw new TypeError(`DisplacedMaterial ${input} expects an output or texture`);
+  return resolved;
+}
+
+export function createDisplacedMaterial(source, amount, wireframe, colorSource, flatShading = false) {
+  const coordinates = vec2(uv().x, uv().y.oneMinus());
+  const height = texture(readDisplacementTexture(source, 'source'), coordinates).setUpdateMatrix(false);
+  const color = colorSource === undefined
+    ? null
+    : texture(readDisplacementTexture(colorSource, 'colorSource'), coordinates).setUpdateMatrix(false);
+  const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe), flatShading });
+  if (color) material.colorNode = color.rgb;
   material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
-  return { material, update() { height.value = source.getTexture(); } };
+  return {
+    material,
+    update() {
+      height.value = readDisplacementTexture(source, 'source');
+      if (color) color.value = readDisplacementTexture(colorSource, 'colorSource');
+    },
+  };
 }
 
 function closeLoop(position) {
@@ -44,7 +59,7 @@ function closeLoop(position) {
   return geometry;
 }
 
-export function createSignalGrid(runtime, { style, width, height, positionSignal, size = 1, colorSignal, output }) {
+export function createSignalGrid(runtime, { style, width, height, positionSignal, size = 1, sizeScale = 1, colorSignal, output }) {
   const points = style === 'dots' || style === 'squares';
   const primitive = points ? 'points' : style === 'loop' ? 'lineloop' : 'lines';
   const grid = new GridGeometry(primitive, width, height);
@@ -58,10 +73,10 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
     ? instancedBufferAttribute(new InstancedBufferAttribute(input.array, 3)).xy
     : attribute('position', 'vec3').xy;
   const position = bindSignal(runtime, positionSignal, coordinates, output);
-  const color = bindSignal(runtime, colorSignal, coordinates, output);
+  const color = typeof colorSignal === 'function' ? null : bindSignal(runtime, colorSignal, coordinates, output);
   const sizeSignal = size instanceof Signal ? bindSignal(runtime, size, coordinates, output) : null;
   const pos = asColor(position).rgb;
-  const rgba = varying(asColor(color));
+  const rgba = varying(color ? asColor(color) : vec4(colorSignal(coordinates)));
   const material = points
     ? new PointsNodeMaterial({ sizeAttenuation: false, alphaToCoverage: false })
     : new LineBasicNodeMaterial();
@@ -71,7 +86,7 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
   material.toneMapped = false;
   let object;
   if (points) {
-    material.sizeNode = sizeSignal ? asColor(sizeSignal).x : vec3(size).x;
+    material.sizeNode = (sizeSignal ? asColor(sizeSignal).x : vec3(size).x).mul(sizeScale);
     if (style === 'dots') {
       material.opacityNode = rgba.a.mul(smoothstep(0.45, 0.5, uv().sub(0.5).length()).oneMinus());
       material.alphaTest = 0.005;
@@ -84,7 +99,7 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
   object.frustumCulled = false;
   return {
     object,
-    update(frame) { position.update(frame); color.update(frame); sizeSignal?.update(frame); },
+    update(frame) { position.update(frame); color?.update(frame); sizeSignal?.update(frame); },
     dispose() { material.dispose(); geometry.dispose(); },
   };
 }

@@ -187,7 +187,7 @@ export async function createSceneHost(runtime, onError) {
     const aspect = width / height;
     if (camera.isOrthographicCamera) {
       const mode = camera.userData.orthographic;
-      const viewAspect = mode === 'viewport' ? window.innerWidth / window.innerHeight : aspect;
+      const viewAspect = mode === 'viewport' ? window.innerWidth / window.innerHeight : mode === 'texture' ? 1 : aspect;
       camera.left = mode === 'pixels' ? -width / 2 : -Math.max(1, viewAspect);
       camera.right = -camera.left;
       camera.bottom = mode === 'pixels' ? -height / 2 : -Math.max(1, 1 / viewAspect);
@@ -216,16 +216,21 @@ export async function createSceneHost(runtime, onError) {
       callbacks: new Set(),
       active: false,
     };
-    const previousPosition = committed.get(output)?.options.cameraPosition;
+    const previous = committed.get(output)?.options;
+    const previousPosition = previous?.cameraPosition;
     candidate.camera.userData.orthographic = projection;
     candidate.replaceCamera = replaceCamera;
-    candidate.moveCamera = replaceCamera || options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
+    // A baked scene must start from its stated pose even if the output previously carried an orbit camera.
+    candidate.moveCamera = replaceCamera || options.staticScene ||
+      options.cameraPosition?.some((value, i) => value !== previousPosition?.[i]);
     if (candidate.moveCamera) {
       candidate.camera.position.fromArray(options.cameraPosition ?? [0, 0, options.orthographic ? 1 : 2.6]);
       candidate.camera.lookAt(0, 0, 0);
     }
+    candidate.zoomCamera = replaceCamera || options.staticScene || options.cameraZoom !== previous?.cameraZoom;
+    if (candidate.zoomCamera) candidate.camera.zoom = options.cameraZoom ?? 1;
     sizeCamera(candidate.camera, runtime.width, runtime.height);
-    candidate.pass = new ScenePass(candidate.scene, candidate.camera, options.clearAlpha ?? 0);
+    candidate.pass = new ScenePass(candidate.scene, candidate.camera, options);
     candidate.acknowledged = new Promise((resolve, reject) => {
       candidate.fail = (cause) => {
         const error = cueError(cause, 'JSX');
@@ -294,19 +299,19 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.material} attach="material" />;
   }
 
-  function TriodeGrid({ style, width, height, positionSignal, size, colorSignal }) {
+  function TriodeGrid({ style, width, height, positionSignal, size, sizeScale, colorSignal }) {
     const { pass, output } = React.useContext(SceneCandidate);
     const resource = useMemo(() => createSignalGrid(runtime, {
-      style, width, height, positionSignal, size, colorSignal, output,
-    }), [style, width, height, positionSignal, size, colorSignal, output]);
+      style, width, height, positionSignal, size, sizeScale, colorSignal, output,
+    }), [style, width, height, positionSignal, size, sizeScale, colorSignal, output]);
     useSceneResource(pass, resource);
     return <primitive object={resource.object} />;
   }
 
-  function DisplacedMaterial({ source, amount, wireframe }) {
+  function DisplacedMaterial({ source, colorSource, amount, wireframe, flatShading }) {
     const { pass } = React.useContext(SceneCandidate);
-    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe),
-      [source, amount, wireframe]);
+    const resource = useMemo(() => createDisplacedMaterial(source, amount, wireframe, colorSource, flatShading),
+      [source, amount, wireframe, colorSource, flatShading]);
     useSceneResource(pass, resource);
     return <primitive object={resource.material} attach="material" />;
   }
@@ -521,7 +526,7 @@ export async function createSceneHost(runtime, onError) {
         trialAnimation(candidate, delta / 1000);
       }
       validation = job.graphs.size || job.media.size
-        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0)
+        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0, job.resetHistory)
         : Promise.resolve();
     } finally {
       drawingJob = null;
@@ -536,12 +541,12 @@ export async function createSceneHost(runtime, onError) {
     if (job.lease.signal.aborted) job.abort();
   }
 
-  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation } = {}) {
+  function run(lease, evaluate, { preserveGroupRotation, preserveMeshRotation, resetHistory } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), textureChecks: [],
-      lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
+      lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation, resetHistory,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.targets);
@@ -634,7 +639,7 @@ export async function createSceneHost(runtime, onError) {
         if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
       }
       rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation));
-      if (!candidate.moveCamera) candidate.pass.camera = getCamera(output).camera;
+      if (!candidate.moveCamera && !candidate.zoomCamera) candidate.pass.camera = getCamera(output).camera;
     }
   }
 
@@ -644,7 +649,7 @@ export async function createSceneHost(runtime, onError) {
     return drawOutputs();
   };
   runtime._drawOutputs = (delta) => {
-    for (const { controls } of cameras.values()) controls?.update();
+    for (const { controls } of cameras.values()) controls?.update(delta / 1000);
     // The store's advance targets this root. Output passes only draw.
     store.getState().advance(runtime.synth.time, false);
     const staged = [...waiting].find(job => job.frame);
@@ -683,7 +688,7 @@ export async function createSceneHost(runtime, onError) {
       prepareVisibleScenes(job, rollbacks);
       if (!job.frame && (job.graphs.size || job.media.size)) {
         job.historyVersion = historyVersion;
-        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job));
+        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.resetHistory);
         if (job.frame.validation) {
           job.checkingFrame = true;
           job.frame.validation.then(() => {
@@ -735,12 +740,13 @@ export async function createSceneHost(runtime, onError) {
       candidate.active = true;
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
-      else if (candidate.moveCamera) host.camera.copy(candidate.camera);
+      else if (candidate.moveCamera || candidate.zoomCamera) host.camera.copy(candidate.camera);
       candidate.camera = host.camera;
       candidate.pass.camera = host.camera;
       if (candidate.options.controls && !host.controls) {
         host.controls = new OrbitControls(host.camera, renderer.domElement);
       }
+      if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
     if (job.graphs.size) mount();
     for (const [slot, { resource }] of job.media) {
@@ -786,9 +792,9 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function clear(output) {
-    const { orthographic, cameraPosition } = committed.get(output)?.options ?? {};
+    const { orthographic, cameraPosition, cameraZoom } = committed.get(output)?.options ?? {};
     return run(admissions.admit([output.label]), ({ renderScene }) => (
-      renderScene(null, output, { orthographic, cameraPosition })
+      renderScene(null, output, { orthographic, cameraPosition, cameraZoom })
     ));
   }
 

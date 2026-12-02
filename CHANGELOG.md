@@ -33,6 +33,7 @@
 - Runtime docs now explicitly define browser-only package execution and non-global mode usage.
 
 ### Fixed
+- Restore the Playground trails in Line Loop Thread and Dots Storm, and restore the standalone gallery compositions for Terrain Displacement and Instanced Columns.
 - Restored the sketch color, vector, matrix and coordinate helpers.
 - Fixed custom combine callback arguments, portable graph output references and TypeScript support for built-in graph chains.
 - Removed implicit `hydraSynth` global runtime coupling from 3D internals by introducing explicit runtime context wiring.
