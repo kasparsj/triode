@@ -23,6 +23,7 @@
   - `npm run format:check`
 
 ### Changed
+- Textured Box is the default Playground sketch and replaces Hydra texture and JSX cube and Box over Yellow. The [Common Recipes](docs/recipes/common-recipes.md#layer-the-textured-box-over-yellow-noise) show how to layer the cube over yellow noise.
 - Seven Playground presets use shorter `trail()` cues with their existing fade and Trail controls. The Playground Guide shows how to open and close Shared Ring while keeping the same markers.
 - The JSX Playground uses `PointField`, `Path`, and `Segments` for drawing. Use `samples()` to share ordered positions and colors between a path and its markers. Inline `TriodeGrid` sketches require migration. See [Drawing in the Playground Guide](docs/playground.md#drawing).
 - Initialize library clients with `await Triode.create(options)`. The `rendering` property reports the actual backend and adapter.
