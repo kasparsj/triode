@@ -363,9 +363,10 @@ try {
   for (const sample of [dotsFirst, dotsLarge]) {
     assert.ok(countBlueDots(sample) > sample.image.visible * 0.5,
       "Dots Storm keeps its blue palette across stage sizes");
+    const dimensions = sample.image.dimensions;
     const palette = await presetSnapshot(
-      page, site, "dots-storm-jsx", { colorScale: 120 }, "Scene committed", "dots-color-scale",
-      { frames: 1, dimensions: sample.image.dimensions },
+      page, site, "dots-storm-jsx", { colorScale: 120 }, "Scene committed", "dots-color-scale-" + dimensions.join("x"),
+      { frames: 1, dimensions },
     );
     assert.ok(countBlueDots(palette) < palette.image.visible * 0.25,
       "Dots Storm Color Scale adds other colors at both stage sizes");
