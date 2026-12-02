@@ -153,6 +153,7 @@ async function rehearse(backend, preset) {
     assert.deepEqual(switched.pose, mixing.pose);
     assert.notEqual(switched.pixels, from === "o0" ? mixing.pixels : records["display-o1"].pixels);
   }
+  const workingSource = source;
   await spin.press("ArrowRight");
   const rate = Number(await spin.inputValue()) * 60;
   assert.ok(rate > 0);
@@ -177,8 +178,12 @@ async function rehearse(backend, preset) {
     }, { before, expected });
   }
   const boxId = "textured-box-jsx";
-  await publish(() => page.getByRole("button", { name: "Reset sketch", exact: true }).click());
-  const owned = await sample("picker-owned", 6);
+  await spin.press("ArrowRight");
+  await run(workingSource.replace(torus ? "2 * pulse() * Math.sin" : "* 0.5",
+    torus ? "0.5 * pulse() * Math.sin" : "* 0.125"), "<Motion");
+  const owned = await sample("picker-edited", 6);
+  assert.notEqual(owned.scene, continued.scene);
+  assert.ok(owned.y > continued.y);
   await page.evaluate(() => window.failNextMotionReplacement());
   await publish(() => picker.selectOption(boxId), "replacement rehearsal error");
   const failed = await sample("picker-rejected", 6);
