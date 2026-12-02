@@ -885,6 +885,15 @@ export async function createSceneHost(runtime, onError) {
     draftEntry, resetTrailHistory,
   } = {}) {
     lease.signal.throwIfAborted();
+    const presetMotions = new Map();
+    if (preset?.retireOnPresetSwitch && !replacePreset && draftEntry !== undefined) {
+      for (const [output, owner] of presetOwners) {
+        const motion = committed.get(output)?.motion;
+        if (owner === preset && motion && historyEntries.get(output) === draftEntry) {
+          presetMotions.set(output, motion);
+        }
+      }
+    }
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
@@ -975,9 +984,7 @@ export async function createSceneHost(runtime, onError) {
         for (const [output, graph] of job.graphs) {
           if (!graph.candidate) continue;
           // A compatible edit in the same draft still belongs to the preset.
-          if (!graph.preset && preset?.retireOnPresetSwitch && presetOwners.get(output) === preset &&
-              draftEntry !== undefined && historyEntries.get(output) === draftEntry &&
-              compatibleMotion(committed.get(output)?.motion, graph.candidate.motion)) {
+          if (!graph.preset && compatibleMotion(presetMotions.get(output), graph.candidate.motion)) {
             graph.continuingPreset = preset;
           }
           holdSceneTextures(job, graph);

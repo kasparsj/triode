@@ -21,8 +21,12 @@ async function rehearse(backend, preset) {
       const run = host.run;
       let failReplacement = false;
       window.failNextMotionReplacement = () => { failReplacement = true; };
+      window.waitForMotionEdit = () => new Promise(resolve => { window.releaseMotionEdit = resolve; });
       host.run = (lease, evaluate, options) => {
-        if (!failReplacement) return run(lease, evaluate, options);
+        if (!failReplacement) return run(lease, evaluate, options).catch(error => {
+          if (error.message.includes("previous motion preset")) window.rejectedStaleMotionEdit = true;
+          throw error;
+        });
         failReplacement = false;
         return run(lease, scope => {
           const render = scope.renderScene;
@@ -81,7 +85,7 @@ async function rehearse(backend, preset) {
     if (backend === "webgpu") assert.equal(state.renderer.adapter.isFallbackAdapter, false);
     return state;
   }
-  async function run(next, marker, rejected = false) {
+  async function submit(next, marker) {
     source = next;
     await editor.fill(source);
     const at = source.indexOf(marker);
@@ -89,6 +93,10 @@ async function rehearse(backend, preset) {
     await editor.evaluate((field, at) => field.setSelectionRange(at, at), at);
     const before = await status.textContent();
     await editor.press("Alt+Enter");
+    return before;
+  }
+  async function run(next, marker, rejected = false) {
+    const before = await submit(next, marker);
     await page.waitForFunction(({ before, rejected }) => {
       const text = document.querySelector("#status").textContent;
       return text !== before && (rejected ? text.includes("motion rehearsal error") : text.startsWith("Scene committed"));
@@ -203,6 +211,19 @@ async function rehearse(backend, preset) {
   const dragged = await sample("picker-dragged", 3);
   assert.deepEqual(dragged.previousPose, replaced.previousPose);
   assert.notDeepEqual(dragged.mixPose, replaced.mixPose);
+
+  await publish(() => picker.selectOption(preset + "-jsx"));
+  const deferred = "await window.waitForMotionEdit();\n" + await editor.inputValue();
+  await submit(deferred, "waitForMotionEdit");
+  await page.waitForFunction(() => window.releaseMotionEdit);
+  await publish(() => picker.selectOption(boxId));
+  const pending = await sample("picker-pending-retired");
+  assert.equal(pending.outputPasses, 0);
+  await page.evaluate(() => window.releaseMotionEdit());
+  await page.waitForFunction(() => window.rejectedStaleMotionEdit);
+  const stale = await sample("picker-stale-edit-rejected");
+  assert.equal(stale.outputPasses, 0);
+  assert.equal(stale.mix, pending.mix);
 
   await publish(() => picker.selectOption(preset + "-jsx"));
   const disjoint = "solid(0.2, 0.1, 0.3).out(o1);";
