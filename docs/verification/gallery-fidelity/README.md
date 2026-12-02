@@ -7,7 +7,7 @@
 
 The fullscreen sheet uses the actual stage control in Chrome and shows 351 × 263 embedded and 1200 × 900 fullscreen captures at frame 120. Both sizes were also exercised with WebGL 2.
 
-The two trail presets now default to 0.08 and fade visibly across positive Trail settings. Line Loop Thread moves farther between strokes. Dots Storm uses fewer, smaller sprites and computes its palette in normalized coordinates, so resizing keeps the same colors. Terrain uses normalized dot placement, a fixed-resolution height map and shading that follows the displaced faces. Columns uses separate blue-green and violet-to-gold color ranges for the two height fields.
+The two trail presets now default to 0.08 and fade visibly across positive Trail settings. Line Loop Thread moves farther between strokes. Dots Storm uses fewer, smaller sprites and computes its palette in normalized coordinates, so resizing keeps the same colors. Color Scale now runs up to 480, where the palette becomes a single blue cell. Terrain uses normalized dot placement, a fixed-resolution height map and shading that follows the displaced faces. Columns uses separate blue-green and violet-to-gold color ranges for the two height fields.
 
 ## First review captures
 

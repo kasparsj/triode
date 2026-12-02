@@ -354,7 +354,7 @@ render(o2);
 `, {
     grid: { value: 40 },
     dotSize: { value: 5 },
-    colorScale: { step: 1 },
+    colorScale: { max: 480, step: 1, value: 480 },
     trail: { value: 0.08 },
   }),
   port('repeat-plane', `
