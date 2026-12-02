@@ -108,6 +108,79 @@ describe('published cue parameter readers', () => {
     expect(controls.status(scope, 'width')).toBeUndefined();
   });
 
+  it('keeps scene readers, refreshes a staged deformation, and restores active fallback ownership', () => {
+    const controls = createCueParameters();
+    const scope = { values: { speed: 1, shape: 1, width: 1 } };
+    const output = { label: 'o0' };
+    const scene = { ...job(scope, output), params: { ...scope.values },
+      paramFootprints: new Map([[output.label, { names: new Set(['width']) }]]) };
+    const sceneSpeed = controls.declare(scene, output, 'speed', scene.params);
+    controls.publish(scene);
+
+    const previous = () => 1;
+    const wave = { ...job(scope), heightRules: new Map([[output, previous]]), params: { ...scope.values },
+      paramFootprints: new Map([[output.label, { names: new Set(['shape']) }]]) };
+    const waveSpeed = controls.declare(wave, output, 'speed', wave.params);
+    scope.values.speed = 2;
+    expect(controls.refresh(wave)).toBe(true);
+    controls.publish(wave);
+
+    const late = { ...job(scope), heightRules: new Map([[output, () => 2]]) };
+    const failed = { ...job(scope), heightRules: new Map([[output, () => NaN]]) };
+    const lateSpeed = controls.declare(late, output, 'speed', scope.values);
+    const failedSpeed = controls.declare(failed, output, 'speed', scope.values);
+    controls.publish(late);
+    scope.values.shape = 2;
+    scope.values.width = 2;
+    expect(controls.status(scope, 'shape')).toBeUndefined();
+    expect(controls.status(scope, 'width')).toBe('pending');
+    expect(controls.update(scope, 'speed', 3)).toBe(true);
+    expect([sceneSpeed(), waveSpeed(), lateSpeed(), failedSpeed()]).toEqual([3, 3, 3, 2]);
+
+    controls.recoverDeformation(output, previous);
+    expect(controls.status(scope, 'shape')).toBe('pending');
+    expect(controls.update(scope, 'speed', 4)).toBe(true);
+    expect([sceneSpeed(), waveSpeed(), lateSpeed()]).toEqual([4, 4, 3]);
+    controls.publish(job(scope, output));
+    expect(controls.update(scope, 'speed', 5)).toBe(false);
+    expect(controls.status(scope, 'shape')).toBeUndefined();
+    expect(controls.status(scope, 'width')).toBeUndefined();
+  });
+
+  it('retires static deformation reads from a full-buffer cue without dropping scene reads', () => {
+    const controls = createCueParameters();
+    const scope = { values: { speed: 1, shape: 1, size: 1 } };
+    const output = { label: 'o0' };
+    const fullRule = () => 1;
+    const publishFull = () => {
+      const both = { ...job(scope, output), heightRules: new Map([[output, fullRule]]),
+        params: { ...scope.values }, paramFootprints: new Map([
+          [output.label, { names: new Set(['size']) }],
+          ['height:o0', { names: new Set(['shape', 'speed']) }],
+        ]) };
+      const sceneReader = controls.declare(both, output, 'speed', scope.values);
+      controls.publish(both);
+      for (const name of ['shape', 'size', 'speed']) scope.values[name]++;
+      return sceneReader;
+    };
+    const sceneReader = publishFull();
+    expect(controls.status(scope, 'shape')).toBe('pending');
+    expect(controls.status(scope, 'speed')).toBe('pending');
+    controls.recoverDeformation(output, () => 0);
+    expect(controls.status(scope, 'shape')).toBeUndefined();
+    expect(controls.status(scope, 'size')).toBe('pending');
+    expect(controls.status(scope, 'speed')).toBe('live');
+    controls.update(scope, 'speed', 4);
+    expect(sceneReader()).toBe(4);
+
+    publishFull();
+    controls.publish({ ...job(scope), heightRules: new Map([[output, () => 2]]) });
+    controls.publish({ ...job(scope), heightRules: new Map([[output, () => 3]]) });
+    controls.recoverDeformation(output, () => 2);
+    expect(controls.status(scope, 'shape')).toBeUndefined();
+    expect(controls.status(scope, 'size')).toBe('pending');
+  });
+
   it('only considers the computed keys observed by each published output', () => {
     const controls = createCueParameters();
     const scope = { values: { speed: 1.5, side: 50 } };

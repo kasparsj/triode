@@ -281,11 +281,15 @@ const outputName = /^o[0-3]$/;
 const sourceName = /^s[0-3]$/;
 const otherDestinations = new Set(['display', 'registry', 'capture', ...hookNames]);
 
-function readDestinations(text, parsed, root = parsed) {
+export const heightParameterKey = output => `height:${output}`;
+const parameterOutput = /^(height:)?o[0-3]$/;
+
+function readDestinations(text, parsed, root = parsed, heightPublisher) {
   const declared = [...text.matchAll(/^[\t ]*\/\/[\t ]*@cue[\t ]+writes[\t ]*=[\t ]*([^\n]+)/gm)]
     .flatMap((match) => match[1].split(',').map((part) => part.trim()));
   const destinations = new Set(declared);
   let unknown = declared.some((name) => !otherDestinations.has(name) && !outputName.test(name) && !sourceName.test(name));
+  let unknownHeight = false;
 
   function destination(node, fallback) {
     if (!node) return fallback;
@@ -326,14 +330,19 @@ function readDestinations(text, parsed, root = parsed) {
         target = expression.expression.text;
       } else if (isPropertyAccessExpression(expression) && ['out', 'render'].includes(expression.name.text)) {
         target = destination(args[0], 'o0');
-        if (!target && !declared.length) unknown = true;
+        if (heightPublisher?.(expression.expression)) {
+          if (target) target = heightParameterKey(target);
+          else unknownHeight = true;
+        } else if (!target && !declared.length) {
+          unknown = true;
+        }
       }
       if (target) destinations.add(target);
     }
     forEachChild(node, visit);
   }
   visit(root);
-  return { destinations, unknown };
+  return { destinations, unknown, unknownHeight };
 }
 
 export function cueDestinations(source, range, gesture) {
@@ -369,6 +378,18 @@ export function cueParameterFootprints(source, range, destinations) {
     return isShorthandPropertyAssignment(node.parent) && node.parent.name === node
       ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
   }
+  function heightPublisher(node, seen = new Set()) {
+    if (isParenthesizedExpression(node)) return heightPublisher(node.expression, seen);
+    if (isCallExpression(node)) {
+      return isIdentifier(node.expression) && node.expression.text === 'deformHeight' && !bindingFor(node.expression);
+    }
+    if (!isIdentifier(node)) return false;
+    const declaration = bindingFor(node)?.valueDeclaration;
+    if (!declaration || seen.has(declaration) || !isVariableDeclaration(declaration) ||
+        !(declaration.parent.flags & NodeFlags.Const) || !declaration.initializer) return false;
+    seen.add(declaration);
+    return heightPublisher(declaration.initializer, seen);
+  }
   function isParamBinding(node) {
     const declaration = bindingFor(node)?.valueDeclaration;
     return declaration ? aliases.has(declaration) : node.text === 'params';
@@ -400,8 +421,12 @@ export function cueParameterFootprints(source, range, destinations) {
       ? [...declaration.name.elements] : [declaration]);
   }
   const statements = parsed.statements.flatMap(declarationsOf).map(node => {
-    const footprint = readDestinations('', parsed, node);
-    const outputs = footprint.unknown ? admittedOutputs : [...footprint.destinations].filter(name => outputName.test(name));
+    const footprint = readDestinations('', parsed, node, heightPublisher);
+    const outputs = [...new Set([
+      ...[...footprint.destinations].filter(name => parameterOutput.test(name)),
+      ...(footprint.unknown ? admittedOutputs : []),
+      ...(footprint.unknownHeight ? admittedOutputs.map(heightParameterKey) : []),
+    ])];
     const block = boundaries.findLastIndex(({ end }) => end <= node.getStart(parsed));
     if (!blocks.has(block)) blocks.set(block, new Set());
     for (const output of outputs) blocks.get(block).add(output);
