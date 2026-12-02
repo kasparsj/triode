@@ -15,11 +15,13 @@ import { observeSignalNodes } from '../../src/tsl/signal-node.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { createCueAdmission } from './cue-admission.js';
+import { createHeightSurface } from './cue-deformation.js';
 import { createCueParameters } from './cue-parameters.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
 import { createSuzanneAsset } from './suzanne-asset.js';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
+import { connectWalkCamera } from './walk-camera.js';
 
 extend(THREE);
 
@@ -136,6 +138,7 @@ export async function createSceneHost(runtime, onError) {
   let generation = 0;
   let publication = 0;
   let historyVersion = 0;
+  let deferredControlsDelta = 0;
   let feedbackSources = new Map();
   const admissions = createCueAdmission();
   const liveParameters = createCueParameters();
@@ -151,6 +154,7 @@ export async function createSceneHost(runtime, onError) {
   const functions = new Map();
   let disposed = false;
   let drawingJob = null;
+  let walkInput;
 
   function mount() {
     store = root.render(
@@ -313,6 +317,7 @@ export async function createSceneHost(runtime, onError) {
         candidate.error = error;
         if (candidate.active) {
           candidate.pass.enabled = false;
+          disconnectWalkCamera(candidate);
           onError(error);
         } else {
           reject(error);
@@ -346,12 +351,71 @@ export async function createSceneHost(runtime, onError) {
         const error = cueError(cause, 'Animation');
         candidate.error = error;
         candidate.pass.enabled = false;
+        disconnectWalkCamera(candidate);
         onError(error);
       }
     });
   }
 
   const valueOf = (value) => typeof value === 'function' ? value() : value;
+
+  function useHeightSurface(ref, speed = 1) {
+    const candidate = React.useContext(SceneCandidate);
+    useLayoutEffect(() => {
+      if (candidate.heightSurface) throw new Error('Expected one height surface per scene');
+      const { geometry } = ref.current;
+      const position = geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+      const surface = createHeightSurface(position, error => onError(cueError(error, 'Deformation')));
+      candidate.heightSurface = surface;
+      return () => { candidate.heightSurface = undefined; };
+    }, [candidate, ref]);
+    useCueFrame((_, dt) => {
+      const rate = valueOf(speed);
+      if (!Number.isFinite(rate)) throw new TypeError('Expected a finite wave speed');
+      candidate.heightSurface.advance(candidate.active ? dt * rate * 10 : 0);
+    });
+  }
+
+  function disconnectWalkCamera(candidate) {
+    if (walkInput?.candidate !== candidate) return;
+    walkInput.input.dispose();
+    walkInput = undefined;
+  }
+
+  function WalkCamera({ speed = 5 }) {
+    const candidate = React.useContext(SceneCandidate);
+    useLayoutEffect(() => {
+      if (candidate.walkCamera) throw new Error('Expected one WalkCamera per scene');
+      const release = active => { if (!active) disconnectWalkCamera(candidate); };
+      candidate.walkCamera = true;
+      candidate.liveEffects.add(release);
+      return () => {
+        candidate.walkCamera = false;
+        candidate.liveEffects.delete(release);
+        disconnectWalkCamera(candidate);
+      };
+    }, [candidate]);
+    useCueFrame(({ camera }, dt) => {
+      const rate = valueOf(speed);
+      if (!Number.isFinite(rate)) throw new TypeError('Expected a finite move speed');
+      if (!candidate.active) {
+        if (candidate.moveCamera || !committed.get(candidate.output)?.walkCamera) {
+          camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 1);
+        }
+        return;
+      }
+      if (runtime.output !== candidate.output || runtime.isRenderingAll) {
+        disconnectWalkCamera(candidate);
+        return;
+      }
+      if (walkInput?.candidate !== candidate) {
+        if (walkInput) disconnectWalkCamera(walkInput.candidate);
+        walkInput = { candidate, input: connectWalkCamera(renderer.domElement, camera) };
+      }
+      walkInput.input.move(dt, rate);
+    });
+    return null;
+  }
 
   function Spin({ target, x = 0, y = 0, z = 0 }) {
     useCueFrame((_, dt) => {
@@ -579,7 +643,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, PointerFollow,
-      Stack, Circle, Place, writeInstances,
+      Stack, Circle, Place, writeInstances, WalkCamera, useHeightSurface,
     });
     function claim(destination) {
       lease.claim(destination);
@@ -589,6 +653,16 @@ export async function createSceneHost(runtime, onError) {
       if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode parameter output');
       claim(output.label);
       return liveParameters.declare(job, output, name, job.params ?? scope.params);
+    };
+    scope.deformHeight = (rule) => {
+      if (typeof rule !== 'function') throw new TypeError('Expected a height callback');
+      return {
+        out(output = runtime.o[0]) {
+          if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode deformation output');
+          claim(output.label);
+          job.heightRules.set(output, rule);
+        },
+      };
     };
     scope.dataTexture = (data, options) => {
       lease.signal.throwIfAborted();
@@ -790,14 +864,31 @@ export async function createSceneHost(runtime, onError) {
     }
   }
 
-  function stageMedia(job) {
+  function stageInputs(job) {
     const rollback = [];
     for (const [slot, { resource }] of job.media) {
       const { src, tex, dynamic, width, height } = slot;
       rollback.push(() => Object.assign(slot, { src, tex, dynamic, width, height }));
       applyMedia(slot, resource);
     }
+    for (const edit of job.heightEdits) rollback.push(edit.stage());
     return () => rollback.reverse().forEach(restore => restore());
+  }
+
+  function prepareHeightEdits(job, retiring) {
+    job.heightEdits = [];
+    for (const [output, rule] of job.heightRules) {
+      job.lease.claim(output.label);
+      const graph = job.graphs.get(output);
+      const candidate = graph ? graph.candidate : committed.get(output);
+      if (!candidate?.heightSurface || candidate.error || retiring.has(output)) {
+        throw new Error('No compatible height surface on ' + output.label);
+      }
+      const edit = candidate.heightSurface.prepare(rule);
+      // A mounted draft owns its own geometry. A retained scene changes only at publication.
+      if (graph) edit.publish();
+      else job.heightEdits.push(edit);
+    }
   }
 
   function rejectDraw(job, error) {
@@ -833,8 +924,9 @@ export async function createSceneHost(runtime, onError) {
         trialAnimation(candidate, delta / 1000);
         if (before) recordCameraChanges(candidate, before);
       }
+      prepareHeightEdits(job, retiring);
       validation = job.graphs.size || job.media.size
-        ? validateCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.media.size > 0, job.resetHistory)
+        ? validateCandidateFrame(runtime, job.graphs, () => stageInputs(job), job.media.size > 0, job.resetHistory)
         : Promise.resolve();
     } finally {
       drawingJob = null;
@@ -856,7 +948,7 @@ export async function createSceneHost(runtime, onError) {
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
-      graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
+      graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(), heightRules: new Map(),
       targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
       liveReaders: new Map(), params, paramScope,
       paramFootprints, paramReads, computedParamReads, draftEntry, resetTrailHistory,
@@ -1016,10 +1108,17 @@ export async function createSceneHost(runtime, onError) {
     return drawOutputs();
   };
   runtime._drawOutputs = (delta) => {
-    for (const { controls } of cameras.values()) controls?.update(delta / 1000);
-    // The store's advance targets this root. Output passes only draw.
-    store.getState().advance(runtime.synth.time, false);
     const staged = [...waiting].find(job => job.frame);
+    // Keep an eligible scratch frame and the live scene at the same pose and phase.
+    // R3F catches up against the absolute synth time when advancement resumes.
+    const holdsStagedPose = staged?.heightEdits.length
+      && staged.historyVersion === historyVersion && (!staged.checkingFrame || staged.reserveFrame);
+    deferredControlsDelta += delta;
+    if (!holdsStagedPose) {
+      for (const { controls } of cameras.values()) controls?.update(deferredControlsDelta / 1000);
+      deferredControlsDelta = 0;
+      store.getState().advance(runtime.synth.time, false);
+    }
     if (staged?.checkingFrame) return staged.reserveFrame ? false : drawRetained();
     if (staged && staged.historyVersion !== historyVersion) {
       staged.frame.dispose();
@@ -1054,9 +1153,10 @@ export async function createSceneHost(runtime, onError) {
         }
       }
       prepareVisibleScenes(job, rollbacks);
-      if (!job.frame && (job.graphs.size || job.media.size)) {
+      if (!job.frame && (job.graphs.size || job.media.size || job.heightEdits.length)) {
         job.historyVersion = historyVersion;
-        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.feedback.seeds, job.resetHistory);
+        for (const edit of job.heightEdits) edit.check();
+        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageInputs(job), job.feedback.seeds, job.resetHistory);
         if (job.frame.validation) {
           job.checkingFrame = true;
           job.frame.validation.then(() => {
@@ -1072,6 +1172,7 @@ export async function createSceneHost(runtime, onError) {
       if (job.frame) {
         assertCurrent(job);
         job.frame.publish();
+        for (const edit of job.heightEdits) edit.publish();
         job.frame.dispose();
         job.frame = null;
         historyVersion++;
@@ -1186,6 +1287,7 @@ export async function createSceneHost(runtime, onError) {
       rotation: mesh?.rotation.y,
       refBound: mesh != null && candidate.mesh.ref.current === mesh,
       callbacks: candidate?.callbacks.size,
+      waterElapsed: candidate?.heightSurface?.elapsed,
       liveParams: liveParameters.inspect(output),
     };
   }

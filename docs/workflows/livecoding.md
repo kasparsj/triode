@@ -46,3 +46,25 @@ Use the interactive playground for fast recipe edits and sharable links:
 - Route `onError` to application logging/telemetry.
 - Use `triode.freeze()`, `triode.step()`, and `triode.resume()` for deterministic live patching.
 - Use `triode.reset({ time, hooks, outputs, sources })` for granular panic/reset flows.
+
+### Dynamic Water
+
+In **Dynamic Water Geometry**, click the preview and use WASD or the arrow keys
+to move. Drag to turn, and use Tab to leave the preview. Change `i / 5` to
+`i / 9` in the first block and press **Alt+Enter** with the caret in that block
+to change the wave spacing from the current viewpoint.
+
+`deformHeight((i, t) => …).out(o0)` writes a height rule to the scene on `o0`.
+A mesh in that scene registers its local vertex heights with
+`useHeightSurface(meshRef, speed)`. The callback gets the vertex index and
+elapsed wave time. Keep it synchronous and side-effect-free, and return a finite
+height for every vertex. The cue validates the complete set of heights and
+stages a frame before publishing. If a published rule later fails, the scene
+tries the previous rule at the current phase. If it also fails, the scene keeps
+the last complete heights until that rule can run again or a new rule is published.
+
+The scene block owns the surface, texture and `WalkCamera` input. Running the
+scene block alone starts a new surface with the original wave. Running the
+display block alone changes the displayed output. The wave block needs a
+registered surface on its destination, and a full buffer can set up both at
+once.
