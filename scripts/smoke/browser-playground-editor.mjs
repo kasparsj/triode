@@ -185,7 +185,17 @@ try {
   );
   await awaitStatus("Scene committed (1)");
   const starter = await editor.inputValue();
-  const original = starter.split("\n\n")[1].replace("params.spin", "0.8");
+  const spinBinding = 'y={liveParam("spin", o2)}';
+  const starterScene = starter.split("\n\n")[1];
+  assert.ok(starterScene.includes(spinBinding));
+  const original = starterScene.replace(spinBinding, "y={0.8}");
+  const spinNode = "<Spin target={cube}";
+  assert.ok(original.includes(spinNode));
+  const withFrameFixture = (body) => `function FrameFixture() {
+  useFrame(({ clock }, dt) => { ${body} });
+  return null;
+}
+${original.replace(spinNode, "<FrameFixture />" + spinNode)}`;
   const starterMaterial = '<TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />';
   assert.ok(original.includes(starterMaterial));
   const bundle = await (await page.request.get(new URL(build, page.url()).href)).body();
@@ -233,7 +243,9 @@ try {
   }
 
   await run("Malformed JSX", "// @cue writes=o2\n" + original.replace("<boxGeometry />", "<boxGeometry >"), "Parse:", true);
-  await run("JSX mount", original.replace("function Spin() {", "function Spin() { throw new Error('bad JSX render');"),
+  const brokenMount = "function BrokenMount() { throw new Error('bad JSX render'); }\n"
+    + original.replace(spinNode, "<BrokenMount />" + spinNode);
+  await run("JSX mount", brokenMount,
     "JSX: bad JSX render", true);
   await run("Invalid shader", original.replace(starterMaterial,
     '<nodeMaterial fragmentNode={TSL.expression("triode_undefined_value", "vec4")} />'), "Shader:", true);
@@ -258,7 +270,7 @@ try {
   const edited = await run("Material edit", material, "Scene committed", false);
   assert.ok(edited.after.scenePixel[0] > edited.after.scenePixel[2], "edited material reaches the GPU");
 
-  const rate = await run("Spin-rate edit", material.replace("0.8 * dt", "1.6 * dt"), "Scene committed", false);
+  const rate = await run("Spin-rate edit", material.replace("y={0.8}", "y={1.6}"), "Scene committed", false);
   const commits = rate.frames.filter((frame) => frame.commit === rate.after.commit);
   assert.ok(commits.length >= 2);
   const first = rate.frames.indexOf(commits[0]);
@@ -474,6 +486,96 @@ try {
   assert.equal(await page.evaluate(() => window.bakedTextureRetired), false);
   await fullCue("solid(0.15, 0.25, 0.5).out(o1); render(o0);", "Scene committed");
   assert.equal(await page.evaluate(() => window.bakedTextureRetired), true);
+
+  const typedFunction = [
+    "const image = dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 });",
+    "window.transformTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.transformTextureDisposals++);",
+    "setFunction({ name: 'typedSource', type: 'src', inputs: [], node: uv => TSL.texture(image, uv) });",
+    "typedSource().out(o0);",
+  ].join("\n");
+  await fullCue(typedFunction, "Scene committed");
+  await fullCue("typedSource().out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.transformTextureDisposals), 0);
+  await fullCue([
+    "setFunction({ name: 'typedSource', type: 'src', inputs: [], node: () => TSL.vec4(1, 0, 0, 1) });",
+    "typedSource().out(o0);",
+  ].join("\n"), "Scene committed");
+  await advanceFrames();
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.transformTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.transformTextureDisposals), 1);
+
+  const groupedTransform = [
+    "const images = { maps: [",
+    "  dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 }),",
+    "  dataTexture(new Uint8Array([255, 0, 0, 255]), { width: 1, height: 1 }),",
+    "] };",
+    "window.groupedTextureDisposals = [0, 0];",
+    "images.maps.forEach((image, i) => image.addEventListener('dispose', () => window.groupedTextureDisposals[i]++));",
+    "setFunction({ name: 'groupedSource', type: 'src', inputs: [], node: uv => TSL.texture(images.maps[0], uv) });",
+  ].join("\n");
+  await fullCue(groupedTransform, "Scene committed");
+  assert.deepEqual(await page.evaluate(() => window.groupedTextureDisposals), [0, 1]);
+  await fullCue("groupedSource().out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  await fullCue("setFunction({ name: 'groupedSource', type: 'src', node: () => TSL.vec4(1, 0, 0, 1) });", "Scene committed");
+  assert.deepEqual(await page.evaluate(() => window.groupedTextureDisposals), [0, 1]);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.deepEqual(await page.evaluate(() => window.groupedTextureDisposals), [1, 1]);
+
+  const sampledTransform = [
+    "const image = dataTexture(new Uint8Array([0, 0, 255, 255]), { width: 1, height: 1 });",
+    "const sample = TSL.texture(image);",
+    "window.sampledTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.sampledTextureDisposals++);",
+    "setFunction({ name: 'sampledSource', type: 'src', inputs: [], node: uv => sample.sample(uv) });",
+  ].join("\n");
+  await fullCue(sampledTransform, "Scene committed");
+  assert.equal(await page.evaluate(() => window.sampledTextureDisposals), 0);
+  await fullCue("sampledSource().out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 0, 1, 1]);
+  await fullCue("setFunction({ name: 'sampledSource', type: 'src', node: () => TSL.vec4(1, 0, 0, 1) });", "Scene committed");
+  assert.equal(await page.evaluate(() => window.sampledTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.sampledTextureDisposals), 1);
+
+  const background = [
+    "const image = dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 });",
+    "window.backgroundTexture = image;",
+    "window.backgroundTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.backgroundTextureDisposals++);",
+    "renderScene(<primitive object={image} attach='background' />, o0);",
+  ].join("\n");
+  await fullCue(background, "Scene committed");
+  await fullCue("src(window.backgroundTexture).out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.backgroundTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o0);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.backgroundTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.backgroundTextureDisposals), 1);
+
+  const unrelatedTransform = [
+    "const image = dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 });",
+    "window.unrelatedTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.unrelatedTextureDisposals++);",
+    "src(image).out(o1);",
+    "setFunction({ name: 'flatBlue', type: 'src', inputs: [], node: () => TSL.vec4(0, 0, 1, 1) });",
+    "flatBlue().out(o0); render(o0);",
+  ].join("\n");
+  await fullCue(unrelatedTransform, "Scene committed");
+  await advanceFrames();
+  assert.deepEqual(await directSample(0), [0, 0, 1, 1]);
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  assert.equal(await page.evaluate(() => window.unrelatedTextureDisposals), 0);
+  await fullCue("solid(0.15, 0.25, 0.5).out(o1);", "Scene committed");
+  assert.deepEqual(await directSample(0), [0, 0, 1, 1]);
+  assert.equal(await page.evaluate(() => window.unrelatedTextureDisposals), 1);
+  await fullCue("bakedSource().out(o0); render(o0);", "Scene committed");
+
   transactions.publicationRollback = { afterReentrant, retainedTexturePixel: await directSample(3) };
 
   await resetGate();
@@ -502,9 +604,8 @@ try {
   await fullCue("render(o0);", "Scene committed");
   transactions.overlap = { successRaces, beforeEvalFailure, afterEvalFailure, displayWinner };
 
-  const instrumentScene = (label) => original.replace(
-    "useFrame((_, dt) => {",
-    "useFrame(({ clock }, dt) => { window.frameProbe?.calls.push({ label: '" + label + "', t: clock.elapsedTime, dt, mesh: cube.current instanceof window.triodeMeshClass });",
+  const instrumentScene = (label) => withFrameFixture(
+    "window.frameProbe?.calls.push({ label: '" + label + "', t: clock.elapsedTime, dt, mesh: cube.current instanceof window.triodeMeshClass });",
   );
   const portals = "{\n" + instrumentScene("o2") + "\n}\n{\n"
     + instrumentScene("o3").replace("  o2,", "  o3,").replace("controls: true", "controls: false") + "\n}";
@@ -560,7 +661,7 @@ function ResizeDuringPreparation() {
   }, []);
   return null;
 }
-`).replace("<Spin />", "<Spin /><ResizeDuringPreparation />").replace(
+`).replace(spinNode, "<ResizeDuringPreparation />" + spinNode).replace(
     "<mesh ref={cube}>",
     "<mesh ref={cube} onBeforeRender={(renderer, _, camera) => { const target = renderer.getRenderTarget(); window.resizeDraws.push([target.width, target.height, camera.aspect]); }}>",
   );
@@ -598,8 +699,8 @@ function ResizeDuringPreparation() {
     await awaitStatus("Scene cleared");
     const cleared = await get();
     assert.equal(cleared.mesh, undefined);
-    assert.equal(cleared.camera, baseline.camera);
-    samePose(cleared.pose, baseline.pose);
+    assert.equal(cleared.camera, current.camera);
+    samePose(cleared.pose, current.pose);
     assert.deepEqual(cleared.textureIds, baseline.textureIds);
     assert.deepEqual(cleared.scenePixel, [0, 0, 0, 0]);
     assert.deepEqual(cleared.patternPixel, baseline.patternPixel);
@@ -610,13 +711,13 @@ function ResizeDuringPreparation() {
       assert.equal((await get()).commit, cleared.commit);
       await awaitStatus("Scene cleared");
     }
-    await editor.fill(material.replace("0.8 * dt", "1.6 * dt"));
+    await editor.fill(material.replace("y={0.8}", "y={1.6}"));
     await page.getByRole("button", { name: "Run" }).click();
     await awaitStatus("Scene committed");
     const remounted = await get();
     assert.notEqual(remounted.mesh, current.mesh);
-    assert.equal(remounted.camera, baseline.camera);
-    samePose(remounted.pose, baseline.pose);
+    assert.equal(remounted.camera, cleared.camera);
+    samePose(remounted.pose, cleared.pose);
     assert.deepEqual(remounted.textureIds, baseline.textureIds);
     assert.ok(remounted.time > cleared.time && cleared.time > current.time);
     const frames = await page.evaluate(() => window.readTriodePreview());
@@ -716,9 +817,8 @@ cueBlue().out(o1);`, "Scene committed");
   await fullCue("cueBlue().out(o1);", "Scene committed");
   assert.deepEqual((await get()).patternPixel, [0, 0, 1, 1]);
 
-  const callbackFault = original.replace(
-    "if (cube.current) cube.current.rotation.y",
-    "if (window.raiseFrameFault) throw Object.freeze(new Error('animation fixture')); if (cube.current) cube.current.rotation.y",
+  const callbackFault = withFrameFixture(
+    "if (window.raiseFrameFault) throw Object.freeze(new Error('animation fixture'));",
   );
   await fullCue(callbackFault, "Scene committed");
   const beforeFault = await get();

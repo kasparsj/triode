@@ -15,26 +15,52 @@ const entries = [
   ["mixed-sketch", "Geometry", "Composite a shader background and a rotating JSX cube."],
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
   ["points-trail-jsx", "Points", "Draw a field of moving cyan-to-violet points with feedback trails."],
-  ["terrain-displacement-jsx", "Textures", "Use a noise signal as the height map for a mesh.", "tex-map.js"],
+  ["terrain-displacement-jsx", "Textures", "Use dots to color a plane and noise to shape its relief.", "tex-map.js"],
   ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
   ["instanced-columns-jsx", "Geometry", "Use two noise fields to create a landscape of shaded instanced columns.", "box-instanced-grid.js"],
+  ["stack-circle-jsx", "Geometry", "Stack unequal shapes by height or place them around a circle.", "cmp-stack.js"],
+  ["bounded-noise-jsx", "Geometry", "Move 500 colored boxes through a bounded field of noise.", "cmp-noise.js"],
   ["noise-lines-jsx", "Lines", "Animate colored lines through a noise field.", "lines/noise.js"],
-  ["kaleid-plane-jsx", "Textures", "Map a modulated kaleidoscope onto a plane."],
+  ["kaleid-plane-jsx", "Textures", "Change a plane's kaleidoscope and modulation while the scene stays in view."],
   ["world-fog-lattice-jsx", "Geometry", "Use fog and lighting to give a rotating lattice depth."],
   ["dots-storm-jsx", "Points", "Animate a dense cloud of procedural dots."],
-  ["repeat-plane-jsx", "Textures", "Tile a generated texture and mix in an oscillator."],
+  ["repeat-plane-jsx", "Textures", "Tile a byte texture and mix in an oscillator."],
+  ["squares-sky-jsx", "Points", "Scroll 500 squares positioned by independent X and Y textures.", "points/squares.js"],
+  ["dots-storm-scroll-jsx", "Points", "Scroll a field of dots with noise on X and a random texture on Y.", "points/dots.js"],
+  ["dots-noise-jsx", "Points", "Draw two axes of noise and fade the dots over time.", "points/noise.js"],
+  ["grid-jsx", "Points", "Place square points on a gradient grid.", "points/grid.js"],
+  ["noise-flow-jsx", "Points", "Orbit a translucent field of dots over green.", "points/noise-flow.js"],
+  ["polygon-rings-jsx", "Lines", "Change a polygon into a harmonic ring of lines or dots.", "lineloop/lineloop.js"],
+  ["sphere-rings-jsx", "Lines", "Arrange two families of rings around a sphere.", "lineloop/sphere.js"],
+  ["drawing-mix-jsx", "Lines", "Add or layer a drawing over a triangle and noise.", "lines/lines.js"],
+  ["dots-smear-jsx", "Points", "Smear a field of color with a slow fade.", "points/dots.js"],
+  ["dots-dense-jsx", "Points", "Scroll one axis through a dense field of white dots.", "points/dots.js"],
+  ["single-dot-jsx", "Points", "Layer a single large dot over a white background.", "points/dots.js"],
+  ["yellow-box-jsx", "Geometry", "Layer a textured box over yellow noise.", "box-tex.js"],
+  ["afterimage-jsx", "Feedback", "Hold the bright edges of a rotating cube across frames."],
+  ["render-to-texture-jsx", "Textures", "Render two tori once and wrap the live image around a grid of spheres."],
+  ["geometry-colors-jsx", "Geometry", "Color geometry vertices from position and compare three ramps."],
+  ["morph-targets-jsx", "Geometry", "Blend a subdivided box toward a sphere and a twisted box."],
+  ["dashed-lines-jsx", "Lines", "Edit the dash and gap separately for a Hilbert curve and the cube edges."],
+  ["points-waves-jsx", "Points", "Drive the height and size of round points with two crossing waves."],
+  ["dynamic-instancing-jsx", "Geometry", "Animate a lattice of Suzanne heads with one shared geometry."],
+  ["dynamic-water-geometry-jsx", "Geometry", "Edit the wave and navigate the moving water surface."],
+  ["draw-range-jsx", "Lines", "Change link distance and neighbor limits while the particles move."],
+  ["spline-extrusion-jsx", "Geometry", "Orbit a tube or ride along an open pipe or a closed knot."],
 ];
 
 export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
-  const { label } = presets.get(id) ?? {};
+  const { label, reference } = presets.get(id) ?? {};
   if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
-  const source = id === "mixed-sketch"
-    ? "site/playground-r3f/mixed-sketch.js"
-    : id === "feedback-kaleid"
-      ? "site/playground/examples.js"
-      : "site/playground-r3f/example-ports.js";
+  const source = reference
+    ? `site/playground-r3f/threejs/${id.slice(0, -4)}.js`
+    : id === "mixed-sketch"
+      ? "site/playground-r3f/mixed-sketch.js"
+      : id === "feedback-kaleid"
+        ? "site/playground/examples.js"
+        : "site/playground-r3f/example-ports.js";
   return {
-    id, label, technique, description, archive, source,
+    id, label, technique, description, archive, source, reference,
     kind: id === "feedback-kaleid" ? "Hydra" : "JSX",
     image: `assets/examples/${id}.webp`,
   };
@@ -65,7 +91,7 @@ export function renderExampleCards({ base = "", entries = exampleCatalog, source
   return entries.map((entry) => `
     <article class="sketch-card" data-sketch="${escapeHtml(entry.id)}" data-technique="${escapeHtml(entry.technique)}"${sourceTreeUrl
       ? ` data-source="${escapeHtml(sourceHref(sourceTreeUrl, entry.source))}"`
-      : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
+      : ""}${entry.reference ? ` data-reference="https://github.com/mrdoob/three.js/blob/r157/examples/${escapeHtml(entry.reference)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
       <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}">
         <img alt="" src="${base}${escapeHtml(entry.image)}" width="543" height="411" loading="lazy" decoding="async">
         <h3 id="sketch-title-${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</h3>
@@ -148,6 +174,7 @@ export function renderExamples({ sourceTreeUrl }) {
                 <button class="gallery-quiet sketch-copy-short" type="button" data-copy-link>Copy link</button>
               </div>
               <a class="gallery-quiet" data-source-link>View source</a>
+              <a class="gallery-quiet" data-reference-link hidden>Three.js r157 reference</a>
             </section>
             <section class="gallery-panel sketch-learn">
               <h2>Learn how it works</h2>

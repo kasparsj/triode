@@ -346,6 +346,7 @@ try {
     page, site, "dots-storm-jsx", {}, "Scene committed", "dots-first-candidate",
     { frames: 1, dimensions: lineArchive.image.dimensions },
   );
+  assert.equal(await page.locator("#param-colorScale").getAttribute("max"), "480");
   function countBlueDots({ pixels }) {
     let count = 0;
     for (let offset = 0; offset < pixels.length; offset += 4) {
@@ -410,29 +411,35 @@ try {
 
   await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
     { dimensions: lineArchive.image.dimensions });
-  const retainedOutputCamera = () => page.evaluate(() => {
-    const { camera } = window.fixtureRuntime.o[0].passes[0];
+  assert.equal(await page.locator("#param-heightMin").getAttribute("max"), "0");
+  const retainedOutputCamera = (slot) => page.evaluate((slot) => {
+    const { camera } = window.fixtureRuntime.o[slot].passes[0];
     return { position: camera.position.toArray(), zoom: camera.zoom };
-  });
-  const columnsCamera = await retainedOutputCamera();
+  }, slot);
+  const columnsCamera = await retainedOutputCamera(0);
   assert.ok(columnsCamera.position[0] > 2, "Columns starts with an oblique orthographic camera");
   page.once("dialog", dialog => dialog.accept());
   await page.locator("#example-select").selectOption("terrain-displacement-jsx");
   await page.waitForFunction(() => {
     const status = document.querySelector("#status").textContent;
     return /^Scene committed/.test(status) &&
-      window.fixtureRuntime.o[0].passes[0]?.scene?.children.some(object => object.isSprite);
+      window.fixtureRuntime.o[1].passes[0]?.scene?.children.some(object => object.isSprite);
   }).catch(async error => {
     throw new Error("Columns to Terrain cue: " + await page.locator("#status").textContent(), { cause: error });
   });
-  const terrainTextureCamera = await retainedOutputCamera();
+  const terrainTextureCamera = await retainedOutputCamera(1);
   assert.deepEqual(terrainTextureCamera, { position: [0, 0, 1], zoom: 1 },
     "Terrain bakes the color map from its own pose after switching from Columns");
+  const terrainSource = await editor.inputValue();
+  await page.evaluate(() => { window.parityTerrainPass = window.fixtureRuntime.o[0].passes[0]; });
   await cue("renderScene(<mesh><planeGeometry /><DisplacedMaterial source={null} amount={1} /></mesh>, o0);",
     "Control+Shift+Enter", "JSX:");
-  assert.match(await page.locator("#error").textContent(), /DisplacedMaterial source expects an output or texture/);
-  assert.deepEqual(await retainedOutputCamera(), terrainTextureCamera,
-    "A malformed displaced material leaves the last committed output intact");
+  assert.match(await page.locator("#error").textContent(), /DisplacedMaterial source must be a texture or output/);
+  assert.equal(await page.evaluate(() => window.fixtureRuntime.o[0].passes[0] === window.parityTerrainPass), true,
+    "A malformed displaced material leaves the published plane pass intact");
+  assert.deepEqual(await retainedOutputCamera(1), terrainTextureCamera,
+    "A malformed displaced material leaves the last committed color output intact");
+  await cue(terrainSource);
 
   async function selectPreset(id, status = "Scene committed") {
     const previous = await page.locator("#status").textContent();
@@ -456,7 +463,9 @@ try {
   });
   const trailSwitch = {};
   for (const id of ["line-loop-thread-jsx", "dots-storm-jsx"]) {
-    await selectPreset("terrain-displacement-jsx");
+    if (await page.locator("#example-select").inputValue() !== "terrain-displacement-jsx") {
+      await selectPreset("terrain-displacement-jsx");
+    }
     await selectPreset(id);
     trailSwitch[id] = await stageSample();
     assert.deepEqual(trailSwitch[id].corner, [0, 0, 0], id + " begins with clean history after Terrain");
@@ -498,7 +507,10 @@ try {
   for (const control of ["Width", "Depth"]) {
     await page.getByRole("spinbutton", { name: control + " value", exact: true }).fill("0.3");
   }
-  await waitStatus("Parameters applied");
+  assert.equal(await page.locator('[data-parameter="width"]').getAttribute("data-parameter-state"), "pending");
+  assert.equal(await page.locator('[data-parameter="depth"]').getAttribute("data-parameter-state"), "pending");
+  await editor.press("Control+Shift+Enter");
+  await waitStatus("Scene committed");
   const columnDepths = await page.evaluate(() => {
     const { o, synth } = window.fixtureRuntime;
     const { scene, camera } = o[0].passes[0];
@@ -563,6 +575,9 @@ try {
       return { values, samples: index };
     }, bundle.href);
   }
+  const archivedExamples = new Set(await archivePage.locator("#example-select option")
+    .evaluateAll(options => options.map(option => option.value)));
+  assert.ok(archivedExamples.has("scene-texture-bridge-jsx"));
   const oldAudio = await audioTrace(archivePage, new URL("dist/triode.js", archive));
   const newAudio = await audioTrace(archivePage, new URL("dist/triode.js" + (forceWebGL ? "?forceWebGL" : ""), site));
   assert.deepEqual(newAudio, oldAudio);
@@ -570,6 +585,7 @@ try {
     JSON.stringify(newAudio.values));
   const ports = {};
   for (const { id: example, params } of editorExamples) {
+    if (!archivedExamples.has(example)) continue;
     const defaults = Object.fromEntries(params.map(({ name, value }) => [name, value]));
     const original = example;
     const old = await presetSnapshot(archivePage, archive, original, defaults, "Scene committed", original + "-archive");
@@ -577,27 +593,36 @@ try {
       page, site, example, defaults, "Scene committed", original + "-candidate",
       { dimensions: old.image.dimensions },
     );
-    if (["terrain-displacement-jsx", "instanced-columns-jsx", "line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"].includes(example)) {
-      const expected = params.map(({ name, min, max, step, value }) => ({
+    const sliders = params.filter(({ options }) => !options);
+    if (["terrain-displacement-jsx", "instanced-columns-jsx", "line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx",
+      "points-waves-jsx", "dynamic-instancing-jsx", "afterimage-jsx"].includes(example)) {
+      const expected = sliders.map(({ name, min, max, step, value }) => ({
         id: "param-" + name, min: String(min), max: String(max), step: String(step), value: String(value),
       }));
       assert.deepEqual(current.controls, expected, example + " exposes the restored preset controls");
     } else {
       assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
     }
-    assert.equal(current.controls.length, params.length);
+    assert.equal(current.controls.length, sliders.length);
     const first = await get();
     await page.waitForFunction((time) => window.readPlayground().time > time + 0.15, first.time);
     const second = await get();
     const coloredPixels = await page.evaluate(() => window.countColoredPixels());
     if (old.image.visible > 0) assert.ok(coloredPixels > 0, example + " must render visible pixels");
-    const control = params[0];
+    const control = sliders[0];
     const changed = String(control.value === control.min ? control.max : control.min);
     await page.locator("#param-" + control.name).evaluate((slider, value) => {
       slider.value = value;
       slider.dispatchEvent(new window.Event("input", { bubbles: true }));
     }, changed);
-    await waitStatus("Parameters applied (2)");
+    const parameterState = await page.locator(`[data-parameter="${control.name}"]`).getAttribute("data-parameter-state");
+    if (parameterState === "pending") {
+      await editor.press("Control+Shift+Enter");
+      await waitStatus("Scene committed");
+    } else {
+      assert.equal(parameterState, "live");
+      await waitStatus("Parameters applied (live)");
+    }
     const edited = await get();
     const editedPixels = await page.evaluate(() => window.countColoredPixels());
     ports[example] = { ...compareImages(old, current), first, second, coloredPixels,

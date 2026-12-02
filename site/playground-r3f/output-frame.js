@@ -13,7 +13,7 @@ function createFrameTargets(runtime, resetHistory) {
   };
 }
 
-function drawFrame(runtime, graphs, buffers, stageMedia, candidatesOnly = false) {
+function drawFrame(runtime, graphs, buffers, stageMedia, candidatesOnly = false, seeds) {
   const { renderer } = runtime;
   const slots = runtime.o.map((output, index) => ({
     output, history: output.history, passes: output.passes, target: buffers.writes[index],
@@ -37,8 +37,16 @@ function drawFrame(runtime, graphs, buffers, stageMedia, candidatesOnly = false)
         if (graphs.has(output)) output.passes = graphs.get(output).passes;
       }
       const frame = runtime.frameState();
-      for (const { output } of slots) {
-        if (!candidatesOnly || graphs.has(output)) output.tick(frame);
+      for (const { output, target } of slots) {
+        const source = seeds?.get(output);
+        if (source) {
+          // The earlier source has already drawn into scratch. A seed is a
+          // linear copy, so downstream outputs see it in this same frame.
+          renderer.copyTextureToTexture(source.getTexture(), target.texture);
+          [output.history.read, output.history.write] = [target, output.history.read];
+        } else if (!candidatesOnly || graphs.has(output)) {
+          output.tick(frame);
+        }
       }
     });
     return slots.filter(({ output, target }) => output.history.read === target);
@@ -60,11 +68,11 @@ export async function validateCandidateFrame(runtime, graphs, stageMedia, hasMed
   }
 }
 
-export function stageCandidateFrame(runtime, graphs, stageMedia, resetHistory) {
+export function stageCandidateFrame(runtime, graphs, stageMedia, seeds, resetHistory) {
   const buffers = createFrameTargets(runtime, graphs.has(resetHistory) ? resetHistory : undefined);
   const { renderer } = runtime;
   let rendered;
-  const draw = () => { rendered = drawFrame(runtime, graphs, buffers, stageMedia); };
+  const draw = () => { rendered = drawFrame(runtime, graphs, buffers, stageMedia, false, seeds); };
   let validation;
   try {
     if (renderer.backend.device) validation = validateDraw(renderer, draw);

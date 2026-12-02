@@ -2,37 +2,14 @@ import { DataUtils, Mesh } from 'three';
 import { playgroundExamples as legacyExamples } from "../playground/examples.js";
 import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
-import { compileCue, cueDestinations, cueLocation, cueRange } from "./cue-source.js";
+import { compileCue, cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
 import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
 import { mixedSketch } from "./mixed-sketch.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
 
 const runnableExamples = [mixedSketch, ...editorExamples];
-// Review each shipped cue's effects before adding it here. A destination footprint alone is not safe to replay.
-const reviewedParameterPresets = new Map([
-  ["mixed-sketch", null],
-  ["scene-texture-bridge-jsx", null],
-  ["textured-box-jsx", null],
-  ["torus-pulse-jsx", null],
-  ["line-loop-thread-jsx", null],
-  ["points-trail-jsx", null],
-  ["terrain-displacement-jsx", null],
-  ["orbit-cluster-jsx", "preset-motion"],
-  ["instanced-columns-jsx", null],
-  ["noise-lines-jsx", null],
-  ["kaleid-plane-jsx", null],
-  ["world-fog-lattice-jsx", "preset-motion"],
-  ["dots-storm-jsx", null],
-  ["repeat-plane-jsx", null],
-  ["feedback-kaleid", null],
-]);
-const trailHistory = new Map([
-  ["line-loop-thread-jsx", "o2"],
-  ["dots-storm-jsx", "o2"],
-  ["points-trail-jsx", "o2"],
-]);
-const PARAMETER_UPDATE_INTERVAL = 80;
+const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...runnableExamples, ...archivedExamples];
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -48,11 +25,7 @@ let autoRunOnReady = false;
 let revision = 0;
 let invocation = 0;
 let hasWorkingOutput = false;
-let parameterError = false;
-let replayTarget, replayTimer, replayLease;
-let appliedParams = {};
-let committedEntry;
-const pendingRegistryCues = new Set();
+let parameterScope;
 
 const URL_KEYS = Object.freeze({
   example: "example",
@@ -134,22 +107,18 @@ const setStatus = (text, isError = false) => {
 };
 
 const clearError = () => {
-  parameterError = false;
   els.error.textContent = "";
   els.error.hidden = true;
   els.error.parentElement.hidden = true;
 };
 
-const showError = (message, parameterUpdate = false) => {
-  parameterError = parameterUpdate;
+const showError = (message) => {
   els.error.textContent = (rendererUnavailable ? "Renderer unavailable · " : "Cue failed · ") + message;
   let hint = "Fix the cue, then Run again.";
   if (rendererUnavailable) {
     hint = "Your draft is still available. Reload the renderer to continue.";
   } else if (hasWorkingOutput) {
-    hint = parameterUpdate
-      ? "Last working output retained. Change a parameter to retry."
-      : "Last working output retained. Fix the cue, then Run again.";
+    hint = "Last working output retained. Fix the cue, then Run again.";
   }
   els.errorHint.textContent = hint;
   els.error.hidden = false;
@@ -213,7 +182,9 @@ const applyParamOverrides = (overrides) => {
       return;
     }
     const parsed = asNumber(overrides[param.name]);
-    state.values[param.name] = clamp(parsed, param.min, param.max);
+    if (!param.options || param.options.some(({ value }) => value === parsed)) {
+      state.values[param.name] = clamp(parsed, param.min, param.max);
+    }
   });
 };
 
@@ -436,10 +407,37 @@ const copyShareLink = async () => {
 const createControl = (param) => {
   const wrapper = document.createElement("div");
   wrapper.className = "param-row";
+  wrapper.dataset.parameter = param.name;
 
   const label = document.createElement("label");
   label.textContent = param.label;
   label.htmlFor = `param-${param.name}`;
+
+  const setValue = (value) => {
+    if (!Number.isFinite(value) || value < param.min || value > param.max ||
+      isSameNumber(value, state.values[param.name])) return;
+    if (!rendererReady) autoRunOnReady = false;
+    revision++;
+    state.rawParams = null;
+    state.values[param.name] = value;
+    const live = rendererReady && host?.updateLiveParam(parameterScope, param.name, value);
+    if (live && host.parameterStatus(parameterScope, param.name) === "live" &&
+      els.status.dataset.state !== "error" && !els.status.textContent.startsWith("Preparing cue")) {
+      setStatus("Parameters applied (live)");
+    }
+    queueShareSync();
+    updateParameterStatus();
+  };
+
+  if (param.options) {
+    const select = document.createElement("select");
+    select.id = label.htmlFor;
+    for (const { value, label } of param.options) select.append(new Option(label, value));
+    select.value = String(state.values[param.name]);
+    select.addEventListener("change", () => setValue(Number(select.value)));
+    wrapper.append(label, select);
+    return wrapper;
+  }
 
   const slider = document.createElement("input");
   slider.type = "range";
@@ -462,22 +460,6 @@ const createControl = (param) => {
     slider.style.setProperty("--progress", (100 * progress) + "%");
   };
   updateTrack();
-
-  const setValue = (value) => {
-    if (!Number.isFinite(value) || value < param.min || value > param.max ||
-      isSameNumber(value, state.values[param.name])) return;
-    if (!rendererReady) autoRunOnReady = false;
-    revision++;
-    state.rawParams = null;
-    state.values[param.name] = value;
-    if (parameterError && !hasParamChanges()) {
-      clearError();
-      setStatus("Parameters match current output");
-    }
-    queueShareSync();
-    updateParameterStatus();
-    queueParameterReplay();
-  };
 
   slider.addEventListener("input", () => {
     setValue(slider.valueAsNumber);
@@ -519,7 +501,6 @@ const loadExample = (exampleId, options = {}) => {
     reviewBeforeRun = false,
     syncShare = true,
   } = options;
-  cancelParameterReplay();
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : mixedSketch);
@@ -531,8 +512,7 @@ const loadExample = (exampleId, options = {}) => {
   state.selectedExample = nextExample;
   state.values = toParamState(nextExample);
   applyParamOverrides(paramOverrides);
-  appliedParams = currentParams();
-  updateParameterStatus();
+  parameterScope = { values: state.values, initial: currentParams() };
   els.code.value = hasCodeOverride
     ? codeOverride
     : nextExample.code.trimStart();
@@ -542,6 +522,7 @@ const loadExample = (exampleId, options = {}) => {
     ? "../examples/index.html?example=" + encodeURIComponent(nextExample.id)
     : "../legacy-playground/examples/index.html";
   renderControls();
+  updateParameterStatus();
   els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
     !(hasCodeOverride && legacyExamples.includes(nextExample));
   if (syncShare) {
@@ -567,83 +548,27 @@ function showLoadedStatus(draft) {
     : "Original sketch loaded. Open the legacy Playground to run it.");
 }
 
-function report(cause, range, source, initiatingRevision, parameterUpdate = false) {
+function report(cause, range, source, initiatingRevision) {
   const error = cueError(cause, "Evaluation");
   setStatus(error.stage + ": " + error.message, true);
   const location = range ? cueLocation(source, range[0]) + " · Draft " + initiatingRevision + "\n" : "";
-  showError(location + error.message, parameterUpdate);
+  showError(location + error.message);
 }
 
 function currentParams() {
   return Object.freeze({ ...state.values });
 }
 
-function hasParamChanges(from = appliedParams) {
-  return Object.entries(state.values).some(([key, value]) => !isSameNumber(value, from[key]));
-}
-
 function updateParameterStatus() {
-  parameterStatus.textContent = !replayTarget && hasParamChanges() ? "Parameters pending. Run to apply." : "";
-}
-
-function cancelParameterReplay() {
-  clearTimeout(replayTimer);
-  replayTimer = undefined;
-  replayTarget = null;
-  replayLease?.cancel();
-  replayLease = null;
-}
-
-function queueParameterReplay() {
-  if (!replayTarget || replayLease || replayTimer !== undefined || !hasParamChanges()) return;
-  replayTimer = setTimeout(replayParameters, PARAMETER_UPDATE_INTERVAL);
-}
-
-function prepareCue(status, range, sourceRevision) {
-  clearError();
-  setStatus(status);
-  els.status.dataset.sourceRevision = sourceRevision;
-  els.status.dataset.range = range.join(":");
-}
-
-function runCompiledCue(lease, compiled, params, options) {
-  return host.run(lease, (scope) =>
-    evaluate(Object.assign(scope, { params }), "(async () => {\n" + compiled + "\n})()"), options);
-}
-
-function commitCue(id, params, status) {
-  hasWorkingOutput = true;
-  appliedParams = params;
-  updateParameterStatus();
-  setStatus(status + " (" + id + ")");
-}
-
-async function replayParameters() {
-  replayTimer = undefined;
-  const target = replayTarget;
-  if (!target || target.owner !== host || target.entry !== draftEntry || target.example !== state.selectedExample ||
-    !rendererReady || state.runtime._lost || !hasParamChanges()) return;
-  const params = currentParams();
-  const attempt = ++invocation;
-  const { range, source, sourceRevision, compiled, destinations, preserveGroupRotation } = target;
-  prepareCue("Applying parameters", range, sourceRevision);
-  let lease = null;
-  try {
-    replayLease = lease = host.admit(destinations);
-    const id = await runCompiledCue(lease, compiled, params, {
-      preserveMeshRotation: true,
-      preserveGroupRotation,
-    });
-    committedEntry = target.entry;
-    if (attempt === invocation) commitCue(id, params, "Parameters applied");
-  } catch (error) {
-    if (attempt === invocation) report(error, range, source, sourceRevision, true);
-  } finally {
-    if (replayLease === lease) {
-      replayLease = null;
-      if (hasParamChanges(params)) queueParameterReplay();
-    }
+  const pending = [];
+  for (const row of els.controls.querySelectorAll("[data-parameter]")) {
+    const name = row.dataset.parameter;
+    const status = rendererReady ? host?.parameterStatus(parameterScope, name) : undefined;
+    const untracked = isSameNumber(parameterScope.initial[name], state.values[name]) ? "applied" : "pending";
+    row.dataset.parameterState = status ?? untracked;
+    if (row.dataset.parameterState === "pending") pending.push(row.querySelector("label").textContent);
   }
+  parameterStatus.textContent = pending.length ? `Parameters pending. Run to apply ${pending.join(", ")}.` : "";
 }
 
 async function runSketch(gesture) {
@@ -651,43 +576,63 @@ async function runSketch(gesture) {
   const source = els.code.value;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
   if (!range || !source.slice(...range).trim()) return;
-  cancelParameterReplay();
-  updateParameterStatus();
   const params = currentParams();
+  const paramOwner = parameterScope;
+  const reads = new Set();
+  const computedParamReads = new Map();
+  const values = new Proxy(params, {
+    get(target, name) {
+      if (Object.hasOwn(target, name)) reads.add(name);
+      return target[name];
+    },
+  });
   const sourceRevision = revision;
   const attempt = ++invocation;
   const example = state.selectedExample;
   const entry = draftEntry;
-  const eligible = gesture === "buffer" && runnableExamples.includes(example)
-    && reviewedParameterPresets.has(example.id) && example.params.length > 0
-    && source === example.code.trimStart();
-  prepareCue("Preparing cue", range, sourceRevision);
-  let lease;
+  const preset = runnableExamples.includes(example) ? example : undefined;
+  const wholeSource = range[0] === 0 && range[1] === source.length;
+  const isPreset = preset && wholeSource && source === preset.code.trimStart();
+  clearError();
+  setStatus("Preparing cue");
+  els.status.dataset.sourceRevision = sourceRevision;
+  els.status.dataset.range = range.join(":");
   try {
     const destinations = cueDestinations(source, range, gesture);
-    lease = host.admit(destinations);
-    if (destinations.has("registry")) pendingRegistryCues.add(lease);
-    const compiled = compileCue(source, range, gesture);
-    const resetHistory = eligible && committedEntry !== undefined && entry !== committedEntry
-      ? state.runtime.synth[trailHistory.get(example.id)] : undefined;
-    const id = await runCompiledCue(lease, compiled, params, { resetHistory });
-    // The host can publish a cue after navigation has moved the editor to another draft.
-    committedEntry = entry;
-    if (attempt !== invocation) return;
-    // A previous disjoint cue may still replace a stock transform after this cue commits.
-    if (eligible && pendingRegistryCues.size === 0 && host.hasStockTransforms()) {
-      replayTarget = Object.freeze({
-        source, sourceRevision, range: Object.freeze(range), destinations: Object.freeze([...destinations]),
-        compiled, example, entry: draftEntry, owner: host,
-        preserveGroupRotation: reviewedParameterPresets.get(example.id),
-      });
+    let presetDestinations = [];
+    if (isPreset) presetDestinations = [...destinations];
+    else if (preset && wholeSource) {
+      // An edited full cue can own the preset's outputs. Extra outputs remain independent.
+      const stockSource = preset.code.trimStart();
+      presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
-    commitCue(id, params, "Scene committed");
-    queueParameterReplay();
+    const lease = host.admit(destinations);
+    const plan = cueParameterFootprints(source, range, destinations);
+    const compiled = compileCue(source, range, gesture, plan);
+    const recordKey = (site, key) => {
+      if ((key !== null && typeof key === "object") || typeof key === "function") {
+        // The property access will coerce this value. Avoid running its code twice.
+        computedParamReads.set(site, null);
+      } else if (computedParamReads.get(site) !== null) {
+        const name = typeof key === "symbol" ? key : String(key);
+        if (Object.hasOwn(params, name)) {
+          if (!computedParamReads.has(site)) computedParamReads.set(site, new Set());
+          computedParamReads.get(site).add(name);
+        }
+      }
+      return key;
+    };
+    const id = await host.run(lease, (scope) =>
+      evaluate(Object.assign(scope, { params: values, [plan.recorder]: recordKey }), "(async () => {\n" + compiled + "\n})()"),
+    { preset, presetDestinations, replacePreset: isPreset, params, paramScope: paramOwner,
+      paramFootprints: plan.footprints, paramReads: reads, computedParamReads, draftEntry: entry,
+      resetTrailHistory: isPreset && trailHistoryExamples.has(example.id) });
+    updateParameterStatus();
+    if (attempt !== invocation) return;
+    hasWorkingOutput = true;
+    setStatus("Scene committed (" + id + ")");
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision);
-  } finally {
-    pendingRegistryCues.delete(lease);
   }
 }
 
@@ -699,7 +644,6 @@ function tick(now) {
 async function shutdown() {
   if (stopping) return;
   stopping = true;
-  cancelParameterReplay();
   rendererReady = false;
   invocation++;
   flushPendingDraft();
@@ -745,13 +689,6 @@ async function initialize() {
   listen(window, "pagehide", (event) => {
     flushPendingDraft();
     if (!event.persisted) void shutdown();
-    else if (replayTarget) {
-      const wasApplying = replayLease !== null;
-      cancelParameterReplay();
-      invocation++;
-      updateParameterStatus();
-      if (wasApplying) setStatus("Parameter update canceled");
-    }
   });
   document.addEventListener("click", (event) => {
     if (event.target.closest("a[href]")) flushPendingDraft();
@@ -779,8 +716,6 @@ async function initialize() {
   });
   listen(els.clearButton, "click", async () => {
     if (!rendererReady || state.runtime._lost) return;
-    cancelParameterReplay();
-    updateParameterStatus();
     const output = document.querySelector("#scene-output").value;
     const attempt = ++invocation;
     try {
@@ -789,6 +724,7 @@ async function initialize() {
         clearError();
         setStatus("Scene cleared (" + id + ")");
       }
+      updateParameterStatus();
     } catch (error) {
       if (attempt === invocation) report(error);
     }
@@ -803,11 +739,10 @@ async function initialize() {
   restoreDraft();
   const recover = (error) => {
     if (stopping) return;
-    cancelParameterReplay();
-    updateParameterStatus();
     invocation++;
     rendererReady = false;
     rendererUnavailable = true;
+    updateParameterStatus();
     void state.runtime?.renderer.setAnimationLoop(null);
     els.retryButton.hidden = false;
     els.runButton.disabled = true;

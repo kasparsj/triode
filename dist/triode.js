@@ -60336,11 +60336,14 @@ var<${access}> ${name} : ${structName};`;
       return this;
     }
     st(signal) {
-      for (const { definition, args } of signal.steps) {
-        if (definition.type === "coord" || definition.type === "combineCoord") this.append(definition, args);
-        else if (definition.type === "genType") this.append({ ...definition, type: "coord", inputs: definition.coordInputs }, args);
-        else throw new TypeError("st() accepts coordinate transforms");
-      }
+      const steps = signal.steps.map(({ definition, args }) => {
+        if (definition.type === "coord" || definition.type === "combineCoord") return { definition, args };
+        if (definition.type === "genType") {
+          return { definition: { ...definition, type: "coord", inputs: definition.coordInputs }, args };
+        }
+        throw new TypeError("st() accepts coordinate transforms");
+      });
+      for (const { definition, args } of steps) this.append(definition, args);
       return this;
     }
   }
@@ -60390,26 +60393,37 @@ var<${access}> ${name} : ${structName};`;
     }
   }
   function encodeInput(factory, input, value, fallback, active) {
-    if (value instanceof Signal) return { kind: "signal", graph: buildGraph(value, active) };
-    if (input.type === "sampler2D" || input.type === "sampler2DArray" || typeof (value == null ? void 0 : value.setGraph) === "function" || typeof (value == null ? void 0 : value.getTexture) === "function" || (value == null ? void 0 : value.isTexture) || (value == null ? void 0 : value.isRenderTarget)) {
+    const isSampler = input.type === "sampler2D" || input.type === "sampler2DArray";
+    if (value instanceof Signal) {
+      if (isSampler) throw new TypeError(`Input "${input.name}" requires a texture reference`);
+      return { kind: "signal", graph: buildGraph(value, active) };
+    }
+    if (isSampler || typeof (value == null ? void 0 : value.setGraph) === "function" || typeof (value == null ? void 0 : value.getTexture) === "function" || (value == null ? void 0 : value.isTexture) || (value == null ? void 0 : value.isRenderTarget)) {
       return { kind: "texture", reference: factory.textureReference(value) };
     }
     if (factory.textureReference !== identityTextureReference && value !== null && typeof value === "object" && !Array.isArray(value) && !ArrayBuffer.isView(value) && typeof value.toArray !== "function") {
       const reference2 = factory.textureReference(value);
       if (reference2 != null && reference2 !== value) return { kind: "texture", reference: reference2 };
     }
-    if (typeof value === "function") return { kind: "dynamic", evaluate: value, fallback };
+    if (typeof value === "function") return { kind: "dynamic", evaluate: value, fallback: snapshotArrays(fallback) };
     if (Array.isArray(value) && input.type === "float") {
       return {
         kind: "sequence",
-        values: Array.from(value),
-        settings: Object.fromEntries(["_speed", "_smooth", "_ease", "_offset"].filter((key) => key in value).map((key) => [key, value[key]])),
-        fallback
+        values: Array.from(value, snapshotArrays),
+        settings: sequenceSettings(value),
+        fallback: snapshotArrays(fallback)
       };
     }
-    if (Array.isArray(value) || ArrayBuffer.isView(value)) value = Array.from(value);
-    else if (value && typeof value.toArray === "function") value = value.toArray();
-    return { kind: "constant", value };
+    if (ArrayBuffer.isView(value)) return { kind: "constant", value: Array.from(value) };
+    if (!Array.isArray(value) && typeof (value == null ? void 0 : value.toArray) === "function") value = value.toArray();
+    return { kind: "constant", value: snapshotArrays(value) };
+  }
+  function sequenceSettings(sequence) {
+    return Object.fromEntries(["_speed", "_smooth", "_ease", "_offset"].filter((key) => key in sequence).map((key) => [key, sequence[key]]));
+  }
+  function snapshotArrays(value) {
+    if (!Array.isArray(value)) return value;
+    return Object.assign(Array.from(value, snapshotArrays), sequenceSettings(value));
   }
   function createSignalFactory(definitions, {
     defaultOutput,
@@ -60450,6 +60464,7 @@ var<${access}> ${name} : ${structName};`;
   }
   const vector = { vec2: vec2$1, vec3: vec3$1, vec4: vec4$1 };
   const Vector = { vec2: Vector2, vec3: Vector3, vec4: Vector4 };
+  const signalNodeReaders = /* @__PURE__ */ new WeakMap();
   function convert(node, type, actual = type, alpha = 0) {
     var _a;
     if (type === "int") return int$1(actual === "int" || actual === "float" ? node : node.x);
@@ -60499,6 +60514,7 @@ var<${access}> ${name} : ${structName};`;
     sampleReference,
     resolveConstant
   }) {
+    const readNode = signalNodeReaders.get(graph);
     const updates = [];
     const textureNodes = /* @__PURE__ */ new Map();
     function sampleTexture(reference2) {
@@ -60584,7 +60600,11 @@ var<${access}> ${name} : ${structName};`;
           return () => node2;
         });
         const args = (st, frame2) => argumentsFor.map((fn) => fn(st, frame2));
-        const call2 = (frame2, ...nodes2) => implementation(...nodes2, frame2);
+        const call2 = (frame2, ...nodes2) => {
+          const node2 = implementation(...nodes2, frame2);
+          readNode == null ? void 0 : readNode(definition, node2);
+          return node2;
+        };
         const typeOfOperation = definition.returnType ?? (type === "coord" || type === "combineCoord" ? "vec2" : name === "sum" ? "float" : "vec4");
         resultType = (type === "coord" || type === "combineCoord") && previous2 ? previousType : typeOfOperation;
         if (type === "src") expression3 = (st, frame2) => call2(frame2, st, ...args(st, frame2));
@@ -60619,8 +60639,8 @@ var<${access}> ${name} : ${structName};`;
       frame = { time, resolution };
     }
     const expression2 = build(graph);
-    const hasPreviousOutput = sampleReference ? previousOutput != null : Boolean(previousOutput);
-    const previous = graph.operations.some((operation) => operation.name === "prev") || hasPreviousOutput ? sample(previousOutput) : void 0;
+    let previousSampler;
+    const previous = (st) => (previousSampler ?? (previousSampler = sample(previousOutput)))(st);
     const node = expression2.expression(coordinates, { ...frame, previous });
     return { node, type: expression2.type, update: (frame2) => updates.forEach((update) => update(frame2)) };
   }
@@ -61951,7 +61971,7 @@ var<${access}> ${name} : ${structName};`;
     options2 = parseDataOptions(data2, options2, defaults);
     data2 = adjustData(data2, options2);
     checkFormat(data2, options2);
-    const numChannels = formats.indexOf(options2.format) + 1;
+    const numChannels = formats.lastIndexOf(options2.format) + 1;
     if (data2.length > options2.width * options2.height * options2.depth * numChannels) {
       data2 = data2.slice(0, options2.width * options2.height * options2.depth * numChannels);
     }
@@ -62184,22 +62204,21 @@ var<${access}> ${name} : ${structName};`;
     const { width, height, ...texOptions } = options2;
     return new RenderTarget(width, height, texOptions);
   };
-  const tx = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
-    __proto__: null,
-    atlas,
+  const tx = Object.freeze({
+    get,
+    set,
     data,
     dataArray,
-    fbo,
-    get,
     load,
+    save,
+    wrap,
+    repeat,
     mirror,
     mirror1,
     pointsym,
-    repeat,
-    save,
-    set,
-    wrap
-  }, Symbol.toStringTag, { value: "Module" }));
+    atlas,
+    fbo
+  });
   const guis = {};
   const DAT_GUI_URLS = [
     "/vendor/dat.gui.min.js",
@@ -62689,7 +62708,7 @@ var<${access}> ${name} : ${structName};`;
       eval: (code) => sandbox.eval(code)
     };
     function createSandbox(initial) {
-      globalThis.eval(initial);
+      if (initial) globalThis.eval(initial);
       var localEval = function(code) {
         globalThis.eval(code);
       };
@@ -62718,40 +62737,64 @@ var<${access}> ${name} : ${structName};`;
     }
     return binding;
   };
+  const syncGlobalOwner = (name, entry) => {
+    if (entry == null ? void 0 : entry.owner.userProps.includes(name)) {
+      entry.value = window[name];
+      entry.owner.parent[name] = entry.value;
+    }
+  };
   const registerGlobalOwner = (name, owner, value) => {
     const binding = ensureGlobalBinding(name);
+    const current = binding.owners.at(-1);
     const ownerEntry = binding.owners.find((entry) => entry.owner === owner);
     if (ownerEntry) {
       ownerEntry.value = value;
+      if (ownerEntry !== current) return;
     } else {
+      syncGlobalOwner(name, current);
       binding.owners.push({ owner, value });
     }
-    setWindowGlobal(name, binding.owners[binding.owners.length - 1].value);
+    setWindowGlobal(name, value);
   };
   const unregisterGlobalOwner = (name, owner) => {
     const binding = globalBindings.get(name);
     if (!binding) return;
-    binding.owners = binding.owners.filter((entry) => entry.owner !== owner);
-    if (binding.owners.length > 0) {
-      setWindowGlobal(name, binding.owners[binding.owners.length - 1].value);
-      return;
+    const index = binding.owners.findIndex((entry) => entry.owner === owner);
+    if (index === -1) return;
+    const current = binding.owners.at(-1);
+    const [removed] = binding.owners.splice(index, 1);
+    if (removed !== current) return;
+    syncGlobalOwner(name, removed);
+    const next = binding.owners.at(-1);
+    if (next) {
+      setWindowGlobal(name, next.value);
+    } else {
+      setWindowGlobal(name, binding.base);
+      globalBindings.delete(name);
     }
-    setWindowGlobal(name, binding.base);
-    globalBindings.delete(name);
   };
   class EvalSandbox {
     constructor(parent, makeGlobal, userProps = []) {
       this.makeGlobal = makeGlobal;
       this.sandbox = Sandbox();
       this.parent = parent;
+      this.userProps = userProps;
       this.boundGlobalProps = /* @__PURE__ */ new Set();
       var properties = Object.keys(parent);
       properties.forEach((property2) => this.add(property2));
-      this.userProps = userProps;
     }
     _bindGlobal(name, value) {
       if (!this.makeGlobal) return;
-      registerGlobalOwner(name, this, value);
+      try {
+        registerGlobalOwner(name, this, value);
+      } catch (error2) {
+        const binding = globalBindings.get(name);
+        if (binding && !this.boundGlobalProps.has(name)) {
+          binding.owners = binding.owners.filter((entry) => entry.owner !== this);
+          if (binding.owners.length === 0) globalBindings.delete(name);
+        }
+        throw error2;
+      }
       this.boundGlobalProps.add(name);
     }
     add(name) {
@@ -62767,11 +62810,12 @@ var<${access}> ${name} : ${structName};`;
       this.parent[property2] = value;
     }
     tick() {
-      if (this.makeGlobal) {
-        this.userProps.forEach((property2) => {
-          this.parent[property2] = window[property2];
-        });
-      }
+      if (!this.makeGlobal) return;
+      this.userProps.forEach((property2) => {
+        var _a;
+        const current = (_a = globalBindings.get(property2)) == null ? void 0 : _a.owners.at(-1);
+        if ((current == null ? void 0 : current.owner) === this) syncGlobalOwner(property2, current);
+      });
     }
     eval(code) {
       this.sandbox.eval(code);
@@ -63426,6 +63470,7 @@ var<${access}> ${name} : ${structName};`;
   }
   var meyda_minExports = requireMeyda_min();
   const Meyda = /* @__PURE__ */ getDefaultExportFromCjs(meyda_minExports);
+  const stopTracks = (stream) => stream.getTracks().forEach((track) => track.stop());
   class Audio {
     constructor({
       numBins = 4,
@@ -63437,13 +63482,14 @@ var<${access}> ${name} : ${structName};`;
       parentEl = document.body,
       makeGlobal = true
     }) {
+      var _a;
       this.vol = 0;
       this.scale = scale2;
       this.max = max2;
       this.cutoff = cutoff;
       this.smooth = smooth;
       this.makeGlobal = makeGlobal === true;
-      this.setBins(numBins);
+      this._disposed = false;
       this.beat = {
         holdFrames: 20,
         threshold: 40,
@@ -63464,28 +63510,56 @@ var<${access}> ${name} : ${structName};`;
       this.canvas.style.right = "0px";
       this.canvas.style.bottom = "0px";
       const container = parentEl && typeof parentEl.appendChild === "function" ? parentEl : document.body;
-      container.appendChild(this.canvas);
       this.isDrawing = isDrawing;
       this.ctx = this.canvas.getContext("2d");
       this.ctx.fillStyle = "#DFFFFF";
       this.ctx.strokeStyle = "#0ff";
       this.ctx.lineWidth = 0.5;
-      if (window.navigator.mediaDevices) {
-        window.navigator.mediaDevices.getUserMedia({ video: false, audio: true }).then((stream) => {
+      try {
+        container.appendChild(this.canvas);
+        this.setBins(numBins);
+        (_a = window.navigator.mediaDevices) == null ? void 0 : _a.getUserMedia({ video: false, audio: true }).then((stream) => {
+          if (this._disposed) {
+            stopTracks(stream);
+            return;
+          }
           this.stream = stream;
           this.context = new AudioContext();
-          let audio_stream = this.context.createMediaStreamSource(stream);
           this.meyda = Meyda.createMeydaAnalyzer({
             audioContext: this.context,
-            source: audio_stream,
-            featureExtractors: [
-              "loudness"
-              //  'perceptualSpread',
-              //  'perceptualSharpness',
-              //  'spectralCentroid'
-            ]
+            source: this.context.createMediaStreamSource(stream),
+            featureExtractors: ["loudness"]
           });
-        }).catch((err) => console.log("ERROR", err));
+        }).catch((error2) => {
+          this._releaseMicrophone();
+          console.log("ERROR", error2);
+        });
+      } catch (error2) {
+        this.dispose();
+        throw error2;
+      }
+    }
+    _releaseMicrophone() {
+      const { meyda, stream, context: context2 } = this;
+      this.meyda = this.stream = this.context = null;
+      try {
+        meyda == null ? void 0 : meyda.stop();
+      } finally {
+        if (stream) stopTracks(stream);
+        if (context2 && context2.state !== "closed") {
+          void context2.close().catch((error2) => console.warn("[triode] Audio context cleanup failed", error2));
+        }
+      }
+    }
+    dispose() {
+      var _a;
+      if (this._disposed) return;
+      this._disposed = true;
+      try {
+        this._releaseMicrophone();
+      } finally {
+        this.canvas.remove();
+        (_a = this._binGlobals) == null ? void 0 : _a.destroy();
       }
     }
     detectBeat(level) {
@@ -63547,10 +63621,10 @@ var<${access}> ${name} : ${structName};`;
         scale: this.scale,
         smooth: this.smooth
       }));
-      if (this.makeGlobal && typeof window !== "undefined") {
-        const self2 = this;
-        this.bins.forEach((bin, index) => {
-          window["a" + index] = (scale2 = 1, offset = 0) => () => self2.fft[index] * scale2 + offset;
+      if (!this._disposed && this.makeGlobal && typeof window !== "undefined") {
+        this._binGlobals ?? (this._binGlobals = new EvalSandbox({}, true));
+        this.bins.forEach((_bin, index) => {
+          this._binGlobals.set("a" + index, (scale2 = 1, offset = 0) => () => this.fft[index] * scale2 + offset);
         });
       }
     }
@@ -63889,7 +63963,11 @@ var<${access}> ${name} : ${structName};`;
         await runtime._initialize(options2);
         return runtime;
       } catch (error2) {
-        runtime.dispose();
+        try {
+          runtime.dispose();
+        } catch (cleanupError) {
+          console.warn("[triode] Runtime cleanup failed", cleanupError);
+        }
         if (runtime._ownsCanvas) runtime.canvas.remove();
         throw error2;
       }
@@ -64354,23 +64432,12 @@ var<${access}> ${name} : ${structName};`;
     }
     _initAudio() {
       const adapters = this.adapters || defaultRuntimeAdapters;
-      this.synth.a = adapters.createAudio({
+      this._audio = adapters.createAudio({
         numBins: 4,
         parentEl: this.canvas.parentNode,
         makeGlobal: this.makeGlobal
-        // changeListener: ({audio}) => {
-        //   that.a = audio.bins.map((_, index) =>
-        //     (scale = 1, offset = 0) => () => (audio.fft[index] * scale + offset)
-        //   )
-        //
-        //   if (that.makeGlobal) {
-        //     that.a.forEach((a, index) => {
-        //       const aname = `a${index}`
-        //       window[aname] = a
-        //     })
-        //   }
-        // }
       });
+      this.synth.a = this._audio;
       if (this.synth.a && typeof this.synth.a.bin !== "function") {
         this.synth.a.bin = (index = 0, scale2 = 1, offset = 0) => () => {
           const safeIndex = Number.isInteger(index) ? index : 0;
@@ -64389,12 +64456,12 @@ var<${access}> ${name} : ${structName};`;
     }
     _initOutputs(numOutputs) {
       const adapters = this.adapters || defaultRuntimeAdapters;
-      const self2 = this;
-      this.o = Array(numOutputs).fill().map((el2, index) => {
-        var o = adapters.createOutput(index, this);
-        self2.synth["o" + index] = o;
-        return o;
-      });
+      this.o = [];
+      for (const index of Array(numOutputs).keys()) {
+        const output2 = adapters.createOutput(index, this);
+        this.o.push(output2);
+        this.synth["o" + index] = output2;
+      }
       this.output = this.o[0];
     }
     _initSources(numSources) {
@@ -64504,10 +64571,22 @@ var<${access}> ${name} : ${structName};`;
         return;
       }
       this._disposed = true;
+      const errors = [];
+      const cleanup = (release) => {
+        try {
+          release();
+        } catch (error2) {
+          errors.push(error2);
+        }
+      };
       if (this._loop && typeof this._loop.stop === "function") {
-        this._loop.stop();
+        cleanup(() => this._loop.stop());
         this._loop = null;
       }
+      if (typeof ((_a = this._audio) == null ? void 0 : _a.dispose) === "function") {
+        cleanup(() => this._audio.dispose());
+      }
+      this._audio = null;
       if (this.synth && this.synth.vidRecorder && this.synth.vidRecorder.mediaRecorder) {
         const recorder = this.synth.vidRecorder.mediaRecorder;
         if (recorder.state && recorder.state !== "inactive") {
@@ -64520,38 +64599,42 @@ var<${access}> ${name} : ${structName};`;
       if (this.captureStream && typeof this.captureStream.getTracks === "function") {
         this.captureStream.getTracks().forEach((track) => {
           if (track && typeof track.stop === "function") {
-            track.stop();
+            cleanup(() => track.stop());
           }
         });
       }
       if (this.s) {
         this.s.forEach((source) => {
           if (source && typeof source.clear === "function") {
-            source.clear();
+            cleanup(() => source.clear());
           }
         });
       }
       if (this.o) {
         this.o.forEach((output2) => {
           if (output2 && typeof output2.dispose === "function") {
-            output2.dispose();
+            cleanup(() => output2.dispose());
           } else if (output2 && typeof output2.stop === "function") {
-            output2.stop();
+            cleanup(() => output2.stop());
           }
         });
       }
-      (_a = this.presentation) == null ? void 0 : _a.dispose();
+      cleanup(() => {
+        var _a2;
+        return (_a2 = this.presentation) == null ? void 0 : _a2.dispose();
+      });
       if (this.renderer && typeof this.renderer.dispose === "function") {
-        this.renderer.dispose();
+        cleanup(() => this.renderer.dispose());
       }
       if (this.sandbox && typeof this.sandbox.destroy === "function") {
-        this.sandbox.destroy();
+        cleanup(() => this.sandbox.destroy());
       }
       this._restoreGlobalHelpers();
       this._restoreMathHelpers();
       detachCanvasInput(this.canvas, this);
       if (mouseOwners.delete(this) && mouseOwners.size === 0) Mouse.enabled = false;
       clearRuntime(this);
+      if (errors.length) throw errors[0];
     }
     onFrame(callback) {
       if (typeof callback !== "function") {

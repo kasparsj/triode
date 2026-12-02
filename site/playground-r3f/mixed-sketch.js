@@ -5,12 +5,6 @@ export const mixedSketch = {
   code: `solid(0.15, 0.25, 0.5).out(o1);
 
 const cube = React.createRef();
-function Spin() {
-  useFrame((_, dt) => {
-    if (cube.current) cube.current.rotation.y += params.spin * dt;
-  });
-  return null;
-}
 renderScene(
   <>
     <ambientLight intensity={0.65} />
@@ -19,12 +13,13 @@ renderScene(
       <boxGeometry />
       <TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />
     </mesh>
-    <Spin />
+    <Spin target={cube} y={liveParam("spin", o2)} />
   </>,
   o2,
   { clearAlpha: 0, controls: true },
 );
 
 src(o1).layer(src(o2)).blend(src(o0), 0.15).out(o0);
+
 render(o0);`,
 };

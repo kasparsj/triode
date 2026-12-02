@@ -7,6 +7,7 @@ import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
+import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,6 +17,21 @@ const siteDistDir = path.resolve(rootDir, process.env.SITE_OUT_DIR || "site-dist
 const PAGE_TIMEOUT_MS = 45000;
 const RENDER_SETTLE_MS = 450;
 const PLAYGROUND_SETTLE_MS = 300;
+const forcedWebgl2 = process.argv.includes("--force-webgl2");
+const expectedBackend = forcedWebgl2 ? "webgl2"
+  : process.argv.includes("--require-webgpu") ? "webgpu" : undefined;
+
+function checkRenderer(rendering) {
+  if (!expectedBackend) return;
+  assert.equal(rendering?.backend, expectedBackend);
+  if (expectedBackend === "webgpu") assert.equal(rendering.adapter.isFallbackAdapter, false);
+}
+
+function selectedBackend(url) {
+  if (forcedWebgl2) url.searchParams.set("backend", "webgl2");
+  return url;
+}
+
 
 const contentTypes = {
   ".html": "text/html; charset=utf-8",
@@ -200,6 +216,12 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
     try {
       const url = new URL(playgroundUrl);
       if (presetId) url.searchParams.set("example", presetId);
+      if (readyStatus === "Scene committed") {
+        selectedBackend(url);
+        await page.addInitScript(() => {
+          window.observeTriodePlayground = runtime => { window.triodeRendering = runtime.rendering; };
+        });
+      }
       await page.goto(url.href, {
         waitUntil: "load",
         timeout: PAGE_TIMEOUT_MS,
@@ -213,6 +235,7 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
       );
 
       await page.waitForTimeout(PLAYGROUND_SETTLE_MS);
+      if (readyStatus === "Scene committed") checkRenderer(await page.evaluate(() => window.triodeRendering));
 
       const diagnostics = await page.evaluate(() => {
         const status = document.getElementById("status");
@@ -276,7 +299,23 @@ const visibilityCases = {
   "dots-storm-jsx":           ["brightness", 0.35, 5, 25],
   "repeat-plane-jsx":         ["repeatX", 9, 8, 30],
   "feedback-kaleid":          ["sides", 12, 8, 30],
+  "afterimage-jsx":           ["damping", 0.995, 2, 15],
+  "render-to-texture-jsx":    ["phase", 2.5, 15, 50],
+  "geometry-colors-jsx":      ["wireframe", 0, 3, 15],
+  "morph-targets-jsx":        ["spherify", 1, 3, 15],
+  "dashed-lines-jsx":         ["angle", 0.9, 0.1, 15],
+  "points-waves-jsx":         ["cameraHeight", 12, 0.2, 20],
+  "dynamic-instancing-jsx":   ["count", 500, 2, 15],
+  "dynamic-water-geometry-jsx": ["speed", 0.5, 10, 25],
+  "draw-range-jsx":           ["distance", 0, 0.1, 15],
+  "spline-extrusion-jsx":     ["segments", 200, 1, 10],
 };
+
+const liveVisibilityControls = new Set([
+  "mixed-sketch", "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
+  "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
+  "dynamic-water-geometry-jsx", "draw-range-jsx",
+]);
 
 function installPlaygroundCapture({ fixedTrail = false } = {}) {
   window.observeTriodePlayground = (runtime) => {
@@ -334,6 +373,13 @@ function installPlaygroundCapture({ fixedTrail = false } = {}) {
       return;
     }
 
+    window.readPresetDisplay = () => runtime.output.label;
+    const graphIds = new WeakMap();
+    let nextGraphId = 0;
+    window.readPresetGraphs = () => runtime.o.map(({ passes }) => passes.map(pass => {
+      if (!graphIds.has(pass)) graphIds.set(pass, ++nextGraphId);
+      return graphIds.get(pass);
+    }));
     const measure = (previousPixels) => {
       const { width, height } = canvas;
       const pixels = readPixels();
@@ -426,6 +472,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       const { samples, rendering } = await page.evaluate(() => ({
         samples: window.presetVisibilitySamples, rendering: window.triodeRendering,
       }));
+      checkRenderer(rendering);
       console.log(JSON.stringify({ browser: browser.browserType().name(), version: browser.version(),
         rendering, preset: id, variant, minContrast, minSpan, minMotion, samples }));
       const visibleFrames = samples.filter(({ contrastPercent, spanX, spanY }) =>
@@ -442,7 +489,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       await page.addInitScript(installPlaygroundCapture);
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== mixedSketch.id) url.searchParams.set("example", id);
-      if (process.argv.includes("--force-webgl2")) url.searchParams.set("backend", "webgl2");
+      selectedBackend(url);
       await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
       await waitForCommit();
       assert.equal(await page.locator("#example-select").inputValue(), id);
@@ -452,21 +499,53 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       await checkVisibility("default");
 
       const previous = await status.textContent();
+      const field = page.getByLabel("Scene cue");
+      const source = await field.inputValue();
+      const readGraphs = () => page.evaluate(() => window.readPresetGraphs());
+      const readDisplay = () => page.evaluate(() => window.readPresetDisplay());
+      const before = await readGraphs();
+      const output = await readDisplay();
+      const controlRow = page.locator(`[data-parameter="${control}"]`);
       await numberInput.fill(String(value));
       assert.equal(await numberInput.inputValue(), String(value));
-      await waitForCommit(previous);
-      assert.match(await status.textContent(), /^Parameters applied/, `${id} automatically applied ${control}`);
+      if (liveVisibilityControls.has(id)) {
+        assert.equal(await controlRow.getAttribute("data-parameter-state"), "live");
+        assert.equal(await status.textContent(), "Parameters applied (live)");
+        assert.deepEqual(await readGraphs(), before, `${id} retains published passes while changing ${control}`);
+      } else {
+        assert.equal(await controlRow.getAttribute("data-parameter-state"), "pending");
+        assert.deepEqual(await readGraphs(), before, `${id} defers ${control} until Run`);
+        const offset = source.indexOf(`params.${control}`);
+        assert.ok(offset >= 0, `${id} exposes ${control} in its editor source`);
+        const range = cueRange(source, offset, offset, "block");
+        const destinations = cueDestinations(source, range, "block");
+        await field.evaluate((editor, caret) => editor.setSelectionRange(caret, caret), offset);
+        await field.press("Alt+Enter");
+        await waitForCommit(previous);
+        assert.match(await status.textContent(), /^Scene committed/);
+        assert.equal(await controlRow.getAttribute("data-parameter-state"), "applied");
+        const after = await readGraphs();
+        for (const [slot, passes] of after.entries()) {
+          if (destinations.has(`o${slot}`)) assert.notDeepEqual(passes, before[slot]);
+          else assert.deepEqual(passes, before[slot]);
+        }
+      }
+      assert.equal(await readDisplay(), output, `${id} keeps its display selection`);
       await checkVisibility(`${control}:${value}`);
 
-      if (id === mixedSketch.id) {
-        await page.waitForURL((shared) => shared.searchParams.get("example") === id
-          && shared.searchParams.get("params") === JSON.stringify({ spin: value }),
-        { timeout: PAGE_TIMEOUT_MS });
-        await page.reload({ timeout: PAGE_TIMEOUT_MS });
-        await waitForCommit();
-        assert.equal(await numberInput.inputValue(), String(value));
-        await checkVisibility(`${control}:${value} share link`);
-      }
+      const draft = source.trimEnd() + "\n// Reopened draft";
+      await field.fill(draft);
+      await page.waitForURL(shared => shared.searchParams.get("example") === id
+        && shared.searchParams.get("code") === draft
+        && JSON.parse(shared.searchParams.get("params") || "{}")[control] === value,
+      { timeout: PAGE_TIMEOUT_MS });
+      await page.reload({ timeout: PAGE_TIMEOUT_MS });
+      await status.filter({ hasText: /^Shared sketch loaded/ }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+      assert.equal(await field.inputValue(), draft);
+      assert.equal(await numberInput.inputValue(), String(value));
+      await field.press("Control+Shift+Enter");
+      await waitForCommit();
+      assert.equal(await readDisplay(), output);
       assert.deepEqual(runtimeErrors, [], runtimeErrors.join("\n"));
     } catch (error) {
       failures.push(`- ${id}: ${error instanceof Error ? error.message : String(error)}`);
@@ -481,6 +560,7 @@ const checkTrailSwitch = async (browser, baseUrl) => {
   const page = await browser.newPage({ viewport: { width: 1260, height: 900 } });
   const status = page.locator("#status");
   const picker = page.locator("#example-select");
+  const editor = page.getByLabel("Scene cue");
   const terrain = "terrain-displacement-jsx";
   const waitForStatus = (prefix, previous = "") => page.waitForFunction(({ prefix, previous }) => {
     const current = document.getElementById("status").textContent;
@@ -491,6 +571,12 @@ const checkTrailSwitch = async (browser, baseUrl) => {
     await picker.selectOption(id);
     await waitForStatus(prefix, previous);
   };
+  const runCue = async (source) => {
+    const previous = await status.textContent();
+    await editor.fill(source);
+    await editor.press("Control+Shift+Enter");
+    await waitForStatus("Scene committed", previous);
+  };
   const sampleFrame = async () => {
     const sample = await page.evaluate(() => window.sampleTrailFrame());
     assert.ok(sample, "Expected the trail probe to present a frame");
@@ -500,27 +586,33 @@ const checkTrailSwitch = async (browser, baseUrl) => {
   page.on("dialog", dialog => dialog.accept());
   try {
     await page.addInitScript(installPlaygroundCapture, { fixedTrail: true });
-    const url = new URL(`${baseUrl}/playground/index.html`);
+    const url = selectedBackend(new URL(`${baseUrl}/playground/index.html`));
     url.searchParams.set("example", terrain);
-    if (process.argv.includes("--force-webgl2")) url.searchParams.set("backend", "webgl2");
     await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
     await waitForStatus("Scene committed");
+    const rendering = await page.evaluate(() => window.triodeRendering);
+    checkRenderer(rendering);
     const { corner: terrainCorner } = await sampleFrame();
-    assert.ok(terrainCorner.some(channel => channel > 32), "Terrain must seed the trail output with a colored corner");
+    assert.ok(terrainCorner.some(channel => channel > 32), "Terrain must render a colored corner");
+
+    await runCue("solid(0.7, 0.2, 0.1, 1).out(o2); render(o2);");
+    const { corner: seededCorner } = await sampleFrame();
+    assert.ok(seededCorner[0] > 128 && seededCorner[1] < 128, "The trail output has a colored history");
+    await runCue("src(o2).out(o2); render(o2);");
+    assert.deepEqual((await sampleFrame()).corner, seededCorner, "The active cue reads the seeded history");
 
     await page.evaluate(() => window.rejectNextTrailDraw());
     await selectPreset("line-loop-thread-jsx", "Draw:");
     assert.match(await page.locator("#error").textContent(), /Injected trail draw failure/);
     const rejected = await sampleFrame();
-    assert.deepEqual(rejected.corner, terrainCorner, "Rejected trail cue leaves the terrain history on screen");
+    assert.deepEqual(rejected.corner, seededCorner, "Rejected trail cue leaves the prior o2 history on screen");
 
     await selectPreset("points-trail-jsx", "Scene committed");
     const points = await sampleFrame();
     assert.deepEqual(points.corner, [0, 0, 0], "Points Trail begins with clean history after Terrain");
     assert.ok(points.visible, "Points Trail draws immediately after the switch");
-    const rendering = await page.evaluate(() => window.triodeRendering);
     console.log(JSON.stringify({ browser: browser.browserType().name(), version: browser.version(),
-      rendering, terrainCorner, rejected, points }));
+      rendering, terrainCorner, seededCorner, rejected, points }));
   } finally {
     await page.close();
   }
@@ -529,19 +621,37 @@ const checkTrailSwitch = async (browser, baseUrl) => {
 const checkGalleryIndex = async (browser, baseUrl) => {
   const page = await browser.newPage();
   try {
-    const response = await page.goto(`${baseUrl}/examples/index.html`);
+    await page.addInitScript(() => {
+      const getContext = window.HTMLCanvasElement.prototype.getContext;
+      window.galleryCanvasContexts = new WeakMap();
+      window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+        const context = getContext.call(this, kind, ...args);
+        if (context && (kind === "webgpu" || kind === "webgl2")) window.galleryCanvasContexts.set(this, kind);
+        return context;
+      };
+    });
+    const response = await page.goto(selectedBackend(new URL(`${baseUrl}/examples/index.html`)).href);
     assert.equal(response.status(), 200);
     const links = await page.locator(".examples-grid a").evaluateAll((anchors) =>
       anchors.map((anchor) => [anchor.querySelector("h3").textContent, anchor.href]),
     );
     assert.deepEqual(
       new Map(links),
-      new Map([mixedSketch, ...editorExamples].map(({ id, label }) => [
-        label,
-        `${baseUrl}/examples/index.html?example=${id}`,
-      ])),
+      new Map([mixedSketch, ...editorExamples].map(({ id, label }) => {
+        const details = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
+        details.searchParams.set("example", id);
+        return [label, details.href];
+      })),
     );
     assert.equal(links.length, editorExamples.length + 1);
+    const images = await page.locator(".examples-grid img").evaluateAll(stills => stills.map(img => img.src));
+    assert.equal(images.length, links.length);
+    await Promise.all(images.map(async source => {
+      const response = await page.request.get(source);
+      assert.equal(response.status(), 200, source);
+      const image = await response.body();
+      assert.equal(image.toString("ascii", 8, 12), "WEBP", source);
+    }));
     assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
 
     const search = page.getByRole("searchbox", { name: "Search sketches" });
@@ -551,7 +661,9 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     assert.equal(await search.inputValue(), "");
 
     await page.getByRole("link", { name: "Scene Texture Bridge", exact: true }).click();
-    await page.locator('.sketch-stage[data-preview-state="playing"] canvas').waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const preview = page.locator('.sketch-stage[data-preview-state="playing"] canvas');
+    await preview.waitFor({ timeout: PAGE_TIMEOUT_MS });
+    if (expectedBackend) assert.equal(await preview.evaluate(canvas => window.galleryCanvasContexts.get(canvas)), expectedBackend);
     const [editor] = await Promise.all([
       page.context().waitForEvent("page"),
       page.getByRole("link", { name: "Open in Playground" }).click(),
@@ -651,6 +763,507 @@ const checkGalleryRecovery = async (browser, baseUrl) => {
   }
 };
 
+const checkPresetOwnership = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const status = page.locator("#status");
+  const picker = page.locator("#example-select");
+  const source = page.locator("#code-editor");
+  const readOutputs = () => page.evaluate(() => window.readPresetOutputs());
+  const waitForCommit = (id) => status.filter({ hasText: "Scene committed (" + id + ")" })
+    .waitFor({ timeout: PAGE_TIMEOUT_MS });
+  page.on("dialog", dialog => dialog.accept());
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        window.readIndependentScene = () => ({
+          commit: host.inspect(runtime.o[1]).commit,
+          position: runtime.o[1].passes[0]?.camera?.position.z,
+        });
+        window.readPresetOutputs = () => ({
+          passes: runtime.o.map(output => output.passes.length),
+          cameraZ: runtime.o[2].passes[0]?.camera?.position.z,
+        });
+        window.readLensPose = () => {
+          const camera = runtime.o[0].passes[0]?.camera;
+          return { fov: camera.fov, zoom: camera.zoom, aspect: camera.aspect, view: camera.view,
+            position: camera.position.toArray() };
+        };
+        window.readRttZoom = () => runtime.o[1].passes[0]?.camera?.zoom;
+        window.readOrbitFraming = () => {
+          const camera = runtime.o[0].passes[0]?.camera;
+          return camera.position.clone().set(0, 0, 0).project(camera).x;
+        };
+      };
+    });
+    await page.goto(`${baseUrl}/playground/index.html?example=render-to-texture-jsx&backend=webgl2`);
+    await waitForCommit(1);
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 0], cameraZ: 100 });
+
+    await source.fill("solid(0.7, 0.1, 0.2).out(o3);");
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(2);
+    await picker.selectOption("textured-box");
+    await status.filter({ hasText: "Original sketch loaded" }).waitFor();
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
+
+    await picker.selectOption("textured-box-jsx");
+    await waitForCommit(3);
+    assert.deepEqual((await readOutputs()).passes, [1, 0, 0, 1]);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(4);
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
+    const rtt = await source.inputValue();
+    const editedRtt = rtt.replace("elapsed.current * 1.5", "elapsed.current * 1.6").replace("render(o2);", "");
+    assert.ok(!editedRtt.includes("render(o2);"));
+    assert.notEqual(editedRtt, rtt);
+    await source.fill(editedRtt);
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(5);
+
+    await picker.selectOption("mixed-sketch");
+    await waitForCommit(6);
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
+
+    await picker.selectOption("spline-extrusion-jsx");
+    await waitForCommit(7);
+    const canvas = await page.locator("#playground-canvas").boundingBox();
+    await page.mouse.move(canvas.x + canvas.width / 4, canvas.y + canvas.height / 2);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(canvas.x + 3 * canvas.width / 4, canvas.y + canvas.height / 2, { steps: 10 });
+    await page.mouse.up({ button: "right" });
+    const panned = await page.evaluate(() => window.readOrbitFraming());
+    assert.ok(Math.abs(panned) > 0.1, "The right-button drag should pan the spline");
+
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(8);
+    assert.ok(Math.abs(await page.evaluate(() => window.readOrbitFraming()) - panned) < 0.01,
+      "Rerunning the same preset should keep its orbit target");
+
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(9);
+    const morphFraming = await page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.readOrbitFraming())))));
+    assert.ok(Math.abs(morphFraming) < 0.01, "Morph Targets should open centered after leaving the panned spline");
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(10);
+    await page.locator("#clear-scene-btn").click();
+    await status.filter({ hasText: "Scene cleared (11)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    await picker.selectOption("mixed-sketch");
+    await waitForCommit(12);
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
+
+    // A display-only draft can mention outputs that its evaluated code never writes.
+    await source.fill("if (false) renderScene(null, o2);\nrender(o1);");
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(13);
+    await page.goBack();
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(14);
+    assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 1], cameraZ: 100 });
+
+    // A hand-edited cue may write one output and explicitly display another retained graph.
+    await source.fill("solid(0.7, 0.1, 0.2, 1).out(o0);\nrender(o1);");
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(15);
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 100 });
+
+    await picker.selectOption("textured-box-jsx");
+    await waitForCommit(16);
+    assert.deepEqual((await readOutputs()).passes, [1, 0, 0, 1]);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(17);
+    const original = await source.inputValue();
+    const scoped = "solid(0.8, 0.1, 0.2, 1).out(o1);";
+    await source.fill(original + "\n" + scoped);
+    await source.evaluate((editor, length) => {
+      editor.setSelectionRange(editor.value.length - length, editor.value.length);
+    }, scoped.length);
+    await source.press("Alt+Enter");
+    await waitForCommit(18);
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(19);
+    assert.deepEqual((await readOutputs()).passes, [1, 1, 0, 1]);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(20);
+    await source.fill("await new Promise(resolve => window.finishIndependent = resolve); solid(1, 0, 0).out(o1);");
+    await source.press("Control+Shift+Enter");
+    await page.waitForFunction(() => Boolean(window.finishIndependent));
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(21);
+    await page.evaluate(() => window.finishIndependent());
+    await page.waitForFunction(() => {
+      const { passes, cameraZ } = window.readPresetOutputs();
+      return passes[1] === 1 && passes[2] === 0 && cameraZ === undefined;
+    });
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(23);
+    await source.fill(
+      "renderScene(<mesh><boxGeometry /><meshNormalMaterial /></mesh>, o1, { cameraPosition: [0, 0, 3], controls: true });\n"
+      + "await new Promise(resolve => window.finishScene = resolve);",
+    );
+    await source.press("Control+Shift+Enter");
+    await page.waitForFunction(() => Boolean(window.finishScene));
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(24);
+    await page.evaluate(() => window.finishScene());
+    await page.waitForFunction(() => {
+      const { commit, position } = window.readIndependentScene();
+      return commit === 25 && position === 3;
+    });
+    assert.equal(await page.locator("#error:visible").count(), 0);
+
+    const morph = await source.inputValue();
+    const lensEdit = morph.replace("fov: 45", "fov: 55")
+      .replace("const light = React.useRef(null);", "const light = React.useRef(null); const changedZoom = React.useRef(false);")
+      .replace("light.current.position.copy(camera.position);",
+        "light.current.position.copy(camera.position); if (!changedZoom.current) { changedZoom.current = true; camera.zoom = 3; camera.setViewOffset(640, 480, 160, 120, 320, 240); }");
+    assert.notEqual(lensEdit, morph);
+    await source.fill(lensEdit + "\nawait new Promise(resolve => window.finishLensEdit = resolve);");
+    await source.press("Control+Shift+Enter");
+    await page.waitForFunction(() => Boolean(window.finishLensEdit));
+    const lensCanvas = await page.locator("#playground-canvas").boundingBox();
+    await page.mouse.move(lensCanvas.x + lensCanvas.width / 2, lensCanvas.y + lensCanvas.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(lensCanvas.x + 3 * lensCanvas.width / 4, lensCanvas.y + lensCanvas.height / 2 + 40, { steps: 10 });
+    await page.mouse.up();
+    const movedPose = await page.evaluate(() => window.readLensPose());
+    assert.notDeepEqual(movedPose.position, [0, 0, 10]);
+    await page.evaluate(() => window.finishLensEdit());
+    await waitForCommit(26);
+    const changedLens = await page.evaluate(() => window.readLensPose());
+    assert.equal(changedLens.fov, 55);
+    assert.equal(changedLens.zoom, 3);
+    assert.equal(changedLens.aspect, 4 / 3);
+    assert.deepEqual(changedLens.view, {
+      enabled: true, fullWidth: 640, fullHeight: 480, offsetX: 160, offsetY: 120, width: 320, height: 240,
+    });
+    assert.ok(Math.hypot(...changedLens.position.map((value, i) => value - movedPose.position[i])) < 1e-8);
+
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(27);
+    const stockRtt = await source.inputValue();
+    const zoomedRtt = stockRtt.replace(
+      "useFrame(({ size }, dt) => {",
+      "useFrame(({ camera, size }, dt) => { camera.zoom = 3; camera.updateProjectionMatrix();",
+    );
+    assert.notEqual(zoomedRtt, stockRtt);
+    await source.fill(zoomedRtt);
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(28);
+    await page.waitForFunction(() => window.readRttZoom() === 3);
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(29);
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(30);
+    assert.equal(await page.evaluate(() => window.readRttZoom()), 1);
+
+    await picker.selectOption("morph-targets-jsx");
+    await waitForCommit(31);
+    await source.fill(`
+      function Zoom() {
+        useFrame(({ camera }) => { camera.zoom = 3; camera.updateProjectionMatrix(); });
+        return null;
+      }
+      renderScene(<Zoom />, o1, { orthographic: "pixels", cameraPosition: [0, 0, 400], far: 1000 });
+      render(o1);
+    `);
+    await source.press("Control+Shift+Enter");
+    await waitForCommit(32);
+    await page.waitForFunction(() => window.readRttZoom() === 3);
+    await picker.selectOption("render-to-texture-jsx");
+    await waitForCommit(33);
+    assert.equal(await page.evaluate(() => window.readRttZoom()), 1);
+  } finally {
+    await page.close();
+  }
+};
+
+const waitForCueStatus = (page, previous, prefix = "Scene committed") => page.waitForFunction(({ previous, prefix }) => {
+  const text = document.getElementById("status")?.textContent;
+  return text?.startsWith(prefix) && text !== previous;
+}, { previous, prefix }, { timeout: PAGE_TIMEOUT_MS });
+
+const runCueBlock = async (editor, source, marker) => {
+  const offset = source.indexOf(marker);
+  assert.ok(offset >= 0, `Missing cue: ${marker}`);
+  await editor.fill(source);
+  await editor.evaluate((field, cursor) => field.setSelectionRange(cursor, cursor), offset);
+  await editor.press("Alt+Enter");
+};
+
+const checkDrawingCues = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  const status = page.locator("#status");
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const forceWebgl2 = forcedWebgl2;
+  const waitForCommit = (previous) => waitForCueStatus(page, previous);
+  const runBlock = (source, marker) => runCueBlock(editor, source, marker);
+  page.on("dialog", dialog => dialog.accept());
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        const [mix, field] = runtime.o;
+        let draws = 0;
+        let fieldPasses;
+        let mixPass;
+        window.drawingCueProbe = {
+          rendering: runtime.rendering,
+          watchField() {
+            fieldPasses = field.passes.slice();
+            mixPass = mix.passes[0];
+            const scene = fieldPasses.find(pass => pass.scene);
+            const draw = scene.draw;
+            scene.draw = function (...args) {
+              draw.apply(this, args);
+              draws++;
+            };
+          },
+          fieldState() {
+            return { commit: host.inspect(field).commit, draws,
+              samePasses: field.passes.length === fieldPasses.length && field.passes.every((pass, i) => pass === fieldPasses[i]),
+              mixChanged: mix.passes[0] !== mixPass };
+          },
+          thread() {
+            const scene = mix.passes.find(pass => pass.scene).scene;
+            const line = scene.getObjectByProperty("isLine", true);
+            const position = line.geometry.getAttribute("position");
+            return { count: position.count, first: Array.from(position.array.slice(0, 3)),
+              last: Array.from(position.array.slice(-3)), finite: position.array.every(Number.isFinite),
+              continuous: !line.isLineSegments };
+          },
+        };
+      };
+    });
+    const url = new URL(`${baseUrl}/playground/index.html?example=dots-noise-jsx`);
+    if (forceWebgl2) url.searchParams.set("backend", "webgl2");
+    assert.equal((await page.goto(url.href)).status(), 200, "The built Playground must load");
+    await waitForCommit("");
+    const rendering = await page.evaluate(() => window.drawingCueProbe.rendering);
+    checkRenderer(rendering);
+    const dots = await editor.inputValue();
+    const faded = dots.replace("0.05).layer", "0.2).layer");
+    assert.notEqual(faded, dots, "Dots Noise should start with fade 0.05");
+    await page.evaluate(() => window.drawingCueProbe.watchField());
+    const readField = () => page.evaluate(() => window.drawingCueProbe.fieldState());
+    const initial = await readField();
+    assert.ok(initial.commit > 0);
+    const dotsCommit = await status.textContent();
+    await runBlock(faded, "src(o0).blend");
+    await waitForCommit(dotsCommit);
+    const fade = await readField();
+    assert.equal(fade.mixChanged, true, "Changing fade should replace the mix pass");
+    assert.equal(fade.commit, initial.commit);
+    assert.equal(fade.samePasses, true);
+
+    const broken = faded.replace("noise(0.4)", "undefinedNoise(0.4)");
+    assert.notEqual(broken, faded);
+    await runBlock(broken, "undefinedNoise");
+    await page.locator("#error:visible").filter({ hasText: /undefinedNoise/ }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const drawsAtFailure = (await readField()).draws;
+    await page.waitForFunction(draws => window.drawingCueProbe.fieldState().draws > draws,
+      drawsAtFailure, { timeout: PAGE_TIMEOUT_MS });
+    const failed = await readField();
+    assert.equal(failed.commit, initial.commit);
+    assert.equal(failed.samePasses, true);
+
+    const previous = await status.textContent();
+    await page.locator("#example-select").selectOption("line-loop-thread-jsx");
+    await waitForCommit(previous);
+    const thread = await editor.inputValue();
+    const readThread = () => page.evaluate(() => window.drawingCueProbe.thread());
+    const loop = await readThread();
+    assert.deepEqual(loop.first, loop.last);
+    const open = thread.replace('style="loop"', 'style="strip"');
+    assert.notEqual(open, thread);
+    const runThread = async (source) => {
+      const old = await status.textContent();
+      await runBlock(source, 'style="strip"');
+      await waitForCommit(old);
+      return readThread();
+    };
+    const strip = await runThread(open);
+    assert.deepEqual(strip, { count: loop.count - 1, first: [0, 0, 0], last: [1, 0, 0], finite: true, continuous: true });
+    const single = open.replace("width={Math.floor(params.segments)}", "width={1}");
+    assert.notEqual(single, open);
+    assert.deepEqual(await runThread(single), { count: 1, first: [0, 0, 0], last: [0, 0, 0], finite: true, continuous: true });
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(JSON.stringify({ rendering, score: "drawing cues", fieldDrawsAfterFailure: failed.draws - drawsAtFailure }));
+  } finally {
+    await page.close();
+  }
+};
+
+const checkTextureCues = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  const status = page.locator("#status");
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const snapshots = () => page.evaluate(() => window.textureCueSnapshot());
+  const disposals = () => page.evaluate(() => window.smokeTextureDisposals);
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        const ids = new WeakMap();
+        let next = 0;
+        window.textureCueSnapshot = () => ({
+          rendering: runtime.rendering,
+          planeCommit: host.inspect(runtime.o[0]).commit,
+          passes: runtime.o.slice(0, 3).map(output => output.passes.map(pass => {
+            if (!ids.has(pass)) ids.set(pass, ++next);
+            return ids.get(pass);
+          })),
+        });
+      };
+    });
+    const url = new URL(`${baseUrl}/playground/index.html?example=terrain-displacement-jsx`);
+    const forceWebgl2 = forcedWebgl2;
+    if (forceWebgl2) url.searchParams.set("backend", "webgl2");
+    assert.equal((await page.goto(url.href)).status(), 200, "The built Playground must load");
+    await waitForCueStatus(page, "");
+
+    const terrain = await snapshots();
+    checkRenderer(terrain.rendering);
+    assert.ok(terrain.planeCommit > 0);
+    assert.ok(terrain.passes.every(passes => passes.length > 0));
+    const [dots, ...otherCues] = (await editor.inputValue()).split("\n\n");
+    assert.match(dots, /o1,\s*\{/);
+    const stripes = "osc(12, 0.1, 0).out(o1)";
+    let previous = await status.textContent();
+    await runCueBlock(editor, [stripes, ...otherCues].join("\n\n"), stripes);
+    await waitForCueStatus(page, previous);
+    const painted = await snapshots();
+    assert.notDeepEqual(painted.passes[1], terrain.passes[1]);
+    assert.deepEqual(painted.passes[0], terrain.passes[0]);
+    assert.deepEqual(painted.passes[2], terrain.passes[2]);
+    assert.equal(painted.planeCommit, terrain.planeCommit);
+
+    previous = await status.textContent();
+    await editor.fill(`const shared = dataTexture(new Uint8Array([0, 60, 180, 255]), { width: 2, height: 2 });
+window.smokeTextureDisposals = 0;
+shared.addEventListener('dispose', () => window.smokeTextureDisposals++);
+src(shared).out(o1);
+src(shared).out(o2);`);
+    await editor.press("Control+Shift+Enter");
+    await waitForCueStatus(page, previous);
+    const shared = await snapshots();
+    assert.notDeepEqual(shared.passes[1], painted.passes[1]);
+    assert.notDeepEqual(shared.passes[2], painted.passes[2]);
+    assert.equal(await disposals(), 0);
+
+    previous = await status.textContent();
+    const replacement = "solid(0.7).out(o1);";
+    await runCueBlock(editor, replacement, replacement);
+    await waitForCueStatus(page, previous);
+    const remaining = await snapshots();
+    assert.notDeepEqual(remaining.passes[1], shared.passes[1]);
+    assert.deepEqual(remaining.passes[2], shared.passes[2]);
+    assert.equal(await disposals(), 0);
+
+    previous = await status.textContent();
+    await page.getByLabel("Scene output").selectOption("o2");
+    await page.getByRole("button", { name: "Clear Scene" }).click();
+    await waitForCueStatus(page, previous, "Scene cleared");
+    assert.equal(await disposals(), 1);
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(JSON.stringify({ rendering: terrain.rendering, score: "texture cues", disposals: await disposals() }));
+  } finally {
+    await page.close();
+  }
+};
+
+const checkFinalCues = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  const editor = page.getByLabel("Scene cue");
+  const picker = page.locator("#example-select");
+  const status = page.locator("#status");
+  const wait = (previous) => page.waitForFunction(old => {
+    const text = document.getElementById("status").textContent;
+    return text.startsWith("Scene committed") && text !== old;
+  }, previous, { timeout: PAGE_TIMEOUT_MS });
+  const run = async (source, marker) => {
+    const previous = await status.textContent();
+    const offset = source.indexOf(marker);
+    assert.ok(offset >= 0, `Cannot locate cue: ${marker}`);
+    await editor.fill(source);
+    await editor.evaluate((field, caret) => field.setSelectionRange(caret, caret), offset);
+    await editor.press("Alt+Enter");
+    await wait(previous);
+  };
+  const pick = async (id) => {
+    const previous = await status.textContent();
+    await picker.selectOption(id);
+    await wait(previous);
+  };
+  page.on("dialog", dialog => dialog.accept());
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        const { o, renderer, presentation } = runtime;
+        let old;
+        let first;
+        const sample = (output, x, y) => {
+          const target = output.history.read;
+          return renderer.readRenderTargetPixelsAsync(target, Math.floor(target.width * x),
+            Math.floor(target.height * y), 1, 1);
+        };
+        const draw = presentation.draw.bind(presentation);
+        presentation.draw = (...args) => {
+          draw(...args);
+          if (!old || o[1].passes[0] === old) return;
+          old = null;
+          first = Promise.all([o[0], o[1]].map(output => sample(output, 0.1, 0.1)))
+            .then(pixels => pixels.map(pixel => Array.from(pixel.subarray(0, 4))));
+        };
+        window.finalCueProbe = {
+          rendering: runtime.rendering,
+          watchSeed() { old = o[1].passes[0]; first = null; },
+          hasSeed: () => Boolean(first),
+          seed: () => first,
+          scenes: () => o.map(output => host.inspect(output).commit),
+          display: () => runtime.output.label,
+        };
+      };
+    });
+    await page.goto(selectedBackend(new URL(`${baseUrl}/playground/index.html?example=mixed-sketch`)).href);
+    await wait("");
+    checkRenderer(await page.evaluate(() => window.finalCueProbe.rendering));
+    const stale = "solid(1, 0, 1).out(o1);";
+    await run(stale, stale);
+    await page.evaluate(() => window.finalCueProbe.watchSeed());
+    await pick("afterimage-jsx");
+    await page.waitForFunction(() => window.finalCueProbe.hasSeed());
+    const [source, feedback] = await page.evaluate(() => window.finalCueProbe.seed());
+    assert.deepEqual(feedback, source, "First feedback frame copies the source over previously published history");
+    assert.equal(source[0], 0, "The sampled corner must expose any stale colored history");
+
+    await pick("render-to-texture-jsx");
+    const before = await page.evaluate(() => window.finalCueProbe.scenes());
+    const original = await editor.inputValue();
+    const marker = "-turn + Math.PI / 2";
+    const changed = "-turn + Math.PI / 4";
+    assert.ok(original.includes(marker));
+    await run(original.replace(marker, changed), changed);
+    const after = await page.evaluate(() => window.finalCueProbe.scenes());
+    assert.notEqual(after[1], before[1], "The torus source publishes");
+    assert.equal(after[2], before[2], "The shared sphere and backdrop scene stays published");
+    assert.equal(await page.evaluate(() => window.finalCueProbe.display()), "o2");
+    assert.deepEqual(errors, [], errors.join("\n"));
+  } finally {
+    await page.close();
+  }
+};
+
 const main = async () => {
   await fs.access(siteDistDir);
 
@@ -663,7 +1276,9 @@ const main = async () => {
   const archivedIds = playgroundExamples.map(({ id }) => id);
   const maintainedIds = editorExamples.map(({ id }) => id);
   assert.ok(archivedIds.length >= 12, "Expected at least 12 archived presets");
-  assert.equal(maintainedIds.length, archivedIds.length);
+  for (const id of archivedIds) {
+    assert.ok(maintainedIds.includes(id) || maintainedIds.includes(id + "-jsx"), `Missing maintained preset for ${id}`);
+  }
 
   const port = await listen();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -674,9 +1289,13 @@ const main = async () => {
 
   try {
     await checkTrailSwitch(browser, baseUrl);
+    await checkDrawingCues(browser, baseUrl);
+    await checkTextureCues(browser, baseUrl);
+    await checkFinalCues(browser, baseUrl);
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);
+    await checkPresetOwnership(browser, baseUrl);
     const generatedFailures = await runGeneratedExampleChecks(
       browser,
       baseUrl,

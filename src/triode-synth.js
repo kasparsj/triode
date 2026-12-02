@@ -5,7 +5,7 @@ import ArrayUtils from './lib/array-utils.js'
 import { loadScript as loadExternalScript } from './lib/load-script.js'
 // import strudel from './lib/strudel.js'
 import { createPresentation, rendererInfo } from "./tsl/renderer.js";
-import * as tx from "./three/tx.js";
+import tx from "./three/tx.js";
 import * as rnd from "./three/rnd.js";
 import * as nse from "./three/noise.js";
 import * as math from "./three/math.js";

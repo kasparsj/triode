@@ -351,6 +351,12 @@
   font-size: 0.9rem;
 }
 
+.param-row select {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+}
+
 .param-row input[type="range"] {
   grid-area: range;
   width: 100%;
