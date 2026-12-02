@@ -392,7 +392,7 @@ try {
     { frames: 1, dimensions: [351, 263] },
   );
   assert.ok(pointsFirst.image.visible > 100 && pointsFirst.image.visible < 351 * 263 * 0.2,
-    "Points Trail draws individual points on frame one");
+    "Points Trail draws individual points on the first tick with cleared history");
   const pointTrails = [];
   for (const trail of [0.04, 0.12]) {
     const { image } = await presetSnapshot(

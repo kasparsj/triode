@@ -14,7 +14,7 @@ const entries = [
   ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
   ["mixed-sketch", "Geometry", "Composite a shader background and a rotating JSX cube."],
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
-  ["points-trail-jsx", "Points", "Draw a field of color-shifting points with feedback trails."],
+  ["points-trail-jsx", "Points", "Draw a field of moving cyan-to-violet points with feedback trails."],
   ["terrain-displacement-jsx", "Textures", "Use a noise signal as the height map for a mesh.", "tex-map.js"],
   ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
   ["instanced-columns-jsx", "Geometry", "Use two noise fields to create a landscape of shaded instanced columns.", "box-instanced-grid.js"],
