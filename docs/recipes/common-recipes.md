@@ -1,16 +1,18 @@
 # Common Creative Recipes
 
-In the [Playground](../playground.md), select a preset and change its sliders. Run the buffer to apply the new values.
+In the [Playground](../playground.md), select a preset and change its sliders. Some controls take effect while the cue plays. The editor marks changes that need Run.
 
-| Preset                                                                                                           | Starting point                                                                                                   |
-| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [Textured Box](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx)                 | Sample an oscillator on a rotating mesh with `TriodeMaterial`.                                                   |
-| [Points Trail](https://kasparsj.github.io/triode/playground/index.html?example=points-trail-jsx)                 | Render `TriodeGrid` points in `o2` and blend them over decaying `o0` feedback.                                   |
-| [Scene Texture Bridge](https://kasparsj.github.io/triode/playground/index.html?example=scene-texture-bridge-jsx) | Render a point texture to `o1` and sample it with a mipmapped material on a sphere in `o2`.                      |
-| [Terrain Displacement](https://kasparsj.github.io/triode/playground/index.html?example=terrain-displacement-jsx) | Paint the plane in `o1` and sculpt its height in `o2`. Replace either cue while the scene in `o0` keeps playing. |
-| [Repeat Plane](https://kasparsj.github.io/triode/playground/index.html?example=repeat-plane-jsx)                 | Edit the bytes, repeat count, and filter in `o1`, then mix the tile with an oscillator on the plane in `o0`.     |
-| [Squares Sky](https://kasparsj.github.io/triode/playground/index.html?example=squares-sky-jsx)                   | Use separate X and Y textures to place 500 squares, then change how fast the field scrolls.                      |
-| [Scrolling Dots Storm](https://kasparsj.github.io/triode/playground/index.html?example=dots-storm-scroll-jsx)    | Use a random Y texture and a noise signal on X, then scroll the dot field.                                       |
+| Preset                                                                                                           | Starting point                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [Textured Box](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx)                 | Adjust Spin X or Spin Y while the cube keeps rotating. Edit the oscillator and run its scene cue.                                      |
+| [Points Trail](https://kasparsj.github.io/triode/playground/index.html?example=points-trail-jsx)                 | Draw points in `o1`. Adjust Trail to change the fade in `o0` while its history stays on screen. Run the scene cue after changing Grid. |
+| [Points Waves](https://kasparsj.github.io/triode/playground/index.html?example=points-waves-jsx)                 | Edit a sine wave and run the scene cue. Pause or resume it with Wave speed. Run after changing Grid side.                              |
+| [Torus Pulse](https://kasparsj.github.io/triode/playground/index.html?example=torus-pulse-jsx)                   | Change the spin and pulse as the torus moves. Run after changing its geometry.                                                         |
+| [Scene Texture Bridge](https://kasparsj.github.io/triode/playground/index.html?example=scene-texture-bridge-jsx) | Render a point texture to `o1` and sample it with a mipmapped material on a sphere in `o2`.                                            |
+| [Terrain Displacement](https://kasparsj.github.io/triode/playground/index.html?example=terrain-displacement-jsx) | Paint the plane in `o1` and sculpt its height in `o2`. Replace either cue while the scene in `o0` keeps playing.                       |
+| [Repeat Plane](https://kasparsj.github.io/triode/playground/index.html?example=repeat-plane-jsx)                 | Edit the bytes, repeat count, and filter in `o1`, then mix the tile with an oscillator on the plane in `o0`.                           |
+| [Squares Sky](https://kasparsj.github.io/triode/playground/index.html?example=squares-sky-jsx)                   | Use separate X and Y textures to place 500 squares, then change how fast the field scrolls.                                            |
+| [Scrolling Dots Storm](https://kasparsj.github.io/triode/playground/index.html?example=dots-storm-scroll-jsx)    | Use a random Y texture and a noise signal on X, then scroll the dot field.                                                             |
 
 In Repeat Plane, `flipY: false` keeps the supplied byte order. The first row starts at texture `v = 0`. Switch `filter` from `"nearest"` to `"linear"` to blend neighboring texels. `wrap: "repeat"` tiles beyond the texture bounds.
 

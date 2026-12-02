@@ -11,12 +11,8 @@ import { mountEditorPresentation } from "./editor-presentation.js";
 const runnableExamples = [mixedSketch, ...editorExamples];
 // Review each shipped cue's effects before adding it here. A destination footprint alone is not safe to replay.
 const reviewedParameterPresets = new Map([
-  ["mixed-sketch", null],
   ["scene-texture-bridge-jsx", null],
-  ["textured-box-jsx", null],
-  ["torus-pulse-jsx", null],
   ["line-loop-thread-jsx", null],
-  ["points-trail-jsx", null],
   ["terrain-displacement-jsx", null],
   ["orbit-cluster-jsx", "preset-motion"],
   ["instanced-columns-jsx", null],
@@ -31,7 +27,6 @@ const reviewedParameterPresets = new Map([
   ["geometry-colors-jsx", null],
   ["morph-targets-jsx", null],
   ["dashed-lines-jsx", null],
-  ["points-waves-jsx", null],
   ["dynamic-instancing-jsx", null],
   ["dynamic-water-geometry-jsx", null],
   ["draw-range-jsx", "particle-links"],
@@ -56,6 +51,7 @@ let hasWorkingOutput = false;
 let parameterError = false;
 let replayTarget, replayTimer, replayLease;
 let appliedParams = {};
+let parameterScope;
 const pendingRegistryCues = new Set();
 
 const URL_KEYS = Object.freeze({
@@ -442,6 +438,7 @@ const copyShareLink = async () => {
 const createControl = (param) => {
   const wrapper = document.createElement("div");
   wrapper.className = "param-row";
+  wrapper.dataset.parameter = param.name;
 
   const label = document.createElement("label");
   label.textContent = param.label;
@@ -454,6 +451,13 @@ const createControl = (param) => {
     revision++;
     state.rawParams = null;
     state.values[param.name] = value;
+    const live = rendererReady && host?.updateLiveParam(parameterScope, param.name, value);
+    if (live) {
+      appliedParams = { ...appliedParams, [param.name]: value };
+      if (els.status.dataset.state !== "error" && !els.status.textContent.startsWith("Preparing cue")) {
+        setStatus("Parameters applied (live)");
+      }
+    }
     if (parameterError && !hasParamChanges()) {
       clearError();
       setStatus("Parameters match current output");
@@ -547,8 +551,8 @@ const loadExample = (exampleId, options = {}) => {
   state.selectedExample = nextExample;
   state.values = toParamState(nextExample);
   applyParamOverrides(paramOverrides);
+  parameterScope = { values: state.values };
   appliedParams = currentParams();
-  updateParameterStatus();
   els.code.value = hasCodeOverride
     ? codeOverride
     : nextExample.code.trimStart();
@@ -558,6 +562,7 @@ const loadExample = (exampleId, options = {}) => {
     ? "../examples/index.html?example=" + encodeURIComponent(nextExample.id)
     : "../legacy-playground/examples/index.html";
   renderControls();
+  updateParameterStatus();
   els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
     !(hasCodeOverride && legacyExamples.includes(nextExample));
   if (syncShare) {
@@ -599,7 +604,15 @@ function hasParamChanges(from = appliedParams) {
 }
 
 function updateParameterStatus() {
-  parameterStatus.textContent = !replayTarget && hasParamChanges() ? "Parameters pending. Run to apply." : "";
+  const pending = [];
+  for (const row of els.controls.querySelectorAll("[data-parameter]")) {
+    const name = row.dataset.parameter;
+    const live = rendererReady && host?.hasLiveParam(parameterScope, name);
+    const waitsForRun = !live && !replayTarget && !isSameNumber(appliedParams[name], state.values[name]);
+    row.dataset.parameterState = waitsForRun ? "pending" : live ? "live" : "applied";
+    if (waitsForRun) pending.push(row.querySelector("label").textContent);
+  }
+  parameterStatus.textContent = pending.length ? `Parameters pending. Run to apply ${pending.join(", ")}.` : "";
 }
 
 function cancelParameterReplay() {
@@ -622,14 +635,20 @@ function prepareCue(status, range, sourceRevision) {
   els.status.dataset.range = range.join(":");
 }
 
-function runCompiledCue(lease, compiled, params, options) {
+function runCompiledCue(lease, compiled, params, options, reads) {
+  const values = reads ? new Proxy(params, {
+    get(target, name) {
+      if (Object.hasOwn(target, name)) reads.add(name);
+      return target[name];
+    },
+  }) : params;
   return host.run(lease, (scope) =>
-    evaluate(Object.assign(scope, { params }), "(async () => {\n" + compiled + "\n})()"), options);
+    evaluate(Object.assign(scope, { params: values }), "(async () => {\n" + compiled + "\n})()"),
+  { ...options, params, paramScope: parameterScope });
 }
 
-function commitCue(id, params, status) {
+function commitCue(id, status) {
   hasWorkingOutput = true;
-  appliedParams = params;
   updateParameterStatus();
   setStatus(status + " (" + id + ")");
 }
@@ -652,7 +671,10 @@ async function replayParameters() {
       preset: target.example,
       presetDestinations: destinations,
     });
-    if (attempt === invocation) commitCue(id, params, "Parameters applied");
+    if (attempt === invocation) {
+      appliedParams = params;
+      commitCue(id, "Parameters applied");
+    }
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision, true);
   } finally {
@@ -671,6 +693,8 @@ async function runSketch(gesture) {
   cancelParameterReplay();
   updateParameterStatus();
   const params = currentParams();
+  const paramOwner = parameterScope;
+  const reads = new Set();
   const sourceRevision = revision;
   const attempt = ++invocation;
   const example = state.selectedExample;
@@ -695,8 +719,14 @@ async function runSketch(gesture) {
     const compiled = compileCue(source, range, gesture);
     const id = await runCompiledCue(lease, compiled, params, {
       preset, presetDestinations, replacePreset: isPreset,
-    });
+    }, reads);
     pendingRegistryCues.delete(lease);
+    if (parameterScope === paramOwner) {
+      const applied = { ...appliedParams };
+      for (const name of reads) applied[name] = params[name];
+      appliedParams = applied;
+      updateParameterStatus();
+    }
     if (attempt !== invocation) return;
     // A previous disjoint cue may still replace a stock transform after this cue commits.
     if (eligible && pendingRegistryCues.size === 0 && host.hasStockTransforms()) {
@@ -706,7 +736,7 @@ async function runSketch(gesture) {
         preserveGroupRotation: reviewedParameterPresets.get(example.id),
       });
     }
-    commitCue(id, params, "Scene committed");
+    commitCue(id, "Scene committed");
     queueParameterReplay();
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision);
@@ -813,6 +843,7 @@ async function initialize() {
         clearError();
         setStatus("Scene cleared (" + id + ")");
       }
+      updateParameterStatus();
     } catch (error) {
       if (attempt === invocation) report(error);
     }

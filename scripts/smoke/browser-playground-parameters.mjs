@@ -68,6 +68,7 @@ function observeParameters() {
         targets: runtime.o.map(({ history }) =>
           [history.read.texture.uuid, history.write.texture.uuid].sort(),
         ),
+        sphere: mesh(2)?.uuid,
         geometry: mesh(2)?.geometry.parameters,
         torus: {
           id: mesh(0)?.uuid,
@@ -138,6 +139,10 @@ const waitForFrames = async (count = 6) => {
 const editor = page.getByLabel("Scene cue");
 const picker = page.locator("#example-select");
 const spin = page.getByRole("spinbutton", { name: "Spin value" });
+const replayPreset = "scene-texture-bridge-jsx";
+const radius = page.getByRole("spinbutton", { name: "Sphere Radius value" });
+const pending = (control) => page.locator("#parameter-status").filter({ hasText: new RegExp(`Parameters pending.*${control}`) }).waitFor();
+const runBuffer = () => editor.press("Control+Shift+Enter");
 const open = async (id, params, backend) => {
   const target = new URL(url);
   if (id) target.searchParams.set("example", id);
@@ -149,7 +154,7 @@ const open = async (id, params, backend) => {
 const gateReplay = async () => {
   const index = (await read()).attempts.length;
   await page.evaluate(() => window.parameterProbe.holdNext());
-  await spin.fill("0");
+  await radius.fill("0.2");
   await page.waitForFunction(
     (index) => window.parameterProbe.inspect().attempts[index]?.prepared,
     index,
@@ -165,7 +170,6 @@ const assertCanceled = async (index) => {
 
 try {
   await open();
-  const starter = await editor.inputValue();
   const initial = await read();
   await waitForFrames();
   assert.ok((await read()).managed.rotation > initial.managed.rotation);
@@ -173,11 +177,12 @@ try {
     "window.parameterDraftExecuted = true; solid(0, 1, 0).out(o1);",
   );
   await spin.fill("0");
-  await status("Parameters applied (2)");
+  await waitForFrames();
   const paused = await read();
   await waitForFrames();
   assert.equal((await read()).managed.rotation, paused.managed.rotation);
   assert.equal(paused.managed.mesh, initial.managed.mesh);
+  assert.equal(paused.managed.commit, initial.managed.commit);
   assert.equal(
     await page.evaluate(() => window.parameterDraftExecuted),
     undefined,
@@ -187,29 +192,24 @@ try {
     "window.parameterDraftExecuted = true; solid(0, 1, 0).out(o1);",
   );
 
-  // A single rapid burst must use its last effective value and submit one transaction.
+  // Rapid live changes use the final value without publishing another graph.
   await spin.evaluate((number) => {
     for (const value of ["1", "1.5", "2", "2", "", "9", "2.5", "0"]) {
       number.value = value;
       number.dispatchEvent(new window.Event("input", { bubbles: true }));
     }
   });
-  await page.waitForTimeout(120);
-  assert.equal(
-    (await read()).attempts.length,
-    2,
-    "reverting before replay is a no-op",
-  );
+  await waitForFrames();
+  assert.equal((await read()).managed.rotation, paused.managed.rotation);
   await spin.evaluate((number) => {
     for (const value of ["1", "2", "", "9", "4", "4"]) {
       number.value = value;
       number.dispatchEvent(new window.Event("input", { bubbles: true }));
     }
   });
-  await status("Parameters applied (3)");
   await waitForFrames();
   const burst = await read();
-  assert.equal(burst.attempts.length, 3);
+  assert.equal(burst.attempts.length, 1);
   assert.ok(burst.managed.rotation > paused.managed.rotation);
   await waitForFrames();
   const afterBurst = await read();
@@ -224,10 +224,10 @@ try {
   assert.equal(await spin.inputValue(), "");
   await spin.press("Tab");
   assert.equal(await spin.inputValue(), "4");
-  await page.waitForTimeout(120);
-  assert.equal((await read()).attempts.length, 3);
+  await waitForFrames();
+  assert.equal((await read()).attempts.length, 1);
   console.log(
-    "draft stayed inert, frame-driven spin applied, burst coalesced, invalid and no-op values stayed local",
+    "live spin changed the published scene without evaluating the draft or replacing its graph",
   );
 
   // Opening the exact saved draft uses the existing review-before-Run path.
@@ -248,8 +248,10 @@ try {
   await status("Scene committed (1)");
   assert.equal(await page.evaluate(() => window.parameterDraftExecuted), true);
 
+  await open(replayPreset);
+  const replaySource = await editor.inputValue();
   for (const failing of [false, true]) {
-    await open();
+    await open(replayPreset);
     const index = await gateReplay();
     await editor.fill(
       failing
@@ -259,52 +261,46 @@ try {
     await editor.press("Alt+Enter");
     await status(failing ? "manual cue failure" : "Scene committed (2)");
     await assertCanceled(index);
-    await spin.fill("2");
-    assert.match(
-      await page.locator("#parameter-status").textContent(),
-      /Parameters pending/,
-    );
+    await radius.fill("1.2");
+    await pending("Sphere Radius");
     await page.waitForTimeout(120);
     const disarmed = await read();
     assert.equal(disarmed.attempts.length, 3);
     assert.equal(disarmed.managed.commit, 1);
     assert.equal((await sample(3))[1], failing ? 0 : 1);
-    await editor.fill(starter);
+    await editor.fill(replaySource);
     await editor.press("Control+Shift+Enter");
     await status(failing ? "Scene committed (2)" : "Scene committed (3)");
-    await spin.fill("0");
+    await radius.fill("0.2");
     await status(failing ? "Parameters applied (3)" : "Parameters applied (4)");
   }
   console.log(
     "disjoint and failing manual cues aborted their admitted replay lease and required full-buffer rearm",
   );
 
-  await open();
+  await open(replayPreset);
   await editor.fill(`setFunction({ name: 'replayFixtureColor', type: 'src', inputs: [],
   node: () => TSL.vec4(0, 0, 1, 1) });`);
   await editor.press("Control+Shift+Enter");
   await status("Scene committed (2)");
-  await editor.fill(starter);
+  await editor.fill(replaySource);
   await editor.press("Control+Shift+Enter");
   await status("Scene committed (3)");
-  await spin.fill("0");
+  await radius.fill("0.2");
   await status("Parameters applied (4)");
 
-  await editor.fill(`setFunction({ name: 'osc', type: 'src', inputs: [],
+  await editor.fill(`setFunction({ name: 'gradient', type: 'src', inputs: [],
   node: () => {
     window.replayFixtureOverride = (window.replayFixtureOverride || 0) + 1;
     return TSL.vec4(0, 0, 1, 1);
   } });`);
   await editor.press("Control+Shift+Enter");
   await status("Scene committed (5)");
-  await editor.fill(starter);
+  await editor.fill(replaySource);
   await editor.press("Control+Shift+Enter");
   await status("Scene committed (6)");
-  await spin.fill("2");
-  assert.match(
-    await page.locator("#parameter-status").textContent(),
-    /Parameters pending/,
-  );
+  await radius.fill("1.2");
+  await pending("Sphere Radius");
   const overrideCalls = await page.evaluate(() => window.replayFixtureOverride);
   assert.ok(overrideCalls > 0);
   await page.waitForTimeout(120);
@@ -317,21 +313,20 @@ try {
     "new transforms kept automatic replay eligible; overriding a stock transform kept later inputs manual",
   );
 
-  await open("mixed-sketch", { spin: 0 });
+  await open(replayPreset);
   const retained = await read();
   const [retainedScene, retainedPattern] = await Promise.all([
     sample(2),
     sample(1),
   ]);
   await page.evaluate(() => window.parameterProbe.failNext());
-  await spin.fill("2");
+  await radius.fill("0.2");
   await status("parameter fixture failure");
   const failed = await read();
   assert.equal(failed.managed.commit, retained.managed.commit);
-  assert.equal(failed.managed.mesh, retained.managed.mesh);
+  assert.equal(failed.sphere, retained.sphere);
   assert.deepEqual(failed.passes, retained.passes);
   assert.deepEqual(failed.targets, retained.targets);
-  // The scene shader remains animated, but its silhouette and the solid source stay unchanged.
   assert.equal((await sample(2))[3], retainedScene[3]);
   assert.deepEqual(await sample(1), retainedPattern);
   assert.match(
@@ -340,27 +335,26 @@ try {
   );
   await page.waitForTimeout(120);
   assert.equal((await read()).attempts.length, 2);
-  await spin.fill("0");
+  await radius.fill("0.8");
   await status("Parameters match current output");
   assert.equal(await page.locator("#error:not([hidden])").count(), 0);
   assert.equal((await read()).attempts.length, 2);
-  await spin.fill("3");
+  await radius.fill("1.3");
   await status("Parameters applied (2)");
-  await waitForFrames();
-  assert.ok((await read()).managed.rotation > retained.managed.rotation);
+  assert.equal((await read()).geometry.radius, 1.3);
   console.log(
     "failed replay retained committed scene, passes, targets and live pixel output; next value recovered",
   );
 
-  await open();
+  await open(replayPreset);
   const admittedReplay = await gateReplay();
   await Promise.all([
     page.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
     picker.selectOption("textured-box-jsx"),
   ]);
-  assert.equal(await picker.inputValue(), "mixed-sketch");
-  await spin.fill("3");
-  await spin.fill("4");
+  assert.equal(await picker.inputValue(), replayPreset);
+  await radius.fill("1.3");
+  await radius.fill("1.4");
   await page.waitForTimeout(120);
   assert.equal((await read()).attempts.length, 2);
   await page.evaluate(() => window.releaseParameter());
@@ -370,6 +364,7 @@ try {
   assert.equal(coalesced.attempts[admittedReplay].aborted, undefined);
   assert.equal(coalesced.attempts.length, 3);
   assert.equal(coalesced.managed.commit, 3);
+  assert.equal(coalesced.geometry.radius, 1.4);
   console.log(
     "declined switch preserved the in-flight replay; later edits produced one follow-up commit",
   );
@@ -384,15 +379,15 @@ try {
   ]) {
     for (const admitted of [false, true]) {
       await open(
-        undefined,
+        replayPreset,
         undefined,
         barrier === "loss" ? "webgl2" : undefined,
       );
       if (barrier === "history") {
-        await picker.selectOption("textured-box-jsx");
+        await picker.selectOption("orbit-cluster-jsx");
         await status("Scene committed (2)");
       }
-      const parameter = barrier === "history" ? "param-spinX" : "param-spin";
+      const parameter = barrier === "history" ? "param-spin" : "param-radius";
       const index = (await read()).attempts.length;
       await page.evaluate(() => window.parameterProbe.holdNext());
       if (admitted) {
@@ -410,7 +405,7 @@ try {
         ({ parameter, barrier, admitted }) => {
           if (!admitted) {
             const slider = document.getElementById(parameter);
-            slider.value = "0";
+            slider.value = slider.min;
             slider.dispatchEvent(new window.Event("input", { bubbles: true }));
           }
           if (barrier === "history") {
@@ -424,6 +419,7 @@ try {
             window.parameterProbe.loseDevice();
           } else {
             window.confirm = () => true;
+            if (barrier === "clear") document.querySelector("#scene-output").value = "o2";
             const button = {
               clear: "clear-scene-btn",
               reset: "reset-btn",
@@ -460,9 +456,9 @@ try {
       if (barrier === "shutdown" || barrier === "loss")
         assert.equal(after.loop, false);
       if (barrier === "clear" || barrier === "shutdown")
-        assert.equal(after.managed.mesh, undefined);
+        assert.equal(after.sphere, undefined);
       if (barrier === "reset" || barrier === "history") {
-        assert.equal(await spin.inputValue(), "0.8");
+        assert.equal(await radius.inputValue(), "0.8");
         assert.equal(after.managed.commit, barrier === "reset" ? 2 : 3);
       }
     }
@@ -501,29 +497,23 @@ try {
     await page
       .getByRole("spinbutton", { name: label })
       .fill(String(nextRadius));
-    await status(`Parameters applied (${publication})`);
+    await pending(label.replace(" value", ""));
+    await waitForFrames();
+    const waiting = await read();
+    assert.equal(waiting.torus.id, beforeTorus.torus.id);
+    assert.equal(waiting.torus.geometry[property], beforeTorus.torus.geometry[property]);
+    assert.ok(waiting.torus.rotation[1] > beforeTorus.torus.rotation[1]);
+    assert.equal(waiting.attempts.length, beforeTorus.attempts.length);
+    await runBuffer();
+    await status(`Scene committed (${publication})`);
     const after = await read();
     assert.equal(after.torus.geometry[property], nextRadius);
     assert.notEqual(after.torus.id, beforeTorus.torus.id);
-    const elapsed = after.time - beforeTorus.time;
-    const angularRates = [0.72, 1.2];
-    for (const [axis, speed] of angularRates.entries()) {
-      const expected = beforeTorus.torus.rotation[axis] + elapsed * speed;
-      assert.ok(
-        Math.abs(after.torus.rotation[axis] - expected) < 0.00001,
-        JSON.stringify({
-          property,
-          axis,
-          expected,
-          actual: after.torus.rotation[axis],
-        }),
-      );
-    }
     beforeTorus = after;
   }
   const manualTorus = (await editor.inputValue())
     .replace("params.ringRadius", "0.95")
-    .replaceAll("params.spin", "0");
+    .replace('liveParam("spin", o0)', "() => 0");
   await editor.fill(manualTorus);
   await editor.press("Control+Shift+Enter");
   await status("Scene committed (4)");
@@ -532,7 +522,7 @@ try {
   assert.notEqual(manuallyReplaced.torus.id, beforeTorus.torus.id);
   assert.deepEqual(manuallyReplaced.torus.rotation, [0, 0, 0]);
   console.log(
-    "Torus Pulse retained continuous x/y rotation through both automatic radius changes and retained the manual reset behavior",
+    "Torus Pulse kept rotating with radius edits pending and applied each new geometry on Run",
   );
 
   await open("textured-box-jsx", { frequency: 11.04 });
@@ -556,7 +546,11 @@ try {
     '{"frequency":11.04}',
   );
   await frequency.fill("11.1");
-  await status("Parameters applied (2)");
+  await pending("Frequency");
+  await waitForFrames();
+  assert.equal((await read()).attempts.length, 1);
+  await runBuffer();
+  await status("Scene committed (2)");
   assert.equal(await frequencySlider.inputValue(), "11.1");
   assert.equal((await read()).attempts[1].params.frequency, 11.1);
   for (const [id, label, param, value] of [

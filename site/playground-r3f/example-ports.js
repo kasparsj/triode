@@ -43,14 +43,9 @@ render(o2);
 `),
   port('textured-box', `
 const box = React.createRef();
-function TurnBox() {
-  useFrame((_, dt) => {
-    if (!box.current) return;
-    box.current.rotation.x += params.spinX * dt * 60;
-    box.current.rotation.y += params.spinY * dt * 60;
-  });
-  return null;
-}
+const spinX = liveParam("spinX", o0);
+const spinY = liveParam("spinY", o0);
+// Multiply the original slider units by 60 for radians per second.
 renderScene(
   <>
     <mesh ref={box}>
@@ -58,21 +53,21 @@ renderScene(
       <TriodeMaterial signal={osc(params.frequency, params.sync, params.offset)
         .rotateDeg(noise(params.noiseScale).mult(45))} />
     </mesh>
-    <TurnBox />
+    <Spin target={box} x={() => spinX() * 60} y={() => spinY() * 60} />
   </>,
   o0,
   { cameraPosition: [2, 2, 3], controls: true },
 );
+
 render(o0);
 `),
   port('torus-pulse', `
 const ring = React.createRef();
+const spin = liveParam("spin", o0);
+const pulse = liveParam("pulse", o0);
 function Pulse() {
-  useFrame(({ clock }, dt) => {
-    if (!ring.current) return;
-    ring.current.rotation.x += params.spin * 0.6 * dt * 60;
-    ring.current.rotation.y += params.spin * dt * 60;
-    ring.current.scale.setScalar(1 + params.pulse * Math.sin(clock.elapsedTime * 2));
+  useFrame(({ clock }) => {
+    if (ring.current) ring.current.scale.setScalar(1 + pulse() * Math.sin(clock.elapsedTime * 2));
   });
   return null;
 }
@@ -82,11 +77,13 @@ renderScene(
       <torusGeometry args={[params.ringRadius, params.tubeRadius, 32, 120]} />
       <TriodeMaterial signal={osc(params.freq, 0.1, 0.5)} />
     </mesh>
+    <Spin target={ring} x={() => spin() * 0.6 * 60} y={() => spin() * 60} />
     <Pulse />
   </>,
   o0,
   { cameraPosition: [2.6, 1.6, 2.8], controls: true },
 );
+
 render(o0);
 `),
   port('line-loop-thread', `
@@ -118,7 +115,7 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+src(o0).blend(solid(0, 0, 0, 1), liveParam("trail", o0)).layer(src(o1)).out(o0);
 
 render(o0);
 `),

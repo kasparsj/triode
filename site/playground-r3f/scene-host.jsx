@@ -14,6 +14,8 @@ import { createDisplacedMaterial, createHydraMaterial, createSignalGrid } from '
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { createCueAdmission } from './cue-admission.js';
+import { createCueParameters } from './cue-parameters.js';
+import { createCuePointer } from './cue-pointer.js';
 
 extend(THREE);
 
@@ -47,7 +49,7 @@ function Ready({ ready }) {
 
 // The compatible path covers a direct leaf mesh alongside leaf lights.
 // The portal owns the staged lights, material, and animation subscriptions.
-function compatibleMesh(tree, scene) {
+function compatibleMesh(tree, scene, Spin) {
   const children = tree?.type === React.Fragment ? tree.props.children : tree;
   const roots = Array.isArray(children) ? children : [children];
   const element = roots.find((child) => child?.type === 'mesh');
@@ -58,6 +60,7 @@ function compatibleMesh(tree, scene) {
     .find((child) => typeof child.type === 'string' && child.type.endsWith('Geometry'));
   const ref = element.props.ref;
   if (!geometry || !ref || typeof ref !== 'object') return null;
+  if (roots.some(child => child?.type === Spin && child.props.target !== ref)) return null;
   return {
     source,
     ref,
@@ -73,8 +76,8 @@ function copyMesh(target, source) {
   target.onAfterRender = source.onAfterRender;
 }
 
-function prepareVisibleScene(candidate, previous, preserveMeshRotation) {
-  const mesh = compatibleMesh(candidate.tree, candidate.scene);
+function prepareVisibleScene(candidate, previous, preserveMeshRotation, Spin) {
+  const mesh = compatibleMesh(candidate.tree, candidate.scene, Spin);
   if (!mesh) return () => {};
   const previousMesh = previous?.mesh;
   const compatible = previousMesh?.identity === mesh.identity;
@@ -132,6 +135,8 @@ export async function createSceneHost(runtime, onError) {
   let publication = 0;
   let historyVersion = 0;
   const admissions = createCueAdmission();
+  const liveParameters = createCueParameters();
+  const pointer = createCuePointer(renderer.domElement);
   const waiting = new Set();
   const sourceOwners = new Map();
   const textureOwners = new Map();
@@ -166,12 +171,17 @@ export async function createSceneHost(runtime, onError) {
   }
   mount();
 
+  function setCandidateActive(candidate, active) {
+    candidate.active = active;
+    for (const effect of candidate.liveEffects) effect(active);
+  }
+
   function remove(candidate) {
     if (candidate.mesh) {
       candidate.scene.remove(candidate.mesh.visible);
       candidate.scene.add(candidate.mesh.source);
     }
-    candidate.active = false;
+    setCandidateActive(candidate, false);
     mounted.delete(candidate.id);
     candidate.fail(new Error('Scene was retired'));
     mount();
@@ -273,6 +283,7 @@ export async function createSceneHost(runtime, onError) {
       output,
       options,
       callbacks: new Set(),
+      liveEffects: new Set(),
       active: false,
     };
     const previousPosition = committed.get(output)?.options.cameraPosition;
@@ -326,6 +337,45 @@ export async function createSceneHost(runtime, onError) {
         onError(error);
       }
     });
+  }
+
+  const valueOf = (value) => typeof value === 'function' ? value() : value;
+
+  function Spin({ target, x = 0, y = 0, z = 0 }) {
+    useCueFrame((_, dt) => {
+      const object = target.current;
+      if (!object) return;
+      object.rotation.x += valueOf(x) * dt;
+      object.rotation.y += valueOf(y) * dt;
+      object.rotation.z += valueOf(z) * dt;
+    });
+    return null;
+  }
+
+  function PointerFollow({ height = 0 }) {
+    const candidate = React.useContext(SceneCandidate);
+    useLayoutEffect(() => {
+      let connected = false;
+      const connect = (active) => {
+        if (connected === active) return;
+        if (active) pointer.acquire();
+        else pointer.release();
+        connected = active;
+      };
+      candidate.liveEffects.add(connect);
+      connect(candidate.active);
+      return () => {
+        candidate.liveEffects.delete(connect);
+        connect(false);
+      };
+    }, [candidate]);
+    useCueFrame(({ camera }, dt) => {
+      const ease = 1 - Math.pow(0.95, dt * 60);
+      camera.position.x += (pointer.offset.x - camera.position.x) * ease;
+      camera.position.y += (valueOf(height) + pointer.offset.y - camera.position.y) * ease;
+      camera.lookAt(0, 0, 0);
+    });
+    return null;
   }
 
   function useSceneResource(pass, resource, sampler) {
@@ -428,12 +478,17 @@ export async function createSceneHost(runtime, onError) {
 
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
-      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial,
+      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, PointerFollow,
     });
     function claim(destination) {
       lease.claim(destination);
       if (job.finished || !job.evaluating) throw new Error('Managed writes require a new cue');
     }
+    scope.liveParam = (name, output = runtime.o[0]) => {
+      if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode parameter output');
+      claim(output.label);
+      return liveParameters.declare(job, output, name, job.params ?? scope.params);
+    };
     scope.dataTexture = (data, options) => {
       lease.signal.throwIfAborted();
       if (!job.evaluating) throw new Error('Data textures must be created during cue evaluation');
@@ -598,7 +653,7 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function trialAnimation(candidate, delta) {
-    const mesh = compatibleMesh(candidate.tree, candidate.scene);
+    const mesh = compatibleMesh(candidate.tree, candidate.scene, Spin);
     const rotation = mesh?.source.rotation.clone();
     try {
       for (const callback of candidate.callbacks) callback(delta);
@@ -662,11 +717,12 @@ export async function createSceneHost(runtime, onError) {
 
   function run(lease, evaluate, {
     preserveGroupRotation, preserveMeshRotation, preset, presetDestinations = [], replacePreset = false, keepPreset = false,
+    params, paramScope,
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
-      targets: new Set(), provisionalTextures: new Set(), textureChecks: [],
+      targets: new Set(), provisionalTextures: new Set(), textureChecks: [], liveReaders: new Map(), params, paramScope,
       lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
       width: runtime.width, height: runtime.height,
     };
@@ -800,7 +856,7 @@ export async function createSceneHost(runtime, onError) {
         const previousGroup = previous?.scene.getObjectByName(job.preserveGroupRotation);
         if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
       }
-      rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation));
+      rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation, Spin));
       if (!candidate.moveCamera) {
         if (candidate.changeLens) syncCandidatePose(candidate);
         else candidate.pass.camera = getCamera(output).camera;
@@ -828,7 +884,8 @@ export async function createSceneHost(runtime, onError) {
     const job = staged ?? [...waiting].find(job => !job.validating);
     if (!job) return drawRetained();
 
-    if (!job.validated || job.width !== runtime.width || job.height !== runtime.height || job.publication !== publication) {
+    const liveValuesChanged = liveParameters.refresh(job);
+    if (!job.validated || job.width !== runtime.width || job.height !== runtime.height || job.publication !== publication || liveValuesChanged) {
       job.frame?.dispose();
       job.frame = null;
       try { validate(job, delta); }
@@ -909,7 +966,7 @@ export async function createSceneHost(runtime, onError) {
       committed.set(output, candidate);
       host.retired = false;
       host.preset = graph.preset ?? null;
-      candidate.active = true;
+      setCandidateActive(candidate, true);
       candidate.publication = id;
       if (candidate.replaceCamera) host.camera = candidate.camera;
       else if (candidate.moveCamera) host.camera.copy(candidate.camera);
@@ -935,6 +992,7 @@ export async function createSceneHost(runtime, onError) {
       }
       output.stop();
       presetOwners.delete(output);
+      liveParameters.retire(output);
       replaceTextureOwners([output]);
     }
     if (job.graphs.size) mount();
@@ -949,6 +1007,7 @@ export async function createSceneHost(runtime, onError) {
       runtime.generator.setFunction({ ...definition });
     }
     for (const [name, value] of job.hooks) runtime.sandbox.set(name, value);
+    liveParameters.publish(job);
     transferTextures(job);
     job.hooks.clear();
     if (job.capture) runtime.synth.screencap();
@@ -977,6 +1036,7 @@ export async function createSceneHost(runtime, onError) {
       rotation: mesh?.rotation.y,
       refBound: mesh != null && candidate.mesh.ref.current === mesh,
       callbacks: candidate?.callbacks.size,
+      liveParams: liveParameters.inspect(output),
     };
   }
 
@@ -1019,7 +1079,7 @@ export async function createSceneHost(runtime, onError) {
     const cancellation = new Error('Scene host is shut down');
     admissions.shutdown();
     for (const candidate of mounted.values()) {
-      candidate.active = false;
+      setCandidateActive(candidate, false);
       if (candidate.mesh) {
         candidate.scene.remove(candidate.mesh.visible);
         candidate.scene.add(candidate.mesh.source);
@@ -1032,6 +1092,7 @@ export async function createSceneHost(runtime, onError) {
       applyMedia(slot, null);
     }
     sourceOwners.clear();
+    liveParameters.shutdown();
     replaceTextureOwners([...textureOwners.keys()]);
     mounted.clear();
     committed.clear();
@@ -1048,5 +1109,8 @@ export async function createSceneHost(runtime, onError) {
     return ![...functions.keys()].some(name => stockTransforms.has(name));
   }
 
-  return { admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms };
+  return {
+    admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms,
+    hasLiveParam: liveParameters.has, updateLiveParam: liveParameters.update,
+  };
 }

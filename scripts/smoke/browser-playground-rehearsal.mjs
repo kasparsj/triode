@@ -65,7 +65,10 @@ try {
   const start = Date.now();
   const initial = await state();
   assert.equal(new Set(initial.targets.flat()).size, 8);
-  const starter = (await editor.inputValue()).split("\n\n")[1].replace("params.spin", "0.8");
+  const spinBinding = 'y={liveParam("spin", o2)}';
+  const starterScene = (await editor.inputValue()).split("\n\n")[1];
+  assert.ok(starterScene.includes(spinBinding));
+  const starter = starterScene.replace(spinBinding, "y={0.8}");
   const records = [];
   async function at(second) {
     const remaining = start + second * 1000 - Date.now();
@@ -103,7 +106,7 @@ try {
   await cue(30, "Foreground composite with trails",
     "src(o1).layer(src(o2)).blend(src(o0), 0.15).out(o0); render(o0);",
     "Scene committed", (_, after) => assert.equal(after.display, "o0"));
-  await cue(40, "Motion edit", starter.replace("0.8 * dt", "1.4 * dt"),
+  await cue(40, "Motion edit", starter.replace("y={0.8}", "y={1.4}"),
     "Scene committed", (before, after) => {
       assert.equal(after.scene.mesh, before.scene.mesh);
       assert.ok(after.scene.rotation > before.scene.rotation);
@@ -121,7 +124,7 @@ try {
   await editor.fill("await window.rehearsalGate;\n" + starter);
   await editor.press("Control+Shift+Enter");
   await waitStatus("Preparing cue");
-  await cue(65, "Newer overlapping take", starter.replace("0.8 * dt", "1.8 * dt"),
+  await cue(65, "Newer overlapping take", starter.replace("y={0.8}", "y={1.8}"),
     "Scene committed", (before, after) => assert.equal(after.scene.mesh, before.scene.mesh));
   const newest = await state();
   await page.evaluate(() => window.releaseRehearsal());

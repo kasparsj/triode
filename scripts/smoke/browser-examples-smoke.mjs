@@ -288,11 +288,22 @@ const visibilityCases = {
   "spline-extrusion-jsx":     ["segments", 200, 1, 10],
 };
 
+const liveVisibilityControls = new Set(["mixed-sketch", "points-waves-jsx"]);
+const runVisibilityControls = new Map([
+  ["textured-box-jsx", 0], ["torus-pulse-jsx", 0], ["points-trail-jsx", 1],
+]);
+
 function installVisibilityCapture() {
-  window.observeTriodePlayground = ({ canvas, rendering, presentation }) => {
+  window.observeTriodePlayground = ({ canvas, rendering, presentation, o }) => {
     const copy = document.createElement('canvas');
     const context = copy.getContext('2d', { willReadFrequently: true });
     window.triodeRendering = rendering;
+    const graphIds = new WeakMap();
+    let nextGraphId = 0;
+    window.readPresetGraphs = () => o.map(({ passes }) => passes.map(pass => {
+      if (!graphIds.has(pass)) graphIds.set(pass, ++nextGraphId);
+      return graphIds.get(pass);
+    }));
     const measure = (previousPixels) => {
       const { width, height } = canvas;
       if (copy.width !== width || copy.height !== height) Object.assign(copy, { width, height });
@@ -414,11 +425,34 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       await checkVisibility("default");
 
       const previous = await status.textContent();
+      const readGraphs = () => page.evaluate(() => window.readPresetGraphs());
+      const before = await readGraphs();
+      const controlRow = page.locator(`[data-parameter="${control}"]`);
       await numberInput.fill(String(value));
       assert.equal(await numberInput.inputValue(), String(value));
-      await waitForCommit(previous);
-      assert.match(await status.textContent(), /^Parameters applied/, `${id} automatically applied ${control}`);
+      if (liveVisibilityControls.has(id)) {
+        assert.equal(await controlRow.getAttribute("data-parameter-state"), "live");
+      } else if (runVisibilityControls.has(id)) {
+        const output = runVisibilityControls.get(id);
+        assert.equal(await controlRow.getAttribute("data-parameter-state"), "pending");
+        assert.deepEqual(await readGraphs(), before, `${id} defers ${control} until Run`);
+        await page.getByLabel("Scene cue").evaluate(editor => editor.setSelectionRange(0, 0));
+        await page.getByRole("button", { name: "Run", exact: true }).click();
+        await waitForCommit(previous);
+        assert.match(await status.textContent(), /^Scene committed/);
+        assert.equal(await controlRow.getAttribute("data-parameter-state"), "applied");
+        const after = await readGraphs();
+        assert.deepEqual(after.filter((_, slot) => slot !== output), before.filter((_, slot) => slot !== output));
+        assert.notDeepEqual(after[output], before[output], `${id} publishes a new o${output} pass`);
+      } else {
+        await waitForCommit(previous);
+        assert.match(await status.textContent(), /^Parameters applied/, `${id} automatically applied ${control}`);
+      }
       await checkVisibility(`${control}:${value}`);
+      if (liveVisibilityControls.has(id)) {
+        assert.equal(await status.textContent(), previous);
+        assert.deepEqual(await readGraphs(), before, `${id} retains published passes while changing ${control}`);
+      }
 
       if (id === mixedSketch.id) {
         await page.waitForURL((shared) => shared.searchParams.get("example") === id
