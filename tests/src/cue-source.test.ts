@@ -30,6 +30,16 @@ renderScene(<mesh scale={size + params.zoom} />, o0);`);
   expect([...cueDestinations('deformHeight(() => 1).out();', [0, 27], 'buffer')]).toEqual(['o0']);
 });
 
+it('uses declared destinations without misattributing a dynamic height write to the scene', () => {
+  const readers = footprints(`// @cue writes=o0,display
+const waterOutput = o0;
+deformHeight(() => params.speed / 4).out(waterOutput);
+renderScene(<mesh scale={params.grid} />, o0);
+render(o0);`);
+  expect([...readers.get('o0').names]).toEqual(['grid']);
+  expect([...readers.get('height:o0').names]).toEqual(['speed']);
+});
+
 it('follows deferred JSX and shared declarations across cue boundaries', () => {
   const readers = footprints(`const span = params.span;
 

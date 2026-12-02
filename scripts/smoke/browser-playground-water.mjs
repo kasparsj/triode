@@ -486,7 +486,12 @@ async function rehearse(backend) {
     await run(revised, "render(o0);");
 
     const speedState = page.locator('[data-parameter="speed"]');
-    const fullLate = stock.replace(formula, "(t > 1 ? NaN : params.speed / 4)");
+    const fullLate =
+      "// @cue writes=o0,display\nconst waterOutput = o0;\n" +
+      stock.replace(
+        `deformHeight((i, t) => ${formula}).out(o0)`,
+        "deformHeight((i, t) => t > 1 ? NaN : params.speed / 4).out(waterOutput)",
+      );
     await wait(
       await submit(fullLate, "deformHeight", "Control+Shift+Enter"),
       "Scene committed",

@@ -289,6 +289,7 @@ function readDestinations(text, parsed, root = parsed, heightPublisher) {
     .flatMap((match) => match[1].split(',').map((part) => part.trim()));
   const destinations = new Set(declared);
   let unknown = declared.some((name) => !otherDestinations.has(name) && !outputName.test(name) && !sourceName.test(name));
+  let unknownHeight = false;
 
   function destination(node, fallback) {
     if (!node) return fallback;
@@ -329,15 +330,19 @@ function readDestinations(text, parsed, root = parsed, heightPublisher) {
         target = expression.expression.text;
       } else if (isPropertyAccessExpression(expression) && ['out', 'render'].includes(expression.name.text)) {
         target = destination(args[0], 'o0');
-        if (!target && !declared.length) unknown = true;
-        if (target && heightPublisher?.(expression.expression)) target = heightParameterKey(target);
+        if (heightPublisher?.(expression.expression)) {
+          if (target) target = heightParameterKey(target);
+          else unknownHeight = true;
+        } else if (!target && !declared.length) {
+          unknown = true;
+        }
       }
       if (target) destinations.add(target);
     }
     forEachChild(node, visit);
   }
   visit(root);
-  return { destinations, unknown };
+  return { destinations, unknown, unknownHeight };
 }
 
 export function cueDestinations(source, range, gesture) {
@@ -417,7 +422,11 @@ export function cueParameterFootprints(source, range, destinations) {
   }
   const statements = parsed.statements.flatMap(declarationsOf).map(node => {
     const footprint = readDestinations('', parsed, node, heightPublisher);
-    const outputs = footprint.unknown ? admittedOutputs : [...footprint.destinations].filter(name => parameterOutput.test(name));
+    const outputs = [...new Set([
+      ...[...footprint.destinations].filter(name => parameterOutput.test(name)),
+      ...(footprint.unknown ? admittedOutputs : []),
+      ...(footprint.unknownHeight ? admittedOutputs.map(heightParameterKey) : []),
+    ])];
     const block = boundaries.findLastIndex(({ end }) => end <= node.getStart(parsed));
     if (!blocks.has(block)) blocks.set(block, new Set());
     for (const output of outputs) blocks.get(block).add(output);
