@@ -649,23 +649,6 @@ solid(1, 1, 1, 1).layer(src(o1)).out(o0);
 
 render(o0);`,
   },
-  {
-    id: 'yellow-box-jsx',
-    label: 'Box over Yellow',
-    params: [],
-    code: `renderScene(<>
-  <ambientLight intensity={0.65} />
-  <directionalLight position={[2, 3, 4]} intensity={0.9} />
-  <mesh>
-    <boxGeometry />
-    <TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />
-  </mesh>
-</>, o1, { cameraPosition: [2, 2, 3], controls: true });
-
-solid(1, 1, 0).mult(noise()).layer(src(o1)).out(o0);
-
-render(o0);`,
-  },
   afterimage,
   renderToTexture,
   geometryColors,

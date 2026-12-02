@@ -183,21 +183,37 @@ try {
     (text) => document.querySelector("output").textContent.includes(text),
     expected, { timeout: 8000 },
   );
-  await awaitStatus("Scene committed (1)");
-  const starter = await editor.inputValue();
-  const spinBinding = 'y={liveParam("spin", o2)}';
-  const starterScene = starter.split("\n\n")[1];
-  assert.ok(starterScene.includes(spinBinding));
-  const original = starterScene.replace(spinBinding, "y={0.8}");
+  const starterMaterial = '<TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />';
+  const original = `const cube = React.createRef();
+renderScene(
+  <>
+    <ambientLight intensity={0.65} />
+    <directionalLight position={[2, 3, 4]} intensity={0.9} />
+    <mesh ref={cube}>
+      <boxGeometry />
+      ${starterMaterial}
+    </mesh>
+    <Spin target={cube} y={0.8} />
+  </>,
+  o2,
+  { clearAlpha: 0, controls: true },
+);`;
   const spinNode = "<Spin target={cube}";
-  assert.ok(original.includes(spinNode));
   const withFrameFixture = (body) => `function FrameFixture() {
   useFrame(({ clock }, dt) => { ${body} });
   return null;
 }
 ${original.replace(spinNode, "<FrameFixture />" + spinNode)}`;
-  const starterMaterial = '<TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />';
-  assert.ok(original.includes(starterMaterial));
+  // Start with a test-only scene, an independent signal and a feedback composite.
+  await awaitStatus("Scene committed (1)");
+  await editor.fill(`solid(0.15, 0.25, 0.5).out(o1);
+
+${original}
+
+src(o1).layer(src(o2)).blend(src(o0), 0.15).out(o0);
+render(o0);`);
+  await editor.press("Control+Shift+Enter");
+  await awaitStatus("Scene committed (2)");
   const bundle = await (await page.request.get(new URL(build, page.url()).href)).body();
   const sha256 = createHash("sha256").update(bundle).digest("hex");
   const stage = page.getByLabel("Triode stage");
@@ -757,11 +773,11 @@ render(o0);`;
   const editorIntegration = {};
   const beforeDraft = await get();
   await editor.fill(`window.draftExecution = (window.draftExecution || 0) + 1;
-solid(params.spin / 4, 0, 0).out(o1);
+solid(params.frequency / 24, 0, 0).out(o1);
 speed = 2;
 update = () => { window.hookTicks = (window.hookTicks || 0) + 1; };`);
-  const parameter = page.getByRole("spinbutton", { name: "Spin value" });
-  await parameter.fill("3");
+  const parameter = page.getByRole("spinbutton", { name: "Frequency value" });
+  await parameter.fill("18");
   assert.match(await page.locator("#parameter-status").textContent(), /Parameters pending/);
   await page.waitForFunction((frame) => window.inspectTriodePreview().frame > frame + 4, beforeDraft.frame);
   assert.equal(await page.evaluate(() => window.draftExecution), undefined);
@@ -777,7 +793,7 @@ update = () => { window.hookTicks = (window.hookTicks || 0) + 1; };`);
   await page.getByRole("button", { name: "Copy Link" }).click();
   const shareUrl = new URL(page.url());
   assert.equal(shareUrl.searchParams.get("code"), await editor.inputValue());
-  assert.deepEqual(JSON.parse(shareUrl.searchParams.get("params")), { spin: 3 });
+  assert.deepEqual(JSON.parse(shareUrl.searchParams.get("params")), { frequency: 18 });
   editorIntegration.params = { beforeDraft, withParams, shared: shareUrl.searchParams.get("params") };
 
   await fullCue(`const ctx = s0.initCanvas(8, 8);

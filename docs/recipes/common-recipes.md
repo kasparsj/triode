@@ -40,3 +40,28 @@ const H = triode.synth;
 H.osc(5).out(H.o0);
 H.render(H.o0);
 ```
+
+## Layer the Textured Box over yellow noise
+
+Replace the Textured Box cue with this version and run the full buffer. Both spin controls now target the transparent scene in `o1`. The Hydra cue layers that scene over yellow noise in `o0`.
+
+```jsx
+const box = React.createRef();
+const spinX = liveParam("spinX", o1);
+const spinY = liveParam("spinY", o1);
+renderScene(
+  <>
+    <mesh ref={box}>
+      <boxGeometry />
+      <TriodeMaterial signal={osc(params.frequency, params.sync, params.offset)
+        .rotateDeg(noise(params.noiseScale).mult(45))} />
+    </mesh>
+    <Spin target={box} x={() => spinX() * 60} y={() => spinY() * 60} />
+  </>,
+  o1,
+  { cameraPosition: [2, 2, 3], clearAlpha: 0, controls: true },
+);
+
+solid(1, 1, 0).mult(noise()).layer(src(o1)).out(o0);
+render(o0);
+```

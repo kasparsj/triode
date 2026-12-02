@@ -5,13 +5,12 @@ import { createSceneHost } from "./scene-host.jsx";
 import { compileCue, cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
 import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
-import { mixedSketch } from "./mixed-sketch.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
 
-const runnableExamples = [mixedSketch, ...editorExamples];
+const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
 const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
-const playgroundExamples = [...runnableExamples, ...archivedExamples];
+const playgroundExamples = [...editorExamples, ...archivedExamples];
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const evaluate = new AsyncFunction("scope", "source", "with (scope) { return eval(source); }");
 const listeners = new AbortController();
@@ -73,7 +72,7 @@ const glslArchiveUrl = els.glslArchiveLink ? new URL(els.glslArchiveLink.href) :
 const state = {
   runtime: null,
   rawCode: null,
-  selectedExample: playgroundExamples[0],
+  selectedExample: defaultExample,
   values: {},
   shareStatusTimeoutId: null,
   explicitCode: false,
@@ -503,7 +502,7 @@ const loadExample = (exampleId, options = {}) => {
   } = options;
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
-  const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : mixedSketch);
+  const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : defaultExample);
   revision++;
   state.explicitCode = hasCodeOverride;
   state.reviewBeforeRun = reviewBeforeRun;
@@ -518,7 +517,7 @@ const loadExample = (exampleId, options = {}) => {
     : nextExample.code.trimStart();
   updateHighlight();
   els.exampleSelect.value = nextExample.id;
-  els.exampleDetails.href = runnableExamples.includes(nextExample)
+  els.exampleDetails.href = editorExamples.includes(nextExample)
     ? "../examples/index.html?example=" + encodeURIComponent(nextExample.id)
     : "../legacy-playground/examples/index.html";
   renderControls();
@@ -530,7 +529,7 @@ const loadExample = (exampleId, options = {}) => {
   } else {
     syncArchiveLink();
   }
-  const runnable = runnableExamples.includes(nextExample);
+  const runnable = editorExamples.includes(nextExample);
   const draft = hasCodeOverride || (reviewBeforeRun && runnable);
   const autoRun = runnable && !draft;
   if (rendererReady) {
@@ -591,7 +590,7 @@ async function runSketch(gesture) {
   const attempt = ++invocation;
   const example = state.selectedExample;
   const entry = draftEntry;
-  const preset = runnableExamples.includes(example) ? example : undefined;
+  const preset = editorExamples.includes(example) ? example : undefined;
   const wholeSource = range[0] === 0 && range[1] === source.length;
   const isPreset = preset && wholeSource && source === preset.code.trimStart();
   clearError();
@@ -679,7 +678,7 @@ applyPanel(els.main.dataset.panel);
 
 async function initialize() {
   for (const [label, examples] of [
-    ["Playground", runnableExamples], ["Original sketches", archivedExamples],
+    ["Playground", editorExamples], ["Original sketches", archivedExamples],
   ]) {
     const group = document.createElement("optgroup");
     group.label = label;
@@ -785,7 +784,7 @@ async function initialize() {
     rendererReady = true;
     els.runButton.disabled = false;
     els.clearButton.disabled = false;
-    const runnable = runnableExamples.includes(state.selectedExample);
+    const runnable = editorExamples.includes(state.selectedExample);
     if (autoRunOnReady) runSketch("buffer");
     else if (state.explicitCode || state.reviewBeforeRun || !runnable) {
       showLoadedStatus(state.explicitCode || (runnable && state.reviewBeforeRun));

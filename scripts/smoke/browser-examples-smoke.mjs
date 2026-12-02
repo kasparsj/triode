@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
-import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,6 +16,7 @@ const siteDistDir = path.resolve(rootDir, process.env.SITE_OUT_DIR || "site-dist
 const PAGE_TIMEOUT_MS = 45000;
 const RENDER_SETTLE_MS = 450;
 const PLAYGROUND_SETTLE_MS = 300;
+const texturedBoxId = "textured-box-jsx";
 const forcedWebgl2 = process.argv.includes("--force-webgl2");
 const expectedBackend = forcedWebgl2 ? "webgl2"
   : process.argv.includes("--require-webgpu") ? "webgpu" : undefined;
@@ -284,7 +284,6 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
 // lines and points may cover little area while still spanning the stage.
 // Fog Lattice additionally requires motion because its floor alone spans the stage.
 const visibilityCases = {
-  "mixed-sketch":             ["spin", 4, 4, 20],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
@@ -312,7 +311,7 @@ const visibilityCases = {
 };
 
 const liveVisibilityControls = new Set([
-  "mixed-sketch", "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
+  "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
   "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
   "dynamic-water-geometry-jsx", "draw-range-jsx",
 ]);
@@ -450,7 +449,7 @@ function installPlaygroundCapture({ fixedTrail = false } = {}) {
 }
 
 const runVisibilityChecks = async (browser, baseUrl) => {
-  const parameterizedPresets = [mixedSketch, ...editorExamples].filter(({ params }) => params.length > 0);
+  const parameterizedPresets = editorExamples.filter(({ params }) => params.length > 0);
   assert.deepEqual(Object.keys(visibilityCases).sort(), parameterizedPresets.map(({ id }) => id).sort());
   const failures = [];
   for (const { id, params } of parameterizedPresets) {
@@ -488,7 +487,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
     try {
       await page.addInitScript(installPlaygroundCapture);
       const url = new URL(`${baseUrl}/playground/index.html`);
-      if (id !== mixedSketch.id) url.searchParams.set("example", id);
+      if (id !== texturedBoxId) url.searchParams.set("example", id);
       selectedBackend(url);
       await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
       await waitForCommit();
@@ -637,13 +636,13 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     );
     assert.deepEqual(
       new Map(links),
-      new Map([mixedSketch, ...editorExamples].map(({ id, label }) => {
+      new Map(editorExamples.map(({ id, label }) => {
         const details = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
         details.searchParams.set("example", id);
         return [label, details.href];
       })),
     );
-    assert.equal(links.length, editorExamples.length + 1);
+    assert.equal(links.length, editorExamples.length);
     const images = await page.locator(".examples-grid img").evaluateAll(stills => stills.map(img => img.src));
     assert.equal(images.length, links.length);
     await Promise.all(images.map(async source => {
@@ -660,7 +659,7 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     await page.getByRole("button", { name: "Clear search" }).click();
     assert.equal(await search.inputValue(), "");
 
-    await page.getByRole("link", { name: "Scene Texture Bridge", exact: true }).click();
+    await page.getByRole("link", { name: "Textured Box", exact: true }).click();
     const preview = page.locator('.sketch-stage[data-preview-state="playing"] canvas');
     await preview.waitFor({ timeout: PAGE_TIMEOUT_MS });
     if (expectedBackend) assert.equal(await preview.evaluate(canvas => window.galleryCanvasContexts.get(canvas)), expectedBackend);
@@ -668,16 +667,65 @@ const checkGalleryIndex = async (browser, baseUrl) => {
       page.context().waitForEvent("page"),
       page.getByRole("link", { name: "Open in Playground" }).click(),
     ]);
-    await editor.waitForFunction(
-      () => document.querySelector("#status")?.textContent.startsWith("Scene committed"),
-      null,
-      { timeout: PAGE_TIMEOUT_MS },
-    );
-    assert.equal(await editor.locator("#example-select").inputValue(), "scene-texture-bridge-jsx");
+    const status = editor.locator("#status");
+    await status.filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.equal(await editor.locator("#example-select").inputValue(), texturedBoxId);
+    assert.equal(await editor.locator("#stage-output-label").textContent(), "Output o0");
+
+    const field = editor.getByLabel("Scene cue");
+    const draft = (await field.inputValue()).replace(".mult(45)", ".mult(30)");
+    assert.notEqual(draft, await field.inputValue());
+    await editor.getByRole("spinbutton", { name: "Spin Y value" }).fill("0.025");
+    await status.filter({ hasText: "Parameters applied (live)" }).waitFor();
+    await editor.getByRole("spinbutton", { name: "Frequency value" }).fill("12");
+    await editor.locator("#parameter-status").filter({ hasText: /Parameters pending.*Frequency/ }).waitFor();
+    await field.fill(draft);
+    await field.selectText();
+    await editor.getByRole("button", { name: "Run", exact: true }).click();
+    await status.filter({ hasText: "Scene committed (2)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    await editor.getByRole("button", { name: "Copy Link" }).click();
+    const shared = new URL(editor.url());
+    assert.equal(shared.searchParams.get("example"), texturedBoxId);
+    assert.equal(shared.searchParams.get("code"), draft);
+    assert.deepEqual(JSON.parse(shared.searchParams.get("params")), { frequency: 12, spinY: 0.025 });
+
+    await editor.goto(shared.href);
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.equal(await field.inputValue(), draft);
+    assert.equal(await editor.getByRole("spinbutton", { name: "Spin Y value" }).inputValue(), "0.025");
+    assert.equal(await editor.getByRole("spinbutton", { name: "Frequency value" }).inputValue(), "12");
+    await field.press("Control+Shift+Enter");
+    await status.filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.equal(await editor.locator("#stage-output-label").textContent(), "Output o0");
     await editor.close();
     await page.getByRole("link", { name: "Back to Examples" }).click();
-    await page.getByRole("link", { name: "Scene Texture Bridge", exact: true }).waitFor();
+    await page.getByRole("link", { name: "Textured Box", exact: true }).waitFor();
     assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
+
+    for (const id of ["mixed-sketch", "yellow-box-jsx"]) {
+      const unavailable = new URL(`${baseUrl}/examples/index.html?example=${id}`);
+      await page.goto(unavailable.href);
+      await page.getByRole("heading", { name: "Sketch not found" }).waitFor();
+
+      const retiredPreset = selectedBackend(new URL(`${baseUrl}/playground/index.html?example=${id}`));
+      await page.goto(retiredPreset.href);
+      await page.locator("#status").filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+      assert.equal(await page.locator("#example-select").inputValue(), texturedBoxId);
+    }
+    const retiredDraft = selectedBackend(new URL(`${baseUrl}/playground/index.html`));
+    const code = '// Saved edit 🎛️\r\nsolid(params.spin / 4).out(o1);\r\n';
+    const params = '{ "spin": 3 }';
+    retiredDraft.searchParams.set("example", "mixed-sketch");
+    retiredDraft.searchParams.set("code", code);
+    retiredDraft.searchParams.set("params", params);
+    await page.goto(retiredDraft.href);
+    await page.locator("#status").filter({ hasText: "Shared sketch loaded" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.equal(await page.getByLabel("Scene cue").inputValue(), code.replaceAll("\r\n", "\n"));
+    await page.getByRole("button", { name: "Copy Link" }).click();
+    const recovered = new URL(page.url());
+    assert.equal(recovered.searchParams.get("example"), "textured-box");
+    assert.equal(recovered.searchParams.get("code"), code);
+    assert.equal(recovered.searchParams.get("params"), params);
   } finally {
     await page.close();
   }
@@ -822,9 +870,9 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await source.press("Control+Shift+Enter");
     await waitForCommit(5);
 
-    await picker.selectOption("mixed-sketch");
+    await picker.selectOption("line-loop-thread-jsx");
     await waitForCommit(6);
-    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: undefined });
 
     await picker.selectOption("spline-extrusion-jsx");
     await waitForCommit(7);
@@ -851,9 +899,9 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     await waitForCommit(10);
     await page.locator("#clear-scene-btn").click();
     await status.filter({ hasText: "Scene cleared (11)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
-    await picker.selectOption("mixed-sketch");
+    await picker.selectOption("line-loop-thread-jsx");
     await waitForCommit(12);
-    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: 2.6 });
+    assert.deepEqual(await readOutputs(), { passes: [1, 1, 1, 1], cameraZ: undefined });
 
     // A display-only draft can mention outputs that its evaluated code never writes.
     await source.fill("if (false) renderScene(null, o2);\nrender(o1);");
@@ -1248,7 +1296,7 @@ const checkFinalCues = async (browser, baseUrl) => {
         };
       };
     });
-    await page.goto(selectedBackend(new URL(`${baseUrl}/playground/index.html?example=mixed-sketch`)).href);
+    await page.goto(selectedBackend(new URL(`${baseUrl}/playground/index.html`)).href);
     await wait("");
     checkRenderer(await page.evaluate(() => window.finalCueProbe.rendering));
     const stale = "solid(1, 0, 1).out(o1);";

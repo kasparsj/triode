@@ -1,10 +1,9 @@
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
-import { mixedSketch } from "../../site/playground-r3f/mixed-sketch.js";
 
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
 const repo = "https://github.com/kasparsj/triode";
 const presets = new Map(
-  [...editorExamples, mixedSketch].map((preset) => [preset.id, preset]),
+  editorExamples.map((preset) => [preset.id, preset]),
 );
 const techniques = ["Geometry", "Textures", "Feedback", "Lines", "Points"];
 const entries = [
@@ -12,7 +11,6 @@ const entries = [
   ["feedback-kaleid", "Feedback", "Fold a kaleidoscopic signal back into its own output."],
   ["scene-texture-bridge-jsx", "Textures", "Use one scene's output as the texture for another scene."],
   ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
-  ["mixed-sketch", "Geometry", "Composite a shader background and a rotating JSX cube."],
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
   ["points-trail-jsx", "Points", "Draw a field of moving cyan-to-violet points with feedback trails."],
   ["terrain-displacement-jsx", "Textures", "Use dots to color a plane and noise to shape its relief.", "tex-map.js"],
@@ -37,7 +35,6 @@ const entries = [
   ["dots-smear-jsx", "Points", "Smear a field of color with a slow fade.", "points/dots.js"],
   ["dots-dense-jsx", "Points", "Scroll one axis through a dense field of white dots.", "points/dots.js"],
   ["single-dot-jsx", "Points", "Layer a single large dot over a white background.", "points/dots.js"],
-  ["yellow-box-jsx", "Geometry", "Layer a textured box over yellow noise.", "box-tex.js"],
   ["afterimage-jsx", "Feedback", "Hold the bright edges of a rotating cube across frames."],
   ["render-to-texture-jsx", "Textures", "Render two tori once and wrap the live image around a grid of spheres."],
   ["geometry-colors-jsx", "Geometry", "Color geometry vertices from position and compare three ramps."],
@@ -55,11 +52,9 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
   if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
   const source = reference
     ? `site/playground-r3f/threejs/${id.slice(0, -4)}.js`
-    : id === "mixed-sketch"
-      ? "site/playground-r3f/mixed-sketch.js"
-      : id === "feedback-kaleid"
-        ? "site/playground/examples.js"
-        : "site/playground-r3f/example-ports.js";
+    : id === "feedback-kaleid"
+      ? "site/playground/examples.js"
+      : "site/playground-r3f/example-ports.js";
   return {
     id, label, technique, description, archive, source, reference,
     kind: id === "feedback-kaleid" ? "Hydra" : "JSX",
