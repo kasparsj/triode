@@ -14,7 +14,7 @@ import { createDisplacedMaterial, createHydraMaterial, createSignalGrid } from '
 import { observeSignalNodes } from '../../src/tsl/signal-node.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
-import { bindDrawing } from './cue-drawing.js';
+import { bindDrawing, bindTrail } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createCueParameters } from './cue-parameters.js';
 import { createCuePointer } from './cue-pointer.js';
@@ -781,6 +781,16 @@ export async function createSceneHost(runtime, onError) {
       if (output !== undefined && !runtime.o.includes(output)) throw new Error('Expected a Triode display output');
       job.display = { output };
     };
+    bindTrail(scope, runtime.o, (output, sample) => {
+      const [pass] = job.graphs.get(output).passes;
+      const draw = pass.draw;
+      pass.draw = (renderer, target, frame) => {
+        // The shader compiler treats dynamic input errors as fallbacks. Sample here
+        // so an invalid live fade can reject the staged frame.
+        sample(frame, job.finished);
+        draw(renderer, target, frame);
+      };
+    }, error => onError(cueError(error, 'Trail')));
     return scope;
   }
 

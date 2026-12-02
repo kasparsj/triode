@@ -17,16 +17,40 @@ export function bindDrawing(scope, outputs, renderGrid) {
       },
     };
   };
+}
 
+function validFade(value) {
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new RangeError('Trail fade must be a finite number from 0 to 1');
+  }
+  return value;
+}
+
+export function bindTrail(scope, outputs, attachSampler, report) {
   scope.trail = (source, { fade = 0.05 } = {}) => {
     if (!outputs.includes(source)) throw new TypeError('trail expects a source output');
-    if (typeof fade !== 'function' && !(Number.isFinite(fade) && fade >= 0 && fade <= 1)) {
-      throw new RangeError('trail fade must be a number from 0 to 1 or a live callback');
-    }
+    if (typeof fade !== 'function') validFade(fade);
     return {
       out(output = outputs[0]) {
         if (!outputs.includes(output)) throw new TypeError('trail expects a destination output');
-        scope.src(output).blend(scope.solid(0, 0, 0, 1), fade).layer(scope.src(source)).out(output);
+        if (source === output) throw new TypeError('trail needs different source and destination outputs');
+        let current;
+        const live = typeof fade === 'function';
+        scope.src(output).blend(scope.solid(0, 0, 0, 1), live ? () => current : fade)
+          .layer(scope.src(source)).out(output);
+        if (live) {
+          let reported = false;
+          attachSampler(output, (frame, published) => {
+            try {
+              current = validFade(fade(frame));
+              reported = false;
+            } catch (error) {
+              if (!published) throw error;
+              if (!reported) report(error);
+              reported = true;
+            }
+          });
+        }
       },
     };
   };

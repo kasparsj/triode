@@ -68,4 +68,4 @@ render(o0);
 trail(o1, { fade: 0.05 }).out(o2);
 ```
 
-The destination holds the trail history. A fade of `0` keeps previous marks and `1` clears them each frame. A callback such as `() => 0.02` can set fade live.
+Use different outputs for the source drawing and trail history. A fade of `0` keeps previous marks and `1` clears them each frame. A callback such as `() => 0.02` can set fade live. Its first samples must be finite numbers from `0` to `1` for the cue to publish. If the callback later fails, the trail keeps using its last valid fade and reports the error.

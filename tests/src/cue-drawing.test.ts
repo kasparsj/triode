@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { tslTransforms } from '../../src/tsl/transforms.js';
-import { bindDrawing } from '../../site/playground-r3f/cue-drawing.js';
+import { bindDrawing, bindTrail } from '../../site/playground-r3f/cue-drawing.js';
 
 function setup() {
   const outputs = ['o0', 'o1'].map(id => ({ id, setGraph: vi.fn() }));
@@ -29,13 +29,42 @@ it('maps one-dimensional loops and rectangular dot fields to the staged grid', (
   expect(grid).toHaveBeenCalledTimes(2);
 });
 
-it.each([0.05, () => 0.1])('builds the existing fade and layer graph for %s', fade => {
+it('builds the existing fade and layer graph for a constant fade', () => {
   const { scope, outputs: [history, drawing] } = setup();
+  bindTrail(scope, [history, drawing], vi.fn(), vi.fn());
+  const fade = 0.05;
   scope.trail(drawing, { fade }).out(history);
   const expected = scope.src(history).blend(scope.solid(0, 0, 0, 1), fade).layer(scope.src(drawing)).toGraph();
   expect(history.setGraph.mock.calls[0][0]).toEqual(expected);
-  expect(() => scope.trail(drawing, { fade: -1 }).out(history)).toThrow(/fade/);
+  expect(() => scope.trail(drawing, { fade: -1 }).out(history)).toThrow(/fade/i);
   expect(() => scope.trail({}).out(history)).toThrow(/source/);
   expect(() => scope.trail(drawing).out({})).toThrow(/destination/);
+  expect(() => scope.trail(history).out()).toThrow(/different/);
   expect(history.setGraph).toHaveBeenCalledTimes(1);
+});
+
+it('validates staged fade samples and keeps the last valid fade during playback', () => {
+  const { scope, outputs: [history, drawing] } = setup();
+  const attachSampler = vi.fn();
+  const report = vi.fn();
+  bindTrail(scope, [history, drawing], attachSampler, report);
+  scope.trail(drawing, {
+    fade: ({ time }: { time: number }) => {
+      if (time === 3) throw new Error('Bad fade');
+      return time / 2;
+    },
+  }).out(history);
+  const [output, sample] = attachSampler.mock.calls[0];
+  const blend = history.setGraph.mock.calls[0][0].operations.find(step => step.name === 'blend');
+  const read = blend.inputs.find(input => input.name === 'amount').value.evaluate;
+  expect(output).toBe(history);
+  expect(() => sample({ time: 3 }, false)).toThrow('Bad fade');
+  sample({ time: 1 }, false);
+  expect(read()).toBe(0.5);
+  sample({ time: 4 }, true);
+  sample({ time: 3 }, true);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(read()).toBe(0.5);
+  sample({ time: 0.5 }, true);
+  expect(read()).toBe(0.25);
 });

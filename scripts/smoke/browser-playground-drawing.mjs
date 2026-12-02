@@ -69,11 +69,14 @@ async function rehearse(backend) {
     assert.ok(caret >= 0);
     await editor.evaluate((field, at) => field.setSelectionRange(at, at), caret);
     const before = await status.textContent();
+    const revision = await status.getAttribute("data-source-revision");
     await editor.press(gesture);
-    await page.waitForFunction(({ before, invalid }) => {
-      const message = document.querySelector("#status").textContent;
-      return message !== before && (invalid ? /Eval|Draw|Runtime|Prepare|Parse/.test(message) : message.startsWith("Scene committed"));
-    }, { before, invalid }, { timeout: 8000 }).catch(async error => {
+    await page.waitForFunction(({ before, revision, invalid }) => {
+      const status = document.querySelector("#status");
+      const message = status.textContent;
+      const changed = message !== before || status.getAttribute("data-source-revision") !== revision;
+      return changed && (invalid ? /^(Eval|Draw|Runtime|Prepare|Parse):/.test(message) : message.startsWith("Scene committed"));
+    }, { before, revision, invalid }, { timeout: 8000 }).catch(async error => {
       throw new Error(marker + " — " + await status.textContent(), { cause: error });
     });
   }
@@ -116,6 +119,21 @@ async function rehearse(backend) {
   await run(source.replace("fade: .05", "fade: () => .8"), "trail(");
   const faded = await capture("fade", "dots", 8);
   assert.ok(faded.retainedEnergy < moved.retainedEnergy * .1, "old marks fade");
+  const workingTrail = source;
+  for (const [label, invalidTrail, message] of [
+    ["throwing-fade", 'trail(o1, { fade: () => { throw Error("bad fade"); } }).out(o2)', /bad fade/],
+    ["nan-fade", 'trail(o1, { fade: () => NaN }).out(o2)', /finite number from 0 to 1/],
+    ["oversized-fade", 'trail(o1, { fade: () => 1.5 }).out(o2)', /finite number from 0 to 1/],
+    ["aliased-trail", 'trail(o1, { fade: 1 }).out(o1)', /different source and destination/],
+  ]) {
+    await run(workingTrail.replace(/trail\(o1,[^\n]+/, invalidTrail), "trail(", "Alt+Enter", true);
+    assert.match(await status.textContent(), message);
+    const retained = await capture(label, "fade");
+    assert.deepEqual(retained.passes, faded.passes);
+    assert.equal(retained.scene, faded.scene);
+    assert.equal(retained.different, 0);
+  }
+  source = workingTrail;
   await run(source.replace('"dots", 100', '"dots", -1'), "draw(", "Alt+Enter", true);
   const rejected = await capture("rejected", "fade");
   assert.deepEqual(rejected.passes, faded.passes);
