@@ -1,10 +1,11 @@
 import { hookNames } from './cue-bindings.js';
 import {
-  createProgram, createSourceFile, flattenDiagnosticMessageText, forEachChild, isArrowFunction, isBinaryExpression,
-  isCallExpression, isClassDeclaration, isElementAccessExpression, isFunctionDeclaration, isFunctionExpression,
+  createProgram, createSourceFile, flattenDiagnosticMessageText, forEachChild, isArrayLiteralExpression,
+  isArrowFunction, isBinaryExpression, isBindingElement, isComputedPropertyName,
+  isCallExpression, isClassDeclaration, isElementAccessExpression, isExpressionStatement, isFunctionDeclaration, isFunctionExpression,
   isIdentifier, isJsxAttribute,
-  isObjectLiteralExpression, isParenthesizedExpression, isPropertyAccessExpression,
-  isPropertyAssignment, isShorthandPropertyAssignment, isSpreadAssignment, isStringLiteralLike, isVariableDeclaration,
+  isNumericLiteral, isObjectBindingPattern, isObjectLiteralExpression, isParenthesizedExpression, isPropertyAccessExpression,
+  isPropertyAssignment, isShorthandPropertyAssignment, isSpreadAssignment, isStringLiteral, isStringLiteralLike, isVariableDeclaration,
   isVariableStatement,
   JsxEmit, NodeFlags, ScriptKind, ScriptTarget, SymbolFlags, SyntaxKind, transpileModule,
 } from 'typescript';
@@ -80,6 +81,57 @@ function transformTextureReaders(text) {
   if (!calls.length) return text;
 
   const checker = cueChecker(parsed, text);
+  function constantValue(value, matches, seen = new Set()) {
+    while (value && isParenthesizedExpression(value)) value = value.expression;
+    if (!value) return;
+    if (matches(value)) return value;
+    if (!isIdentifier(value)) return;
+    const binding = value.parent && isShorthandPropertyAssignment(value.parent) && value.parent.name === value
+      ? checker.getShorthandAssignmentValueSymbol(value.parent)?.valueDeclaration
+      : checker.getSymbolAtLocation(value)?.valueDeclaration;
+    if (!binding || !isVariableDeclaration(binding) || !(binding.parent.flags & NodeFlags.Const) || seen.has(binding)) return;
+    seen.add(binding);
+    return constantValue(binding.initializer, matches, seen);
+  }
+  const literalCollection = value => constantValue(value, node =>
+    isArrayLiteralExpression(node) || isObjectLiteralExpression(node));
+  function literalKey(node) {
+    if (!node) return;
+    if (isStringLiteralLike(node)) return node.text;
+    if (isNumericLiteral(node)) return String(Number(node.text));
+  }
+  function memberPath(node) {
+    const path = [];
+    while (node.parent?.expression === node) {
+      const { parent } = node;
+      if (isPropertyAccessExpression(parent) && isIdentifier(parent.name)) path.push(parent.name.text);
+      else if (isElementAccessExpression(parent)) {
+        const key = literalKey(parent.argumentExpression);
+        if (key === undefined) break;
+        path.push(key);
+      } else if (!isParenthesizedExpression(parent)) break;
+      node = parent;
+    }
+    return path;
+  }
+  function memberValue(collection, key) {
+    if (isArrayLiteralExpression(collection)) {
+      return String(Number(key)) === key ? collection.elements[Number(key)] : undefined;
+    }
+    const property = collection.properties.findLast(property => {
+      const { name } = property;
+      return name && (isIdentifier(name) ? name.text : literalKey(name)) === key;
+    });
+    if (property && isPropertyAssignment(property)) return property.initializer;
+    if (property && isShorthandPropertyAssignment(property)) return property.name;
+  }
+  function isTslExpression(node) {
+    if (!node) return false;
+    if (isParenthesizedExpression(node) || isCallExpression(node) || isPropertyAccessExpression(node)) {
+      return isTslExpression(node.expression);
+    }
+    return isIdentifier(node) && node.text === 'TSL' && !checker.getSymbolAtLocation(node)?.valueDeclaration;
+  }
   function callbackFor(definition, seen = new Set()) {
     if (seen.has(definition)) return definition;
     seen.add(definition);
@@ -102,11 +154,13 @@ function transformTextureReaders(text) {
     }
     return definition;
   }
-  const insertions = [];
+  const registrations = [];
+  const marked = new Set();
   for (const call of calls) {
     if (checker.getSymbolAtLocation(call.expression)?.valueDeclaration) continue;
     const [definition] = call.arguments;
     const seen = new Set();
+    const seenNodes = new Set();
     const readers = new Set();
     function trace(node) {
       if (isIdentifier(node)) {
@@ -115,16 +169,44 @@ function transformTextureReaders(text) {
           ? checker.getShorthandAssignmentValueSymbol(parent)
           : checker.getSymbolAtLocation(node);
         const binding = symbol?.valueDeclaration;
-        if (binding && binding.getSourceFile() === parsed && !seen.has(binding)) {
-          seen.add(binding);
-          if (checker.resolveName(node.text, call, SymbolFlags.Value, false) === symbol) {
-            readers.add(node.getText(parsed));
-            if (isFunctionDeclaration(binding)) trace(binding);
-            if (isVariableDeclaration(binding) && binding.initializer) {
-              const { initializer } = binding;
-              if (isArrowFunction(initializer) || isFunctionExpression(initializer) || isIdentifier(initializer)) {
-                trace(initializer);
+        if (binding && binding.getSourceFile() === parsed &&
+            checker.resolveName(node.text, call, SymbolFlags.Value, false) === symbol) {
+          const name = node.getText(parsed);
+          const initializer = isVariableDeclaration(binding) ? binding.initializer : undefined;
+          const tsl = initializer && (binding.parent.flags & NodeFlags.Const) && isTslExpression(initializer);
+          let collection = literalCollection(node);
+          if (collection) {
+            const path = memberPath(node);
+            let inspect = '';
+            for (const [index, key] of path.entries()) {
+              const value = memberValue(collection, key);
+              collection = literalCollection(value);
+              if (collection) {
+                if (index < path.length - 1) marked.add(collection);
+                continue;
               }
+              const shader = constantValue(value, isTslExpression);
+              if (shader) {
+                path.length = index + 1;
+                inspect = ', true';
+                marked.add(shader);
+                if (!seenNodes.has(shader)) {
+                  seenNodes.add(shader);
+                  trace(shader);
+                }
+              }
+              break;
+            }
+            if (path.length) readers.add(`[() => ${name}, ${JSON.stringify(path)}${inspect}]`);
+          } else {
+            readers.add(tsl ? `[() => ${name}, void 0, true]` : `[() => ${name}]`);
+          }
+          if (!seen.has(binding)) {
+            seen.add(binding);
+            if (isFunctionDeclaration(binding)) trace(binding);
+            if (initializer && (tsl || isArrowFunction(initializer) ||
+                isFunctionExpression(initializer) || isIdentifier(initializer))) {
+              trace(initializer);
             }
           }
         }
@@ -132,10 +214,28 @@ function transformTextureReaders(text) {
       forEachChild(node, trace);
     }
     trace(callbackFor(definition));
-    if (readers.size) insertions.push([
-      definition.end, `, [${[...readers].map(name => `() => ${name}`).join(', ')}]`,
-    ]);
+    if (readers.size) registrations.push([definition.end, `, [${[...readers].join(', ')}]`]);
   }
+  const insertions = [];
+  let markerArgument = '';
+  if (marked.size) {
+    let mark = '__cueMarkTextureLiteral';
+    let containers = '__cueTextureLiterals';
+    while (text.includes(mark) || text.includes(containers)) {
+      mark += '_';
+      containers += '_';
+    }
+    const entry = parsed.statements.find(statement =>
+      !isExpressionStatement(statement) || !isStringLiteral(statement.expression));
+    insertions.push([entry.getStart(parsed), `const ${containers} = [];
+const ${mark} = value => { ${containers}[${containers}.length] = value; return value; };
+`]);
+    for (const literal of marked) {
+      insertions.push([literal.getStart(parsed), `${mark}(`], [literal.end, ')']);
+    }
+    markerArgument = `, ${containers}`;
+  }
+  for (const [offset, readers] of registrations) insertions.push([offset, readers + markerArgument]);
   for (const [offset, insertion] of insertions.sort(([a], [b]) => b - a)) {
     text = text.slice(0, offset) + insertion + text.slice(offset);
   }
@@ -263,7 +363,8 @@ export function cueParameterFootprints(source, range, destinations) {
   if (parsed.parseDiagnostics.length) return plan;
   const checker = cueChecker(parsed, text);
   const aliases = new Set();
-  const aliasInitializers = new Set();
+  const resolvedInitializers = new Set();
+  const parameterPatterns = new Set();
   function bindingFor(node) {
     return isShorthandPropertyAssignment(node.parent) && node.parent.name === node
       ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
@@ -273,12 +374,17 @@ export function cueParameterFootprints(source, range, destinations) {
     return declaration ? aliases.has(declaration) : node.text === 'params';
   }
   function findAliases(node) {
-    if (isVariableDeclaration(node) && (node.parent.flags & NodeFlags.Const)) {
+    if (isVariableDeclaration(node)) {
       let initializer = node.initializer;
       while (initializer && isParenthesizedExpression(initializer)) initializer = initializer.expression;
-      if (isIdentifier(node.name) && initializer && isIdentifier(initializer) && isParamBinding(initializer)) {
-        aliases.add(node);
-        aliasInitializers.add(initializer);
+      if (initializer && isIdentifier(initializer) && isParamBinding(initializer)) {
+        if (isObjectBindingPattern(node.name)) {
+          parameterPatterns.add(node.name);
+          resolvedInitializers.add(initializer);
+        } else if (isIdentifier(node.name) && (node.parent.flags & NodeFlags.Const)) {
+          aliases.add(node);
+          resolvedInitializers.add(initializer);
+        }
       }
     }
     forEachChild(node, findAliases);
@@ -288,35 +394,51 @@ export function cueParameterFootprints(source, range, destinations) {
   const admittedOutputs = [...destinations].filter(name => outputName.test(name));
   const declarations = new Map();
   const blocks = new Map();
-  const statements = parsed.statements.flatMap(node => isVariableStatement(node) ? [...node.declarationList.declarations] : [node]).map(node => {
+  function declarationsOf(node) {
+    if (!isVariableStatement(node)) return [node];
+    return node.declarationList.declarations.flatMap(declaration => parameterPatterns.has(declaration.name)
+      ? [...declaration.name.elements] : [declaration]);
+  }
+  const statements = parsed.statements.flatMap(declarationsOf).map(node => {
     const footprint = readDestinations('', parsed, node);
     const outputs = footprint.unknown ? admittedOutputs : [...footprint.destinations].filter(name => outputName.test(name));
     const block = boundaries.findLastIndex(({ end }) => end <= node.getStart(parsed));
     if (!blocks.has(block)) blocks.set(block, new Set());
     for (const output of outputs) blocks.get(block).add(output);
-    const info = { block, outputs, names: new Set(), references: new Set(), computed: new Set(), opaque: false };
+    const info = { block, outputs, names: new Set(), references: new Set(), computed: new Set(), opaque: false,
+      parameterBinding: isBindingElement(node) };
     function declare(name) {
       if (isIdentifier(name)) declarations.set(bindingFor(name), info);
       else for (const element of name.elements) if (element.name) declare(element.name);
     }
-    if (isVariableDeclaration(node)) declare(node.name);
+    if (isVariableDeclaration(node) || isBindingElement(node)) declare(node.name);
     if ((isFunctionDeclaration(node) || isClassDeclaration(node)) && node.name) declare(node.name);
+    function recordKey(key) {
+      if (isStringLiteralLike(key) || isNumericLiteral(key)) info.names.add(key.text);
+      else {
+        const id = computed.length;
+        info.computed.add(id);
+        computed.push({ id, start: key.getStart(parsed), end: key.end });
+      }
+    }
     function visit(child, parent) {
+      if (isBindingElement(child) && parameterPatterns.has(child.parent)) {
+        const key = child.propertyName ?? child.name;
+        if (child.dotDotDotToken) info.opaque = true;
+        else if (isComputedPropertyName(key)) recordKey(key.expression);
+        else if (isIdentifier(key) || isStringLiteralLike(key) || isNumericLiteral(key)) info.names.add(key.text);
+        else info.opaque = true;
+      }
       if (isIdentifier(child)) {
-        const propertyName = parent?.name === child &&
-          (isPropertyAccessExpression(parent) || isPropertyAssignment(parent) || isJsxAttribute(parent));
-        if (!propertyName && !aliasInitializers.has(child) && isParamBinding(child)) {
+        const propertyName = (parent?.name === child &&
+          (isPropertyAccessExpression(parent) || isPropertyAssignment(parent) || isJsxAttribute(parent))) ||
+          (isBindingElement(parent) && parent.propertyName === child);
+        if (!propertyName && !resolvedInitializers.has(child) && isParamBinding(child)) {
           if (parent && isPropertyAccessExpression(parent) && parent.expression === child) {
             info.names.add(parent.name.text);
           } else if (parent && isElementAccessExpression(parent) && parent.expression === child &&
             parent.argumentExpression) {
-            const key = parent.argumentExpression;
-            if (isStringLiteralLike(key)) info.names.add(key.text);
-            else {
-              const id = computed.length;
-              info.computed.add(id);
-              computed.push({ id, start: key.getStart(parsed), end: key.end });
-            }
+            recordKey(parent.argumentExpression);
           } else if (!aliases.has(parent)) info.opaque = true;
         } else if (!propertyName) {
           const symbol = bindingFor(child);
@@ -352,10 +474,12 @@ export function cueParameterFootprints(source, range, destinations) {
     }
     trace(statement);
   }
+  const referenced = new Set(statements.flatMap(statement => [...statement.references]
+    .map(symbol => declarations.get(symbol)).filter(declaration => declaration && declaration !== statement)));
   for (const statement of statements) {
     // Mutations and dynamic aliases may hide a declaration's readers. Keep
     // those reads within the authored block when it declares outputs.
-    if (traced.has(statement)) continue;
+    if (traced.has(statement) || (statement.parameterBinding && !referenced.has(statement))) continue;
     const outputs = blocks.get(statement.block);
     attribute(statement, outputs.size ? outputs : admittedOutputs);
   }

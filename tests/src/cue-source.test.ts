@@ -59,7 +59,8 @@ render(o1);`);
 
 it('records each computed access at its own site without evaluating its key twice', () => {
   const source = `const values = params;
-solid(values[key('side')]).out(o0);
+const { [key('side')]: width } = values;
+solid(width).out(o0);
 
 solid(params[key('speed')]).out(o1);`;
   const plan = analysis(source);
@@ -77,4 +78,27 @@ solid(params[key('speed')]).out(o1);`;
   expect(writes).toEqual(new Map([['o0', 50], ['o1', 1.5]]));
   expect([...plan.footprints.get('o0').computed].map(site => record.get(site))).toEqual(['side']);
   expect([...plan.footprints.get('o1').computed].map(site => record.get(site))).toEqual(['speed']);
+});
+
+it('gives each destructured parameter its own output dependency', () => {
+  const readers = footprints(`const values = params;
+const { side, speed: rate = params.defaultRate, unused: ignored = 1, ...look } = values;
+solid(side / 100).out(o0);
+
+solid(rate / 2).out(o1);
+
+solid(look.tint).out(o2);`);
+  expect(readers.get('o0')).toEqual({ names: new Set(['side']), computed: new Set(), opaque: false });
+  expect(readers.get('o1')).toEqual({ names: new Set(['speed', 'defaultRate']), computed: new Set(), opaque: false });
+  expect(readers.get('o2')).toEqual({ names: new Set(), computed: new Set(), opaque: true });
+});
+
+it('keeps the independent speed cue separate from ordinary side destructuring', () => {
+  const readers = footprints(`const { side } = params;
+solid(side / 100).out(o0);
+
+solid(params.speed / 2).out(o1);
+render(o1);`);
+  expect(readers.get('o0')).toEqual({ names: new Set(['side']), computed: new Set(), opaque: false });
+  expect(readers.get('o1')).toEqual({ names: new Set(['speed']), computed: new Set(), opaque: false });
 });

@@ -482,8 +482,9 @@ export async function createSceneHost(runtime, onError) {
     job.provisionalTextures.add(target);
   }
 
-  function readFunctionTextures(job, { readBindings }, readers) {
-    for (const read of readBindings ?? []) {
+  function readFunctionTextures(job, { readBindings, literalContainers }, readers) {
+    let visitNode;
+    for (const [read, path, inspectNode] of readBindings ?? []) {
       let value;
       try { value = read(); }
       catch (error) {
@@ -491,7 +492,20 @@ export async function createSceneHost(runtime, onError) {
         if (error instanceof ReferenceError) continue;
         throw error;
       }
+      for (const [index, key] of (path ?? []).entries()) {
+        if (scopedDataTextures.has(value)) break;
+        // A nested member may have been replaced with an arbitrary object since the literal was created.
+        if (value === null || typeof value !== 'object' || (index && !literalContainers?.includes(value))) {
+          value = undefined;
+          break;
+        }
+        value = Object.getOwnPropertyDescriptor(value, key)?.value;
+      }
       holdDataTexture(job, value, readers);
+      if (inspectNode && (!path || literalContainers?.includes(value)) && value instanceof THREE.Node) {
+        visitNode ??= readTextureNodes(job, readers);
+        visitNode(value);
+      }
     }
   }
 
@@ -689,7 +703,7 @@ export async function createSceneHost(runtime, onError) {
       },
     ]));
     let registry;
-    scope.setFunction = (definition, readBindings) => {
+    scope.setFunction = (definition, readBindings, literalContainers) => {
       claim('registry');
       if (!registry) {
         registry = createSignalFactory([...runtime.generator.registry.values()], {
@@ -714,6 +728,7 @@ export async function createSceneHost(runtime, onError) {
       const registered = { ...definition, node: (...args) => node(...args) };
       const resources = {
         targets: job.targets, dataTextures: new Set(), readBindings: Array.isArray(readBindings) ? readBindings : null,
+        literalContainers: Array.isArray(literalContainers) ? literalContainers : null,
       };
       readFunctionTextures(job, resources);
       functionTextures.set(registered.node, resources);
@@ -873,6 +888,7 @@ export async function createSceneHost(runtime, onError) {
         for (const resources of job.functionRegistrations) {
           readFunctionTextures(job, resources, resources.dataTextures);
           resources.readBindings = null;
+          resources.literalContainers = null;
         }
         await Promise.all([
           ...job.textureChecks,

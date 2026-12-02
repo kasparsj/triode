@@ -508,6 +508,40 @@ ${original.replace(spinNode, "<FrameFixture />" + spinNode)}`;
   await fullCue("solid(0.15).out(o1);", "Scene committed");
   assert.equal(await page.evaluate(() => window.transformTextureDisposals), 1);
 
+  const groupedTransform = [
+    "const images = { maps: [",
+    "  dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 }),",
+    "  dataTexture(new Uint8Array([255, 0, 0, 255]), { width: 1, height: 1 }),",
+    "] };",
+    "window.groupedTextureDisposals = [0, 0];",
+    "images.maps.forEach((image, i) => image.addEventListener('dispose', () => window.groupedTextureDisposals[i]++));",
+    "setFunction({ name: 'groupedSource', type: 'src', inputs: [], node: uv => TSL.texture(images.maps[0], uv) });",
+  ].join("\n");
+  await fullCue(groupedTransform, "Scene committed");
+  assert.deepEqual(await page.evaluate(() => window.groupedTextureDisposals), [0, 1]);
+  await fullCue("groupedSource().out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 1, 0, 1]);
+  await fullCue("setFunction({ name: 'groupedSource', type: 'src', node: () => TSL.vec4(1, 0, 0, 1) });", "Scene committed");
+  assert.deepEqual(await page.evaluate(() => window.groupedTextureDisposals), [0, 1]);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.deepEqual(await page.evaluate(() => window.groupedTextureDisposals), [1, 1]);
+
+  const sampledTransform = [
+    "const image = dataTexture(new Uint8Array([0, 0, 255, 255]), { width: 1, height: 1 });",
+    "const sample = TSL.texture(image);",
+    "window.sampledTextureDisposals = 0;",
+    "image.addEventListener('dispose', () => window.sampledTextureDisposals++);",
+    "setFunction({ name: 'sampledSource', type: 'src', inputs: [], node: uv => sample.sample(uv) });",
+  ].join("\n");
+  await fullCue(sampledTransform, "Scene committed");
+  assert.equal(await page.evaluate(() => window.sampledTextureDisposals), 0);
+  await fullCue("sampledSource().out(o1); render(o1);", "Scene committed");
+  assert.deepEqual(await directSample(1), [0, 0, 1, 1]);
+  await fullCue("setFunction({ name: 'sampledSource', type: 'src', node: () => TSL.vec4(1, 0, 0, 1) });", "Scene committed");
+  assert.equal(await page.evaluate(() => window.sampledTextureDisposals), 0);
+  await fullCue("solid(0.15).out(o1);", "Scene committed");
+  assert.equal(await page.evaluate(() => window.sampledTextureDisposals), 1);
+
   const background = [
     "const image = dataTexture(new Uint8Array([0, 255, 0, 255]), { width: 1, height: 1 });",
     "window.backgroundTexture = image;",
