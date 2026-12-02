@@ -2,13 +2,12 @@ import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
 import { compileCue, cueDestinations } from "./cue-source.js";
 import { editorExamples } from "./example-ports.js";
-import { mixedSketch } from "./mixed-sketch.js";
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const evaluate = new AsyncFunction("scope", "source", "with (scope) { return eval(source); }");
 
 export function mountGalleryStage(frame, id, onError) {
-  const example = [mixedSketch, ...editorExamples].find((preset) => preset.id === id);
+  const example = editorExamples.find((preset) => preset.id === id);
   if (!example) throw new Error("Unknown gallery preset");
 
   const canvas = document.createElement("canvas");

@@ -178,9 +178,9 @@ const assertSpin = async (before, speed) => {
   await waitForFrames();
   const after = await read();
   const rate =
-    (after.outputs[2].rotation - before.outputs[2].rotation) /
+    (after.outputs[0].rotation - before.outputs[0].rotation) /
     (after.time - before.time);
-  assert.ok(Math.abs(rate - speed) < 0.001, String(rate));
+  assert.ok(Math.abs(rate - speed * 60) < 0.001, String(rate));
 };
 const assertSamePasses = (before, after) => {
   assert.deepEqual(
@@ -190,22 +190,23 @@ const assertSamePasses = (before, after) => {
 };
 
 async function checkDraft() {
-  const rendering = await open("mixed-sketch");
+  const spinY = numeric("Spin Y");
+  const rendering = await open("textured-box-jsx");
   console.log("Playground renderer", JSON.stringify(rendering));
   const initial = await read();
   const draft = "window.parameterDraftExecuted = true; solid(0, 1, 0).out(o1);";
   await waitForFrames();
-  assert.ok((await read()).outputs[2].rotation > initial.outputs[2].rotation);
+  assert.ok((await read()).outputs[0].rotation > initial.outputs[0].rotation);
   await editor.fill(draft);
-  await spin.fill("0");
+  await spinY.fill("0");
   const paused = await read();
   await assertSpin(paused, 0);
   assertSamePasses(initial, paused);
-  assert.equal(paused.outputs[2].mesh, initial.outputs[2].mesh);
-  assert.equal(paused.outputs[2].commit, initial.outputs[2].commit);
+  assert.equal(paused.outputs[0].mesh, initial.outputs[0].mesh);
+  assert.equal(paused.outputs[0].commit, initial.outputs[0].commit);
 
-  await spin.evaluate((number) => {
-    for (const value of ["1", "2", "", "9", "4", "4"]) {
+  await spinY.evaluate((number) => {
+    for (const value of ["0.01", "0.02", "", "0.09", "0.04", "0.04"]) {
       number.value = value;
       number.dispatchEvent(new window.Event("input", { bubbles: true }));
     }
@@ -213,14 +214,14 @@ async function checkDraft() {
   const burst = await read();
   assert.equal(burst.attempts.length, 1);
   assertSamePasses(paused, burst);
-  await assertSpin(burst, 4);
+  await assertSpin(burst, 0.04);
   await page.waitForURL(
-    (href) => href.searchParams.get("params") === '{"spin":4}',
+    (href) => href.searchParams.get("params") === '{"spinY":0.04}',
   );
-  await spin.fill("");
-  assert.equal(await spin.inputValue(), "");
-  await spin.press("Tab");
-  assert.equal(await spin.inputValue(), "4");
+  await spinY.fill("");
+  assert.equal(await spinY.inputValue(), "");
+  await spinY.press("Tab");
+  assert.equal(await spinY.inputValue(), "0.04");
   assert.equal(await editor.inputValue(), draft);
   assert.equal(
     await page.evaluate(() => window.parameterDraftExecuted),
@@ -230,9 +231,9 @@ async function checkDraft() {
   await page.reload();
   await status("Shared sketch loaded");
   assert.equal(await editor.inputValue(), draft);
-  assert.equal(await spin.inputValue(), "4");
-  await spin.fill("3");
-  await pending("Spin");
+  assert.equal(await spinY.inputValue(), "0.04");
+  await spinY.fill("0.03");
+  await pending("Spin Y");
   assert.equal((await read()).attempts.length, 0);
   assert.equal(
     await page.evaluate(() => window.parameterDraftExecuted),
@@ -247,48 +248,53 @@ async function checkDraft() {
 }
 
 async function checkStagedReaders() {
-  await open("mixed-sketch");
+  const spinY = numeric("Spin Y");
+  await open("textured-box-jsx");
   const stock = await editor.inputValue();
+  // Give an unrelated output a real graph to retain through both scene edits.
+  await editor.fill(stock + "\n\nsolid(0.2, 0.4, 0.6).out(o1);");
+  await runBlock("solid(");
+  await status("Scene committed (2)");
   for (const { noise, speed, fail, outcome } of [
-    { noise: 2, speed: 1.8, fail: false, outcome: "Scene committed (2)" },
-    { noise: 3, speed: 0.6, fail: true, outcome: "parameter fixture failure" },
+    { noise: 2, speed: 0.03, fail: false, outcome: "Scene committed (3)" },
+    { noise: 3, speed: 0.01, fail: true, outcome: "parameter fixture failure" },
   ]) {
     const before = await read();
     await page.evaluate(
       (reject) => window.parameterProbe.holdNext(reject),
       fail,
     );
-    await editor.fill(stock.replace("noise(1)", `noise(${noise})`));
+    await editor.fill(stock.replace("noise(params.noiseScale)", `noise(${noise})`));
     await runBlock(`noise(${noise})`);
     await page.waitForFunction(
       (index) => window.parameterProbe.inspect().attempts[index]?.prepared,
       before.attempts.length,
     );
     await status("Preparing cue");
-    await spin.fill(String(speed));
+    await spinY.fill(String(speed));
     const staged = await read();
     assertSamePasses(before, staged);
-    assert.equal(staged.outputs[2].liveParams.spin, speed);
+    assert.equal(staged.outputs[0].liveParams.spinY, speed);
     await assertSpin(staged, speed);
     await page.evaluate(() => window.releaseParameter());
     await status(outcome);
     const settled = await read();
     assert.deepEqual(settled.outputs[1].passes, before.outputs[1].passes);
-    assert.equal(settled.outputs[2].liveParams.spin, speed);
+    assert.equal(settled.outputs[0].liveParams.spinY, speed);
     if (fail) {
       assertSamePasses(before, settled);
-      assert.equal(settled.outputs[2].commit, before.outputs[2].commit);
+      assert.equal(settled.outputs[0].commit, before.outputs[0].commit);
     } else {
-      assert.notEqual(settled.outputs[2].commit, before.outputs[2].commit);
+      assert.notEqual(settled.outputs[0].commit, before.outputs[0].commit);
     }
     await assertSpin(settled, speed);
   }
   const retained = await read();
-  await spin.fill("1.2");
+  await spinY.fill("0.02");
   const changed = await read();
   assertSamePasses(retained, changed);
-  assert.equal(changed.outputs[2].liveParams.spin, 1.2);
-  await assertSpin(changed, 1.2);
+  assert.equal(changed.outputs[0].liveParams.spinY, 0.02);
+  await assertSpin(changed, 0.02);
   console.log(
     "The live spin reader stayed active through a successful edit and a rejected edit.",
   );
