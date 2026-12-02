@@ -30,7 +30,7 @@ In Repeat Plane, `flipY: false` keeps the supplied byte order. The first row sta
 
 Squares Sky and Scrolling Dots Storm clamp their coordinate textures at the edges and sample the nearest byte. Terrain Displacement samples both published buffers with linear filtering and clamped edges. It flips the mesh's V coordinate for both buffers so paint and relief line up.
 
-Terrain Displacement starts with the painted band. Select Original dots and run the color cue to use the 500 × 500 source pattern. Instanced Columns starts with Shaded landscape. Select City and run the scene cue to work on the original two-noise rule.
+Terrain Displacement starts with the painted band. Select Original dots and run the color cue to use the 500 × 500 source pattern. The default height cue uses `staticTexture: true` so Terrain can cache its shadow. Publish a time-varying height cue with `.out(o2)` to update the shadow as it plays. Instanced Columns starts with Shaded landscape. Select City and run the scene cue to work on the original two-noise rule.
 
 For an embedded signal-only patch, use the non-global runtime.
 

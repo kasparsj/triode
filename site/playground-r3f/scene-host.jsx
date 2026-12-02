@@ -631,7 +631,7 @@ export async function createSceneHost(runtime, onError) {
           const output = normalized.output ?? chain.factory.defaultOutput;
           if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode output');
           claim(output.label);
-          const { seedFrom, ...settings } = { ...chain.options, ...normalized.options };
+          const { seedFrom, staticTexture, ...settings } = { ...chain.options, ...normalized.options };
           if (settings.renderTarget) {
             throw new Error('Cue contains an unmanaged render target or scene');
           }
@@ -647,6 +647,7 @@ export async function createSceneHost(runtime, onError) {
           const functionReaders = new Set();
           watchSignalTextures(job, signal, chain.factory.registry, textures, functionReaders);
           const graph = output.prepareGraph(signal, settings, chain.factory.registry);
+          if (staticTexture === true) for (const pass of graph.passes) pass.staticTexture = true;
           setGraph(job, output, { ...graph, textures, functionReaders, seedFrom });
           return chain;
         };

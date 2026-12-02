@@ -346,6 +346,7 @@ try {
     page, site, "dots-storm-jsx", {}, "Scene committed", "dots-first-candidate",
     { frames: 1, dimensions: lineArchive.image.dimensions },
   );
+  assert.equal(await page.locator("#param-colorScale").getAttribute("max"), "480");
   function countBlueDots({ pixels }) {
     let count = 0;
     for (let offset = 0; offset < pixels.length; offset += 4) {
@@ -410,6 +411,7 @@ try {
 
   await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
     { dimensions: lineArchive.image.dimensions });
+  assert.equal(await page.locator("#param-heightMin").getAttribute("max"), "0");
   const retainedOutputCamera = (slot) => page.evaluate((slot) => {
     const { camera } = window.fixtureRuntime.o[slot].passes[0];
     return { position: camera.position.toArray(), zoom: camera.zoom };
@@ -428,9 +430,12 @@ try {
   const terrainTextureCamera = await retainedOutputCamera(1);
   assert.deepEqual(terrainTextureCamera, { position: [0, 0, 1], zoom: 1 },
     "Terrain bakes the color map from its own pose after switching from Columns");
+  await page.evaluate(() => { window.parityTerrainPass = window.fixtureRuntime.o[0].passes[0]; });
   await cue("renderScene(<mesh><planeGeometry /><DisplacedMaterial source={null} amount={1} /></mesh>, o0);",
     "Control+Shift+Enter", "JSX:");
   assert.match(await page.locator("#error").textContent(), /DisplacedMaterial source must be a texture or output/);
+  assert.equal(await page.evaluate(() => window.fixtureRuntime.o[0].passes[0] === window.parityTerrainPass), true,
+    "A malformed displaced material leaves the published plane pass intact");
   assert.deepEqual(await retainedOutputCamera(1), terrainTextureCamera,
     "A malformed displaced material leaves the last committed color output intact");
 

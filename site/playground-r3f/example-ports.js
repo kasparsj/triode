@@ -145,19 +145,33 @@ renderScene(<>
     colorSignal={originalDots ? solid(0, 0, 1) : solid(0.06, 0.34, 1, 1)} />
 </>, o1, { cameraPosition: [0, 0, 1], orthographic: originalDots ? "viewport" : "texture", staticScene: true });
 
-fbm(params.noiseScale, [0.5, -2, 0]).out(o2);
+fbm(params.noiseScale, [0.5, -2, 0]).out(o2, { staticTexture: true });
 
 const wireframe = Boolean(params.wireframe);
 const segments = wireframe ? Math.ceil(params.detail / 3) : params.detail;
+const sun = React.createRef();
+function HeightShadows() {
+  const previous = React.useRef();
+  useFrame(() => {
+    const shadow = sun.current?.shadow;
+    const passes = o2.passes;
+    if (!shadow || passes === previous.current) return;
+    previous.current = passes;
+    shadow.autoUpdate = !(passes.length === 1 && passes[0].staticTexture);
+    if (!shadow.autoUpdate) shadow.needsUpdate = true;
+  });
+  return null;
+}
 renderScene(
   <>
     <color attach="background" args={[0.4, 0.46, 0.73]} />
     <ambientLight color={[0.26, 0.23, 0.16]} intensity={0.5} />
     <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
-    <directionalLight position={[4, 4, 0]} intensity={1.4} castShadow
+    <directionalLight ref={sun} position={[4, 4, 0]} intensity={1.4} castShadow
       shadow-mapSize={[512, 512]} shadow-bias={-0.0002}
       shadow-camera-left={-2} shadow-camera-right={2}
       shadow-camera-top={2} shadow-camera-bottom={-2} />
+    <HeightShadows />
     <mesh position={[0, -0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
       <planeGeometry args={[20, 20]} />
       <meshLambertMaterial color={[1, 1, 1]} />
@@ -286,7 +300,7 @@ renderScene(
 render(o0);
 `, {
     count: { max: 50000, value: 50000 },
-    heightMin: { label: 'Low Field Min', min: -5, value: -2 },
+    heightMin: { label: 'Low Field Min', min: -5, max: 0, value: -2 },
     heightMax: { value: 5 },
     noiseScale: { value: 1 },
     width: { value: 0.02 },
@@ -448,7 +462,7 @@ const fade = () => 0.6 * Math.sqrt(0.2 - trail());
 src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
 
 render(o2);
-`, { grid: { value: 40 }, dotSize: { value: 5 }, colorScale: { step: 1, value: 480 }, trail: { value: 0.12 } }),
+`, { grid: { value: 40 }, dotSize: { value: 5 }, colorScale: { max: 480, step: 1, value: 480 }, trail: { value: 0.12 } }),
   port('repeat-plane', `
 const size = Math.floor(params.texSize);
 let seed = 134;
