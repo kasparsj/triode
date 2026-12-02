@@ -645,7 +645,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, PointerFollow,
-      Stack, Circle, Place, writeInstances, WalkCamera, useHeightSurface,
+      Stack, Circle, Place, writeInstances,
     });
     function claim(destination) {
       lease.claim(destination);
@@ -656,6 +656,7 @@ export async function createSceneHost(runtime, onError) {
       claim(output.label);
       return liveParameters.declare(job, output, name, job.params ?? scope.params);
     };
+    Object.assign(scope, { WalkCamera, useHeightSurface });
     scope.deformHeight = (rule) => {
       if (typeof rule !== 'function') throw new TypeError('Expected a height callback');
       return {
