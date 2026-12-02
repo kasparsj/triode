@@ -1,6 +1,6 @@
 import { Signal } from '../../src/graph/index.js';
 
-export function bindDrawing(scope, outputs, renderGrid) {
+export function bindDrawing(scope, outputs, renderDrawing) {
   scope.draw = (style, count, { position, size = 1, color = scope.solid(1, 1, 1) } = {}) => {
     if (style !== 'loop' && style !== 'dots') throw new TypeError('draw expects "loop" or "dots"');
     const dimensions = Array.isArray(count) ? count : [count, 1];
@@ -11,9 +11,11 @@ export function bindDrawing(scope, outputs, renderGrid) {
     }
     if (!(position instanceof Signal)) throw new TypeError('draw expects a position signal');
     const [width, height] = dimensions;
+    const loop = style === 'loop';
     return {
       out(output = outputs[0]) {
-        renderGrid({ style, width, height, positionSignal: position, size, colorSignal: color }, output);
+        if (loop) renderDrawing('path', { count: width, closed: true, position, color }, output);
+        else renderDrawing('points', { width, height, position, size, color }, output);
       },
     };
   };
