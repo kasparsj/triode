@@ -501,9 +501,7 @@ render(o0);`,
 src(dataTexture(y, { width: 50, height: 50, filter: "nearest", wrap: "clamp", flipY: false })).out(o1);
 
 const position = solid(noise(100).map(-1, 1, 0, 1), src(o1).x);
-renderScene(<PointField width={20} height={20} position={position}
-  size={noise().mult(10)} color={cnoise(1000, 0.1).brightness()} />,
-  o2, { orthographic: "viewport" });
+draw("dots", [20, 20], { position, size: noise().mult(10), color: cnoise(1000, 0.1).brightness() }).out(o2);
 
 solid(0).layer(src(o2)).scrollY(0, -0.1).out(o0);
 
@@ -516,7 +514,7 @@ render(o0);`,
     params: [],
     code: `const pos = solid(noise(1, 0.03).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1))
 const size = noise(0.4).map(-1, 1, 1, 10)
-renderScene(<PointField width={50} height={50} position={pos} size={size} color={cnoise(1000)} />, o1, { orthographic: "viewport" })
+draw("dots", [50, 50], { position: pos, size, color: cnoise(1000) }).out(o1)
 
 trail(o1, { fade: 0.05 }).out(o0)
 
@@ -618,8 +616,7 @@ render(o0);`,
     code: `const pos = solid(pnoise(0.4, 0.1).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1));
 const size = noise(0.4).mult(20);
 const paint = cnoise(100).saturate(({ time }) => time % 2);
-renderScene(<PointField width={500} height={500} position={pos}
-  size={size} color={paint} />, o1, { orthographic: "viewport" });
+draw("dots", [500, 500], { position: pos, size, color: paint }).out(o1);
 
 trail(o1, { fade: 0.001 }).out(o0);
 
@@ -631,8 +628,7 @@ render(o0);`,
     params: [],
     code: `const x = noise(1, 0.01).map(-1, 1, -0.2, 1.2).scrollX(0, 0.01);
 const y = noise(2, 0.01).map(-1, 1, -0.2, 1.2);
-renderScene(<PointField width={800} height={800} position={solid(x, y)}
-  size={noise(1).mult(3)} color={solid(1, 1, 1)} />, o1, { orthographic: "viewport" });
+draw("dots", [800, 800], { position: solid(x, y), size: noise(1).mult(3), color: solid(1, 1, 1) }).out(o1);
 
 trail(o1, { fade: 0.05 }).out(o0);
 
@@ -642,8 +638,7 @@ render(o0);`,
     id: 'single-dot-jsx',
     label: 'Single Dot',
     params: [],
-    code: `renderScene(<PointField width={1} position={solid(0.5, 0.5)}
-  size={500} color={solid(1)} />, o1, { orthographic: "viewport" });
+    code: `draw("dots", 1, { position: solid(0.5, 0.5), size: 500, color: solid(1) }).out(o1);
 
 solid(1, 1, 1, 1).layer(src(o1)).out(o0);
 

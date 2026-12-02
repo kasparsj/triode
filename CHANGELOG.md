@@ -23,6 +23,7 @@
   - `npm run format:check`
 
 ### Changed
+- Dots Noise, Color Smear, Dense White Dots, Single Dot, and Scrolling Dots Storm use shorter `draw("dots", …)` cues in the Playground.
 - Seven Playground presets use shorter `trail()` cues with their existing fade and Trail controls. The Playground Guide shows how to open and close Shared Ring while keeping the same markers.
 - The JSX Playground uses `PointField`, `Path`, and `Segments` for drawing. Use `samples()` to share ordered positions and colors between a path and its markers. Inline `TriodeGrid` sketches require migration. See [Drawing in the Playground Guide](docs/playground.md#drawing).
 - Initialize library clients with `await Triode.create(options)`. The `rendering` property reports the actual backend and adapter.
