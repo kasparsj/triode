@@ -16,6 +16,7 @@ import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createCueParameters } from './cue-parameters.js';
+import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
 import { createSuzanneAsset } from './suzanne-asset.js';
@@ -353,6 +354,30 @@ export async function createSceneHost(runtime, onError) {
 
   const valueOf = (value) => typeof value === 'function' ? value() : value;
 
+  function Motion({ children, name, ...props }) {
+    const group = React.useRef(null);
+    const phase = React.useRef({ x: 0, y: 0 });
+    const candidate = React.useContext(SceneCandidate);
+    const apply = (time, dt) => applyMotion(group.current, phase.current, props, time, dt);
+    useCueFrame(({ clock }, dt) => apply(clock.elapsedTime, dt));
+
+    useLayoutEffect(() => {
+      // Only a unique top-level Motion can inherit a previous cue's spin.
+      const roots = React.Children.toArray(candidate.tree?.type === React.Fragment
+        ? candidate.tree.props.children : candidate.tree);
+      const wrappers = roots.filter(root => root.type === Motion);
+      if (wrappers.length !== 1 || wrappers[0].props.children !== children || group.current.parent !== candidate.scene) return;
+      const child = React.isValidElement(children) ? children : null;
+      if (!child) return;
+      const slot = {
+        wrapperKey: wrappers[0].key, childKey: child.key, childType: child.type, phase: phase.current, apply,
+      };
+      candidate.motion = slot;
+      return () => { if (candidate.motion === slot) candidate.motion = null; };
+    }, [candidate, children, apply]);
+    return <group name={name} ref={group}>{children}</group>;
+  }
+
   function Spin({ target, x = 0, y = 0, z = 0 }) {
     useCueFrame((_, dt) => {
       const object = target.current;
@@ -578,7 +603,7 @@ export async function createSceneHost(runtime, onError) {
 
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
-      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, PointerFollow,
+      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, Motion, PointerFollow,
       Stack, Circle, Place, writeInstances,
     });
     function claim(destination) {
@@ -1002,6 +1027,15 @@ export async function createSceneHost(runtime, onError) {
       if (!candidate) continue;
       if (candidate.error) throw candidate.error;
       const previous = committed.get(output);
+      const motion = candidate.motion;
+      if (motion) {
+        const prior = previous?.motion;
+        const compatible = prior && prior.wrapperKey === motion.wrapperKey &&
+          prior.childType === motion.childType && prior.childKey === motion.childKey;
+        motion.phase.x = compatible ? prior.phase.x : 0;
+        motion.phase.y = compatible ? prior.phase.y : 0;
+        motion.apply(store.getState().clock.elapsedTime, 0);
+      }
       rollbacks.push(prepareVisibleScene(candidate, previous, Spin));
       if (!candidate.moveCamera) {
         if (candidate.changeLens) syncCandidatePose(candidate);
