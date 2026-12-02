@@ -25,8 +25,8 @@ const lighting = `
 export const editorExamples = [
   port('scene-texture-bridge', `
 renderScene(
-  <TriodeGrid style="squares" width={Math.floor(params.grid)} height={Math.floor(params.grid)}
-    positionSignal={gradient()} size={params.tileSize} colorSignal={cnoise(100).saturate(params.sat)} />,
+  <PointField shape="square" width={Math.floor(params.grid)} height={Math.floor(params.grid)}
+    position={gradient()} size={params.tileSize} color={cnoise(100).saturate(params.sat)} />,
   o1,
   { cameraPosition: [2, 2, 3], clearAlpha: 1 },
 );
@@ -92,8 +92,8 @@ const position = solid(noise(params.xScale, 0.65).x, noise(params.yScale, 0.55).
   .map(-1, 1, 0, 1);
 position.out(o1);
 renderScene(
-  <TriodeGrid style="loop" width={Math.floor(params.segments)}
-    positionSignal={position} colorSignal={solid(params.r, params.g, params.b, 1)} />,
+  <Path closed count={Math.floor(params.segments)}
+    position={position} color={solid(params.r, params.g, params.b, 1)} />,
   o0,
   { orthographic: "viewport" },
 );
@@ -105,6 +105,7 @@ src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o0)).out(o2);
 render(o2);
 `, { segments: { value: 128 }, trail: { value: 0.12 } }),
   port('points-trail', `
+const grid = Math.floor(params.grid);
 const position = solid(
   noise(1, 0.24).map(-1, 1, -0.1, 1.1),
   noise(2, 0.28).map(-1, 1, -0.1, 1.1),
@@ -116,11 +117,11 @@ const colors = (st) => {
   return TSL.vec4(TSL.mix(TSL.vec3(gray), color, params.colorSat).clamp(0, 1), 1);
 };
 renderScene(
-  <TriodeGrid style="dots" width={params.grid} height={params.grid}
-    positionSignal={position}
+  <PointField width={grid} height={grid}
+    position={position}
     size={noise(0.6).map(-1, 1, params.sizeMin, params.sizeMax)}
     sizeScale={TSL.viewportSize.x.min(TSL.viewportSize.y).div(TSL.screenDPR).div(480).max(0.75)}
-    colorSignal={colors} />,
+    color={colors} />,
   o1,
   { orthographic: "viewport" },
 );
@@ -139,10 +140,10 @@ const dots = originalDots ? solid(snoise(10), snoise(20)).map(-1, 1, 0, 1) : sol
 );
 renderScene(<>
   <color attach="background" args={[1, 1, 1]} />
-  <TriodeGrid style="dots" width={originalDots ? 500 : 56} height={originalDots ? 500 : 44}
-    positionSignal={dots} size={originalDots ? 2 : 1}
+  <PointField width={originalDots ? 500 : 56} height={originalDots ? 500 : 44}
+    position={dots} size={originalDots ? 2 : 1}
     sizeScale={originalDots ? 1 : TSL.viewportSize.div(TSL.screenDPR).mul(0.006)}
-    colorSignal={originalDots ? solid(0, 0, 1) : solid(0.06, 0.34, 1, 1)} />
+    color={originalDots ? solid(0, 0, 1) : solid(0.06, 0.34, 1, 1)} />
 </>, o1, { cameraPosition: [0, 0, 1], orthographic: originalDots ? "viewport" : "texture", staticScene: true });
 
 fbm(params.noiseScale, [0.5, -2, 0]).out(o2, { staticTexture: true });
@@ -365,8 +366,8 @@ const position = solid(
   noise(params.scaleY, 0.03).map(-1, 1, 0, 1),
 );
 renderScene(
-  <TriodeGrid style="lines" width={0} height={Math.floor(params.count)}
-    positionSignal={position} colorSignal={cnoise(params.colorScale).saturate(params.saturation)} />,
+  <Segments rows={Math.floor(params.count)}
+    position={position} color={cnoise(params.colorScale).saturate(params.saturation)} />,
   o1,
   { orthographic: "viewport" },
 );
@@ -426,6 +427,7 @@ renderScene(
 render(o0);
 `),
   port('dots-storm', `
+const grid = Math.floor(params.grid);
 const brightness = liveParam("brightness", o1);
 const gain = TSL.uniform(brightness());
 // Integer hashing keeps the palette consistent across renderers.
@@ -446,11 +448,11 @@ const position = solid(
 );
 renderScene(
   <>
-    <TriodeGrid style="dots" width={params.grid} height={params.grid}
-      positionSignal={position}
+    <PointField width={grid} height={grid}
+      position={position}
       size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
       sizeScale={TSL.viewportSize.x.min(TSL.viewportSize.y).div(TSL.screenDPR).div(480).max(0.75)}
-      colorSignal={colors} />
+      color={colors} />
     <Brightness />
   </>,
   o1,
@@ -495,8 +497,8 @@ const y = Uint8Array.from({ length: 500 * 500 }, () => Math.floor(Math.random() 
 src(dataTexture(y, { width: 500, height: 500, filter: "nearest", wrap: "clamp", flipY: false })).out(o2);
 
 const position = solid(src(o1).x, src(o2).x);
-renderScene(<TriodeGrid style="squares" width={500} height={1} positionSignal={position}
-  size={noise().mult(10)} colorSignal={solid(1, 1, 1)} />, o3, { orthographic: "viewport" });
+renderScene(<PointField shape="square" width={500} height={1} position={position}
+  size={noise().mult(10)} color={solid(1, 1, 1)} />, o3, { orthographic: "viewport" });
 
 solid(0).layer(src(o3)).scrollY(0, -0.1).out(o0);
 
@@ -510,8 +512,8 @@ render(o0);`,
 src(dataTexture(y, { width: 50, height: 50, filter: "nearest", wrap: "clamp", flipY: false })).out(o1);
 
 const position = solid(noise(100).map(-1, 1, 0, 1), src(o1).x);
-renderScene(<TriodeGrid style="dots" width={20} height={20} positionSignal={position}
-  size={noise().mult(10)} colorSignal={cnoise(1000, 0.1).brightness()} />,
+renderScene(<PointField width={20} height={20} position={position}
+  size={noise().mult(10)} color={cnoise(1000, 0.1).brightness()} />,
   o2, { orthographic: "viewport" });
 
 solid(0).layer(src(o2)).scrollY(0, -0.1).out(o0);
@@ -525,7 +527,7 @@ render(o0);`,
     params: [],
     code: `const pos = solid(noise(1, 0.03).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1))
 const size = noise(0.4).map(-1, 1, 1, 10)
-renderScene(<TriodeGrid style="dots" width={50} height={50} positionSignal={pos} size={size} colorSignal={cnoise(1000)} />, o1, { orthographic: "viewport" })
+renderScene(<PointField width={50} height={50} position={pos} size={size} color={cnoise(1000)} />, o1, { orthographic: "viewport" })
 
 src(o0).blend(solid(0, 0, 0, 1), 0.05).layer(src(o1)).out(o0)
 
@@ -535,8 +537,8 @@ render(o0)`,
     id: 'grid-jsx',
     label: 'Gradient Grid',
     params: [],
-    code: `renderScene(<TriodeGrid style="squares" width={50} height={50} positionSignal={gradient()}
-  size={5} colorSignal={gradient()} />, o1, { orthographic: "viewport", controls: true });
+    code: `renderScene(<PointField shape="square" width={50} height={50} position={gradient()}
+  size={5} color={gradient()} />, o1, { orthographic: "viewport", controls: true });
 
 render(o1);`,
   },
@@ -548,8 +550,8 @@ render(o1);`,
 const size = wnoise().map(0, 1, 5, 10);
 renderScene(<>
   <color attach="background" args={[0, 1, 0]} />
-  <TriodeGrid style="dots" width={300} height={300} positionSignal={pos}
-    size={size} colorSignal={solid(0, 0, 0, 0.2)} depthTest={false} />
+  <PointField width={300} height={300} position={pos}
+    size={size} color={solid(0, 0, 0, 0.2)} depthTest={false} />
 </>, o1, { orthographic: "viewport", controls: true });
 
 render(o1);`,
@@ -558,15 +560,33 @@ render(o1);`,
     id: 'polygon-rings-jsx',
     label: 'Polygon Rings',
     params: [],
-    code: `const vertices = 3;
-const style = "loop";
-const harmonic = 0;
-const pos = solid(
+    code: `const harmonic = 0;
+const path = solid(
   sin(1, 0.45).add(sin(7, harmonic)).add(0.5),
   cos(1, 0.45).add(cos(7, harmonic)).add(0.5),
 );
-renderScene(<TriodeGrid style={style} width={vertices} positionSignal={pos}
-  size={3} colorSignal={cnoise(1000).rotateDeg(0, 1).saturate(8)} />, o1, { orthographic: "viewport" });
+draw("loop", 3, { position: path, size: 3, color: cnoise(1000).rotateDeg(0, 1).saturate(8) }).out(o1);
+
+render(o1);`,
+  },
+  {
+    id: 'shared-ring-jsx',
+    label: 'Shared Ring',
+    params: [],
+    code: `const corners = 3;
+const position = solid(
+  sin(1, 0.32).add(0.5),
+  cos(1, 0.32).add(0.5),
+);
+const ring = samples(corners, {
+  position,
+  color: (st) => TSL.vec4(st.x, 0.9, 0.85, 1),
+  endpoint: false,
+});
+renderScene(<>
+  <Path source={ring} closed />
+  <PointField source={ring} size={12} />
+</>, o1, { orthographic: "texture" });
 
 render(o1);`,
   },
@@ -583,8 +603,8 @@ renderScene(<>
     const r = Math.sqrt(radius ** 2 - height ** 2);
     const z = cos(1, 2 * r);
     return <group key={i}>
-      <TriodeGrid style="loop" width={100} positionSignal={solid(sin(1, r).add(0.5), height + 0.5, z)} colorSignal={solid(1, 1, 1)} />
-      <TriodeGrid style="loop" width={100} positionSignal={solid(height + 0.5, sin(1, r).add(0.5), z)} colorSignal={solid(1, 1, 1)} />
+      <Path closed count={100} position={solid(sin(1, r).add(0.5), height + 0.5, z)} color={solid(1, 1, 1)} />
+      <Path closed count={100} position={solid(height + 0.5, sin(1, r).add(0.5), z)} color={solid(1, 1, 1)} />
     </group>;
   })}
 </>, o1, { cameraPosition: [0, 0.1, 1.5], controls: true });
@@ -595,8 +615,8 @@ render(o1);`,
     id: 'drawing-mix-jsx',
     label: 'Drawing Mix',
     params: [],
-    code: `renderScene(<TriodeGrid style="lines" width={100} height={0} positionSignal={gradient()}
-  colorSignal={solid(0.35, 0.55, 0.75)} />, o1, { orthographic: "viewport" });
+    code: `renderScene(<Segments columns={100} position={gradient()}
+  color={solid(0.35, 0.55, 0.75)} />, o1, { orthographic: "viewport" });
 
 noise(10).add(shape(3)).add(src(o1)).out(o0);
 
@@ -609,8 +629,8 @@ render(o0);`,
     code: `const pos = solid(pnoise(0.4, 0.1).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1));
 const size = noise(0.4).mult(20);
 const paint = cnoise(100).saturate(({ time }) => time % 2);
-renderScene(<TriodeGrid style="dots" width={500} height={500} positionSignal={pos}
-  size={size} colorSignal={paint} />, o1, { orthographic: "viewport" });
+renderScene(<PointField width={500} height={500} position={pos}
+  size={size} color={paint} />, o1, { orthographic: "viewport" });
 
 src(o0).blend(solid(0, 0, 0, 1), 0.001).layer(src(o1)).out(o0);
 
@@ -622,8 +642,8 @@ render(o0);`,
     params: [],
     code: `const x = noise(1, 0.01).map(-1, 1, -0.2, 1.2).scrollX(0, 0.01);
 const y = noise(2, 0.01).map(-1, 1, -0.2, 1.2);
-renderScene(<TriodeGrid style="dots" width={800} height={800} positionSignal={solid(x, y)}
-  size={noise(1).mult(3)} colorSignal={solid(1, 1, 1)} />, o1, { orthographic: "viewport" });
+renderScene(<PointField width={800} height={800} position={solid(x, y)}
+  size={noise(1).mult(3)} color={solid(1, 1, 1)} />, o1, { orthographic: "viewport" });
 
 src(o0).blend(solid(0, 0, 0, 1), 0.05).layer(src(o1)).out(o0);
 
@@ -633,8 +653,8 @@ render(o0);`,
     id: 'single-dot-jsx',
     label: 'Single Dot',
     params: [],
-    code: `renderScene(<TriodeGrid style="dots" width={1} positionSignal={solid(0.5, 0.5)}
-  size={500} colorSignal={solid(1)} />, o1, { orthographic: "viewport" });
+    code: `renderScene(<PointField width={1} position={solid(0.5, 0.5)}
+  size={500} color={solid(1)} />, o1, { orthographic: "viewport" });
 
 solid(1, 1, 1, 1).layer(src(o1)).out(o0);
 

@@ -1036,9 +1036,17 @@ const checkDrawingCues = async (browser, baseUrl) => {
             const scene = mix.passes.find(pass => pass.scene).scene;
             const line = scene.getObjectByProperty("isLine", true);
             const position = line.geometry.getAttribute("position");
-            return { count: position.count, first: Array.from(position.array.slice(0, 3)),
-              last: Array.from(position.array.slice(-3)), finite: position.array.every(Number.isFinite),
-              continuous: !line.isLineSegments };
+            const index = line.geometry.getIndex();
+            const drawCount = index?.count ?? position.count;
+            const sampleAt = (drawIndex) => {
+              const sample = index?.getX(drawIndex) ?? drawIndex;
+              return [position.getX(sample), position.getY(sample), position.getZ(sample)];
+            };
+            const uniqueSamples = new Set(Array.from({ length: position.count }, (_, i) => position.getX(i))).size;
+            return { sampleCount: position.count, uniqueSamples, drawCount, indexed: index !== null,
+              first: sampleAt(0), last: sampleAt(drawCount - 1),
+              ordered: index?.array.every((sample, i) => sample === i % position.count) ?? true,
+              finite: position.array.every(Number.isFinite), continuous: !line.isLineSegments };
           },
         };
       };
@@ -1081,20 +1089,24 @@ const checkDrawingCues = async (browser, baseUrl) => {
     const thread = await editor.inputValue();
     const readThread = () => page.evaluate(() => window.drawingCueProbe.thread());
     const loop = await readThread();
-    assert.deepEqual(loop.first, loop.last);
-    const open = thread.replace('style="loop"', 'style="strip"');
+    assert.ok(loop.sampleCount > 2);
+    assert.deepEqual(loop, { sampleCount: loop.sampleCount, uniqueSamples: loop.sampleCount, drawCount: loop.sampleCount + 1,
+      indexed: true, first: [0, 0, 0], last: [0, 0, 0], ordered: true, finite: true, continuous: true });
+    const open = thread.replace("<Path closed", "<Path");
     assert.notEqual(open, thread);
     const runThread = async (source) => {
       const old = await status.textContent();
-      await runBlock(source, 'style="strip"');
+      await runBlock(source, "<Path");
       await waitForCommit(old);
       return readThread();
     };
     const strip = await runThread(open);
-    assert.deepEqual(strip, { count: loop.count - 1, first: [0, 0, 0], last: [1, 0, 0], finite: true, continuous: true });
-    const single = open.replace("width={Math.floor(params.segments)}", "width={1}");
+    assert.deepEqual(strip, { sampleCount: loop.sampleCount, uniqueSamples: loop.sampleCount, drawCount: loop.sampleCount,
+      indexed: false, first: [0, 0, 0], last: [1, 0, 0], ordered: true, finite: true, continuous: true });
+    const single = open.replace("count={Math.floor(params.segments)}", "count={1}");
     assert.notEqual(single, open);
-    assert.deepEqual(await runThread(single), { count: 1, first: [0, 0, 0], last: [0, 0, 0], finite: true, continuous: true });
+    assert.deepEqual(await runThread(single), { sampleCount: 1, uniqueSamples: 1, drawCount: 1,
+      indexed: false, first: [0, 0, 0], last: [0, 0, 0], ordered: true, finite: true, continuous: true });
     assert.deepEqual(errors, [], errors.join("\n"));
     console.log(JSON.stringify({ rendering, score: "drawing cues", fieldDrawsAfterFailure: failed.draws - drawsAtFailure }));
   } finally {

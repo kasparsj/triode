@@ -7,13 +7,15 @@ import { createMipmappedSampler, ScenePass } from './scene-pass.js';
 import { stageCandidateFrame, validateCandidateFrame } from './output-frame.js';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { normalizeOutput } from '../../src/graph/signal.js';
+import { createSamples, fieldCoordinates, pathCoordinates, readSamples, segmentCoordinates } from '../../src/lib/drawing-samples.js';
 import { resolveTexture } from '../../src/output.js';
 import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
-import { createDisplacedMaterial, createHydraMaterial, createSignalGrid } from '../../src/tsl/scene-material.js';
+import { createDisplacedMaterial, createHydraMaterial, createSignalDrawing } from '../../src/tsl/scene-material.js';
 import { observeSignalNodes } from '../../src/tsl/signal-node.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
+import { bindDrawing, bindTrail } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createCueParameters } from './cue-parameters.js';
 import { createCuePointer } from './cue-pointer.js';
@@ -446,15 +448,38 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.material} attach="material" />;
   }
 
-  function TriodeGrid({ style, width, height, positionSignal, size, sizeScale, colorSignal, depthTest }) {
+  function useDrawing(kind, input, { closed, shape, size, sizeScale, depthTest } = {}) {
     const candidate = React.useContext(SceneCandidate);
     const { pass, output } = candidate;
-    const resource = useMemo(() => createSignalGrid(runtime, {
-      style, width, height, positionSignal, size, sizeScale, colorSignal, output, depthTest,
+    const resource = useMemo(() => createSignalDrawing(runtime, kind, input, {
+      closed, shape, size, sizeScale, output, depthTest,
       observeSignal: candidate.observeSignal,
-    }), [style, width, height, positionSignal, size, sizeScale, colorSignal, output, depthTest, candidate]);
+    }), [candidate, kind, input, closed, shape, size, sizeScale, depthTest, output]);
     useSceneResource(pass, resource);
-    return <primitive object={resource.object} />;
+    return resource.object;
+  }
+
+  function PointField({ source, width, height, position, color, shape, size, sizeScale, depthTest }) {
+    const input = useMemo(() => source === undefined
+      ? { coordinates: fieldCoordinates(width, height), position, color }
+      : readSamples(source), [source, width, height, position, color]);
+    const object = useDrawing('points', input, { shape, size, sizeScale, depthTest });
+    return <primitive object={object} />;
+  }
+
+  function Path({ source, count, position, color, closed }) {
+    const input = useMemo(() => source === undefined
+      ? { coordinates: pathCoordinates(count, !closed), position, color }
+      : readSamples(source), [source, count, position, color, closed]);
+    const object = useDrawing('path', input, { closed });
+    return <primitive object={object} />;
+  }
+
+  function Segments({ columns, rows, position, color }) {
+    const input = useMemo(() => ({ coordinates: segmentCoordinates(columns, rows), position, color }),
+      [columns, rows, position, color]);
+    const object = useDrawing('segments', input);
+    return <primitive object={object} />;
   }
 
   function DisplacedMaterial({ source, amount, wireframe, color, colorSource = color, flatShading }) {
@@ -578,8 +603,8 @@ export async function createSceneHost(runtime, onError) {
 
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
-      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, TriodeGrid, DisplacedMaterial, Spin, PointerFollow,
-      Stack, Circle, Place, writeInstances,
+      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
+      Spin, PointerFollow, Stack, Circle, Place, writeInstances, samples: createSamples,
     });
     function claim(destination) {
       lease.claim(destination);
@@ -772,11 +797,25 @@ export async function createSceneHost(runtime, onError) {
       claim(output.label);
       prepareScene(tree, output, options, job);
     };
+    bindDrawing(scope, runtime.o, (kind, props, output) => {
+      const Drawing = kind === 'path' ? Path : PointField;
+      scope.renderScene(<Drawing {...props} />, output, { orthographic: 'viewport' });
+    });
     scope.render = (output) => {
       claim('display');
       if (output !== undefined && !runtime.o.includes(output)) throw new Error('Expected a Triode display output');
       job.display = { output };
     };
+    bindTrail(scope, runtime.o, (output, sample) => {
+      const [pass] = job.graphs.get(output).passes;
+      const draw = pass.draw;
+      pass.draw = (renderer, target, frame) => {
+        // The shader compiler treats dynamic input errors as fallbacks. Sample here
+        // so an invalid live fade can reject the staged frame.
+        sample(frame, job.finished);
+        draw(renderer, target, frame);
+      };
+    }, error => onError(cueError(error, 'Trail')));
     return scope;
   }
 

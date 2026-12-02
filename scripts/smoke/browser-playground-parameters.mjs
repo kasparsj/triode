@@ -323,7 +323,7 @@ async function checkBridge() {
   assert.deepEqual(await sample(1, 0.55), texture);
   assert.equal((await sample(2, 0.575))[3], 0);
 
-  await runBlock("<TriodeGrid");
+  await runBlock("<PointField");
   await status("Scene committed (3)");
   const cropped = await read();
   assert.equal(await page.locator("#parameter-status").textContent(), "");
@@ -403,6 +403,17 @@ async function checkPrecision() {
     await open(id);
     assert.equal(await numeric(label).inputValue(), String(value));
     assert.equal((await read()).attempts[0].params[param], value);
+  }
+  for (const [id, grid, spriteCount] of [
+    ["points-trail-jsx", 60.5, 60 * 60],
+    ["dots-storm-jsx", 40.75, 40 * 40],
+  ]) {
+    await open(id, { grid });
+    const { attempts, outputs } = await read();
+    assert.equal(await numeric("Grid").inputValue(), String(grid), id);
+    assert.equal(attempts[0].params.grid, grid, id);
+    assert.equal(outputs[1].commit, 1, id);
+    assert.equal(outputs[1].spriteCount, spriteCount, id);
   }
   console.log("Saved precision and off-step defaults reached Run unchanged.");
 }

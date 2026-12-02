@@ -31,6 +31,7 @@ const entries = [
   ["grid-jsx", "Points", "Place square points on a gradient grid.", "points/grid.js"],
   ["noise-flow-jsx", "Points", "Orbit a translucent field of dots over green.", "points/noise-flow.js"],
   ["polygon-rings-jsx", "Lines", "Change a polygon into a harmonic ring of lines or dots.", "lineloop/lineloop.js"],
+  ["shared-ring-jsx", "Lines", "Build a closed path and mark its corners from the same ordered samples."],
   ["sphere-rings-jsx", "Lines", "Arrange two families of rings around a sphere.", "lineloop/sphere.js"],
   ["drawing-mix-jsx", "Lines", "Add or layer a drawing over a triangle and noise.", "lines/lines.js"],
   ["dots-smear-jsx", "Points", "Smear a field of color with a slow fade.", "points/dots.js"],

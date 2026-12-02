@@ -6,7 +6,7 @@ Typing and changing parameters update the draft and share link. Code and setup v
 
 The editor colors JavaScript and JSX. Use Fullscreen to put source code over the live stage. The Examples viewer shows the preset source and the Playground keeps the editor and Run available. On narrow screens, use Code to edit and Preview to view the stage and parameters. Switching panels or entering and exiting fullscreen keeps the same draft and rendering session.
 
-Use `.out(oN)` for shader chains, `renderScene(tree, oN, options)` for JSX, `src(oN)` to sample an output, and `render(oN)` to select the displayed output. `TriodeMaterial` accepts a Hydra chain through `signal` or samples a live output with mipmaps through `mipmappedSource={o1}`. Add `lighting="phong"` for lit surfaces. `TriodeGrid` accepts a signal or a TSL callback that returns RGBA from normalized grid coordinates as its `colorSignal`. Point grids accept a number or TSL node through `sizeScale` to scale the dots. `DisplacedMaterial` samples height through `source` and optional color through `colorSource`. Turn on `flatShading` to light the faces of the displaced surface.
+Use `.out(oN)` for shader chains, `renderScene(tree, oN, options)` for JSX, `src(oN)` to sample an output, and `render(oN)` to select the displayed output. `TriodeMaterial` accepts a Hydra chain through `signal` or samples a live output with mipmaps through `mipmappedSource={o1}`. Add `lighting="phong"` for lit surfaces. `DisplacedMaterial` samples height through `source` and optional color through `colorSource`. Turn on `flatShading` to light the faces of the displaced surface.
 
 Use `cameraPosition`, `orthographic` and `controls` to set up the view. Set `fov` for a perspective camera, `cameraZoom` for initial framing, and `near` and `far` for the clipping planes. An orthographic camera can use pixel units with `orthographic: "pixels"`, the window's aspect ratio with `orthographic: "viewport"`, or square texture coordinates with `orthographic: "texture"`. Use `autoRotate: true` with `controls: true` for an orbit, `shadows: true` for scenes with shadow-casting lights and meshes, or `staticScene: true` for a fixed-camera scene that serves as a texture. `useFrame` runs scene animation on the shared clock. Compatible edits to a direct, ref-bound intrinsic mesh preserve its pose. Changing the mesh's key, geometry constructor or scene structure can replace it.
 
@@ -19,6 +19,49 @@ Use `screencap()` to download a PNG. Run `vidRecorder.start()` and `vidRecorder.
 All original 3D preset IDs and gallery URLs resolve to source and runnable demos from d8a4d2c. The JSX ports of those presets use the original ID with a `-jsx` suffix. Feedback Kaleid keeps its original ID.
 
 The build verifies `site/archives/legacy-d8a4d2c-site.tar.gz` against SHA-256 `01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164` and extracts it under `legacy-playground/`. To rehearse a rollback locally, extract the same archive into a fresh document root and serve its `playground/` route.
+
+## Drawing
+
+Use the short forms for a drawing that has its own sampling pattern.
+
+| Drawing                               | JSX                                                                  |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| Point field on a rectangular lattice  | `<PointField width={50} height={50} position={position} size={3} />` |
+| Open path with both endpoints sampled | `<Path count={100} position={position} />`                           |
+| Closed path with periodic samples     | `<Path count={5} closed position={position} />`                      |
+| Independent row or column segments    | `<Segments rows={20} columns={12} position={position} />`            |
+
+`position` is a signal evaluated at each sample. `color` accepts a signal or a TSL callback that returns RGBA from the original sample coordinates. It defaults to white. Point fields also accept `shape="square"`, a number or signal for `size`, a number or TSL node for `sizeScale`, and `depthTest={false}` to disable depth testing.
+
+Use `samples()` when multiple drawings need identical ordered coordinates and expressions. An ordered source samples both endpoints by default. Set `endpoint: false` for periodic positions so there is one sample at the seam. The path joins the last sample to the first with `closed`, and the point field draws one marker per sample. A path and its markers can share positions and colors even when their position signal moves them away from the original sample coordinates. The sampling and connectivity distinction follows [Grid POP](https://docs.derivative.ca/Grid_POP) and [Connectivity POP](https://docs.derivative.ca/Connectivity_POP).
+
+Select **Shared Ring** in the Playground, change `corners` from 3 to 5, and press Ctrl+Shift+Enter.
+
+```jsx
+const corners = 3;
+const position = solid(sin(1, 0.32).add(0.5), cos(1, 0.32).add(0.5));
+const ring = samples(corners, {
+  position,
+  color: (st) => TSL.vec4(st.x, 0.9, 0.85, 1),
+  endpoint: false,
+});
+renderScene(
+  <>
+    <Path source={ring} closed />
+    <PointField source={ring} size={12} />
+  </>,
+  o1,
+  { orthographic: "texture" },
+);
+
+render(o1);
+```
+
+Use `draw("loop", 5, { position, color }).out(o1)` for a closed path or `draw("dots", [50, 50], { position, size, color }).out(o1)` for a point field. Send the drawing through `trail(o1, { fade: 0.05 }).out(o2)` to retain fading marks between frames. See the [Polygon Rings rehearsal](workflows/livecoding.md#rehearse-polygon-rings).
+
+Inline sketches using `TriodeGrid` need an edit before they can run in the current Playground. Use `PointField` for `dots` and `squares` with `shape="square"` for squares. Use `Path` for `strip` and `loop` with `closed` for loops, and change `width` to `count`. Use `Segments` for `lines` and rename `width` and `height` to `columns` and `rows`. Rename `positionSignal` and `colorSignal` to `position` and `color`.
+
+For an old strip or loop with `height` greater than one, use separate `Path` components for independent rows. For a path that connected vertices across rows, define the traversal as one ordered source or supply custom geometry for the vertex order you need.
 
 ## Three.js r157 ports
 

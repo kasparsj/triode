@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, Line, LineSegments,
+  BufferAttribute, BufferGeometry, InstancedBufferAttribute, Line, LineSegments,
   NoBlending, Sprite,
 } from 'three';
 import { LineBasicNodeMaterial, MeshBasicNodeMaterial, MeshPhongNodeMaterial, PointsNodeMaterial } from 'three/webgpu';
 import { attribute, instancedBufferAttribute, normalLocal, positionLocal, smoothstep, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
-import { GridGeometry } from '../lib/GridGeometry.js';
 import { resolveTexture } from '../output.js';
 import { Signal } from '../graph/index.js';
 import { asColor, compileSignal, samplerColor } from './signal-node.js';
@@ -57,37 +56,27 @@ export function createDisplacedMaterial(source, amount, wireframe, color, flatSh
   };
 }
 
-function closeLoop(position) {
-  const closed = new Float32Array(position.array.length + 3);
-  closed.set(position.array);
-  closed.set(position.array.subarray(0, 3), position.array.length);
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(closed, 3));
-  return geometry;
-}
-
-export function createSignalGrid(runtime, {
-  style, width, height, positionSignal, size = 1, sizeScale = 1, colorSignal, output, depthTest = true, observeSignal,
-}) {
-  const points = style === 'dots' || style === 'squares';
-  const continuous = style === 'loop' || style === 'strip';
-  let primitive = points ? 'points' : 'lines';
-  if (continuous) primitive = style === 'loop' ? 'lineloop' : 'linestrip';
-  const grid = new GridGeometry(primitive, width, height);
-  let geometry = grid;
-  if (style === 'loop') {
-    geometry = closeLoop(grid.getAttribute('position'));
-    grid.dispose();
+export function createSignalDrawing(runtime, kind, { coordinates, position, color }, {
+  closed = false, shape = 'dot', size = 1, sizeScale = 1, output, depthTest = true, observeSignal,
+} = {}) {
+  if (!(position instanceof Signal)) throw new TypeError('Drawing expects a position signal');
+  const points = kind === 'points';
+  if (points && shape !== 'dot' && shape !== 'square') {
+    throw new TypeError('PointField shape must be "dot" or "square"');
   }
-  const input = geometry.getAttribute('position');
-  const coordinates = points
-    ? instancedBufferAttribute(new InstancedBufferAttribute(input.array, 3)).xy
-    : attribute('position', 'vec3').xy;
-  const position = bindSignal(runtime, positionSignal, coordinates, output, observeSignal);
-  const color = typeof colorSignal === 'function' ? null : bindSignal(runtime, colorSignal, coordinates, output, observeSignal);
-  const sizeSignal = size instanceof Signal ? bindSignal(runtime, size, coordinates, output, observeSignal) : null;
-  const pos = asColor(position).rgb;
-  const rgba = varying(color ? asColor(color) : vec4(colorSignal(coordinates)));
+  const input = points
+    ? new InstancedBufferAttribute(coordinates, 3)
+    : new BufferAttribute(coordinates, 3);
+  const st = points ? instancedBufferAttribute(input).xy : attribute('position', 'vec3').xy;
+  const bind = (signal) => bindSignal(runtime, signal, st, output, observeSignal);
+  const displacement = bind(position);
+  const paint = color instanceof Signal ? bind(color) : null;
+  if (color !== undefined && !paint && typeof color !== 'function') {
+    throw new TypeError('Drawing color must be a signal or TSL callback');
+  }
+  const sizeSignal = points && size instanceof Signal ? bind(size) : null;
+  const pos = asColor(displacement).rgb;
+  const rgba = varying(paint ? asColor(paint) : vec4(color === undefined ? 1 : color(st)));
   const material = points
     ? new PointsNodeMaterial({ sizeAttenuation: false, alphaToCoverage: false, depthTest })
     : new LineBasicNodeMaterial();
@@ -95,22 +84,31 @@ export function createSignalGrid(runtime, {
   material.colorNode = rgba.rgb;
   material.opacityNode = rgba.a;
   material.toneMapped = false;
+  let geometry;
   let object;
   if (points) {
     material.sizeNode = (sizeSignal ? asColor(sizeSignal).x : vec3(size).x).mul(sizeScale);
-    if (style === 'dots') {
+    if (shape === 'dot') {
       material.opacityNode = rgba.a.mul(smoothstep(0.45, 0.5, uv().sub(0.5).length()).oneMinus());
       material.alphaTest = 0.005;
     }
     object = new Sprite(material);
     object.count = input.count;
   } else {
-    object = continuous ? new Line(geometry, material) : new LineSegments(geometry, material);
+    geometry = new BufferGeometry().setAttribute('position', input);
+    if (kind === 'path' && closed) {
+      geometry.setIndex(Array.from({ length: input.count + 1 }, (_, i) => i % input.count));
+    }
+    object = kind === 'path' ? new Line(geometry, material) : new LineSegments(geometry, material);
   }
   object.frustumCulled = false;
   return {
     object,
-    update(frame) { position.update(frame); color?.update(frame); sizeSignal?.update(frame); },
-    dispose() { material.dispose(); geometry.dispose(); },
+    update(frame) { displacement.update(frame); paint?.update(frame); sizeSignal?.update(frame); },
+    dispose() {
+      material.dispose();
+      if (geometry) geometry.dispose();
+      else input.dispose();
+    },
   };
 }

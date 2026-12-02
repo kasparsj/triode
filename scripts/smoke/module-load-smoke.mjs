@@ -142,12 +142,12 @@ setGlobal("navigator", { platform: "", maxTouchPoints: 0 });
 try {
   await import("../../src/canvas.js");
   await import("../../src/three/noise.js");
-  const { GridGeometry } = await import("../../src/lib/GridGeometry.js");
-  assert.equal(typeof GridGeometry, "function");
+  const { createSamples } = await import("../../src/lib/drawing-samples.js");
+  assert.equal(typeof createSamples, "function");
   assert.equal(
-    typeof window.GridGeometry,
+    typeof window.createSamples,
     "undefined",
-    "Importing GridGeometry.js should not mutate window.GridGeometry",
+    "Importing drawing-samples.js should not mutate window.createSamples",
   );
   const arr = await import("../../src/three/arr.js");
   assert.throws(

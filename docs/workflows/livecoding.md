@@ -46,3 +46,26 @@ Use the interactive playground for fast recipe edits and sharable links:
 - Route `onError` to application logging/telemetry.
 - Use `triode.freeze()`, `triode.step()`, and `triode.resume()` for deterministic live patching.
 - Use `triode.reset({ time, hooks, outputs, sources })` for granular panic/reset flows.
+
+## Rehearse Polygon Rings
+
+Open [Polygon Rings](https://kasparsj.github.io/triode/playground/index.html?example=polygon-rings-jsx). Use Alt+Enter to run the block under the cursor. A blank line separates each cue.
+
+1. In the drawing block, change the count in `draw("loop", 3, …)` to `5` and run it. The same path now draws a pentagon.
+2. Set the count to `100` and `harmonic` to `0.12`. Run again to see the seventh harmonic reshape the ring. Change `"loop"` to `"dots"` and run once more. Dots also accept a rectangular field such as `[50, 50]`.
+3. Add the mix and display as separate blocks. Run each to see the dots over noise.
+
+```js
+noise(3).mult(0.25).add(src(o1)).out(o0);
+
+render(o0);
+```
+
+4. Add and run the trail block below. Change the mix input from `src(o1)` to `src(o2)` and run the mix block.
+5. Change the harmonic and run the drawing block. The old positions fade behind the new dots. Change the fade to `0.005`, run the trail block, and move the drawing again for a longer trace.
+
+```js
+trail(o1, { fade: 0.05 }).out(o2);
+```
+
+Use different outputs for the source drawing and trail history. A fade of `0` keeps previous marks and `1` clears them each frame. A callback such as `() => 0.02` can set fade live. Its first samples must be finite numbers from `0` to `1` for the cue to publish. If the callback later fails, the trail keeps using its last valid fade and reports the error.
