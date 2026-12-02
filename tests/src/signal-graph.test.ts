@@ -83,6 +83,15 @@ describe('public transform operands', () => {
       .toEqual(['color', 'amount']);
   });
 
+  it.each(['sampler2D', 'sampler2DArray'])('rejects a signal argument for %s inputs', type => {
+    const { generators: { solid, src } } = createSignalFactory([
+      definitions[0],
+      { name: 'src', type: 'src', inputs: [{ name: 'tex', type }] },
+    ]);
+
+    expect(() => src(solid(1)).toGraph()).toThrow('Input "tex" requires a texture reference');
+  });
+
   it('routes direct and nested circular host outputs through the public reference adapter', async () => {
     const { createSignalFactory, transformDefinitions } = await import('triode/graph');
     const output = { id: 'feedback', setGraph() {}, other: null };

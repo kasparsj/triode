@@ -172,9 +172,8 @@ export function compileSignal(graph, registry, {
     frame = { time, resolution };
   }
   const expression = build(graph);
-  const hasPreviousOutput = sampleReference ? previousOutput != null : Boolean(previousOutput);
-  const previous = graph.operations.some(operation => operation.name === 'prev') || hasPreviousOutput
-    ? sample(previousOutput) : undefined;
+  let previousSampler;
+  const previous = st => (previousSampler ??= sample(previousOutput))(st);
   const node = expression.expression(coordinates, { ...frame, previous });
   return { node, type: expression.type, update: frame => updates.forEach(update => update(frame)) };
 }

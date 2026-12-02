@@ -97,6 +97,9 @@ function validateGraph(graph, previousOutput, active = new Set()) {
       }
       switch (input.value?.kind) {
         case 'signal':
+          if (input.type === 'sampler2D' || input.type === 'sampler2DArray') {
+            throw new TypeError(`Input "${input.name}" requires a texture reference`);
+          }
           validateGraph(input.value.graph, previousOutput, active);
           break;
         case 'texture':
