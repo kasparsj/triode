@@ -66,11 +66,12 @@ export function createInstanceWriter() {
     if (!Number.isInteger(count) || count < 0 || count > mesh.instanceMatrix.count) {
       throw new RangeError('Visible instance count must fit the allocated capacity');
     }
-    if (!transforms.has(mesh)) {
-      transforms.set(mesh, new Object3D());
+    let instance = transforms.get(mesh);
+    if (!instance) {
+      instance = new Object3D();
+      transforms.set(mesh, instance);
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     }
-    const instance = transforms.get(mesh);
     for (let index = 0; index < count; index++) {
       instance.position.set(0, 0, 0);
       instance.rotation.set(0, 0, 0);

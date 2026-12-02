@@ -97,7 +97,7 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-src(o2).blend(solid(0, 0, 0, 1), params.trail).layer(src(o0)).out(o2);
+src(o2).blend(solid(0, 0, 0, 1), liveParam("trail", o2)).layer(src(o0)).out(o2);
 
 render(o2);
 `),
@@ -283,22 +283,24 @@ renderScene(
   { orthographic: "viewport" },
 );
 
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+src(o0).blend(solid(0, 0, 0, 1), liveParam("trail", o0)).layer(src(o1)).out(o0);
 
 render(o0);
 `),
   port('kaleid-plane', `
+const pattern = osc(liveParam("freq", o0), liveParam("sync", o0), 0.3)
+  .kaleid(liveParam("sides", o0)).modulate(noise(liveParam("modNoise", o0)), liveParam("modAmt", o0));
 renderScene(
   <>
     <mesh>
       <planeGeometry args={[2.2, 2.2, params.seg, params.seg]} />
-      <TriodeMaterial signal={osc(params.freq, params.sync, 0.3)
-        .kaleid(params.sides).modulate(noise(params.modNoise), params.modAmt)} />
+      <TriodeMaterial signal={pattern} />
     </mesh>
   </>,
   o0,
   { cameraPosition: [0, 0, 4.1], controls: true },
 );
+
 render(o0);
 `),
   port('world-fog-lattice', `
@@ -343,12 +345,12 @@ renderScene(
   <TriodeGrid style="dots" width={params.grid} height={params.grid}
     positionSignal={position}
     size={noise(params.sizeFreq).map(-1, 1, 1, params.dotSize)}
-    colorSignal={cnoise(params.colorScale).brightness(params.brightness)} />,
+    colorSignal={cnoise(params.colorScale).brightness(liveParam("brightness", o1))} />,
   o1,
   { orthographic: "viewport" },
 );
 
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+src(o0).blend(solid(0, 0, 0, 1), liveParam("trail", o0)).layer(src(o1)).out(o0);
 
 render(o0);
 `),
@@ -360,11 +362,15 @@ const pixels = Uint8Array.from({ length: size * size }, () => {
   return seed >>> 24;
 });
 const tile = dataTexture(pixels, { width: size, height: size, filter: "nearest", wrap: "repeat", flipY: false });
-src(tile).scale(1, 1 / params.repeatX, 1 / params.repeatY, 0, 0).out(o1);
+const repeatX = liveParam("repeatX", o1);
+const repeatY = liveParam("repeatY", o1);
+src(tile).scale(1, () => 1 / repeatX(), () => 1 / repeatY(), 0, 0).out(o1);
 
+const overlay = osc(liveParam("freq", o0), 0.08, 0.2);
+const mix = liveParam("mixAmt", o0);
 renderScene(<mesh>
   <planeGeometry args={[2.2, 2.2]} />
-  <TriodeMaterial signal={src(o1).blend(osc(params.freq, 0.08, 0.2), params.mixAmt)} />
+  <TriodeMaterial signal={src(o1).blend(overlay, mix)} />
 </mesh>, o0, { cameraPosition: [0, 0, 4.1], controls: true });
 
 render(o0);

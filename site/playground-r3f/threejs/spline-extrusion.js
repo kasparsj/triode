@@ -36,6 +36,7 @@ const path = closed ? new GrannyKnot()
 const length = path.getLength();
 const endTangent = closed ? null : path.getTangentAt(1);
 const scale = 4;
+const lookAhead = liveParam("lookAhead", o0);
 const geometry = new THREE.TubeGeometry(path, Math.floor(params.segments), 2, Math.floor(params.sides), closed);
 function Tube() {
   const ride = React.useRef(null);
@@ -65,7 +66,7 @@ function Tube() {
     normal.copy(binormal).cross(direction).normalize();
     path.getPointAt(t, position).multiplyScalar(scale).addScaledVector(normal, 15);
     const ahead = t + 30 / length;
-    if (params.lookAhead) {
+    if (lookAhead()) {
       path.getPointAt(closed ? ahead % 1 : Math.min(1, ahead), target).multiplyScalar(scale);
       // Extend the sight line past the open endpoint to keep the camera turning smoothly.
       if (!closed && ahead > 1) target.addScaledVector(endTangent, (ahead - 1) * length * scale);
@@ -99,6 +100,7 @@ renderScene(
     fov: params.ride ? 84 : 50, near: 0.01, far: 10000, controls: !params.ride, clearAlpha: 1,
   },
 );
+
 render(o0);
 `,
 };

@@ -16,9 +16,9 @@ it('uses one canvas listener pair while owned and resets on leave or final retir
   pointer.acquire();
   expect(canvas.addEventListener).toHaveBeenCalledTimes(2);
   handlers.get('pointermove')({ clientX: 450, clientY: 200 });
-  expect(pointer.offset).toEqual({ x: 1.5, y: 0.5 });
+  expect(pointer.offset).toEqual({ x: 150, y: 50 });
   handlers.get('pointermove')({ clientX: 200, clientY: 300, isPrimary: false });
-  expect(pointer.offset).toEqual({ x: 1.5, y: 0.5 });
+  expect(pointer.offset).toEqual({ x: 150, y: 50 });
   handlers.get('pointerleave')();
   expect(pointer.offset).toEqual({ x: 0, y: 0 });
 
@@ -29,7 +29,7 @@ it('uses one canvas listener pair while owned and resets on leave or final retir
   expect(handlers.size).toBe(0);
   pointer.acquire();
   await Promise.resolve();
-  expect(pointer.offset).toEqual({ x: 1.5, y: 0.5 });
+  expect(pointer.offset).toEqual({ x: 150, y: 50 });
   pointer.release();
   await Promise.resolve();
   expect(pointer.offset).toEqual({ x: 0, y: 0 });

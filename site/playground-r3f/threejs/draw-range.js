@@ -12,10 +12,16 @@ export const drawRange = {
   ],
   code: `
 // Three.js r157 · webgl_buffergeometry_drawrange
+const linkDistance = liveParam("distance", o0);
+const limitLinks = liveParam("limit", o0);
+const neighborLimit = liveParam("maxConnections", o0);
+const showDots = liveParam("dots", o0);
+const showLines = liveParam("lines", o0);
 function ParticleLinks() {
   const capacity = 1000;
   const count = Math.floor(params.count);
   const half = 4;
+  const points = React.useRef(null);
   const lines = React.useRef(null);
   const group = React.useRef(null);
   const { particles, velocities, neighbors, endpoints, colors, dotsMaterial, edges } = React.useMemo(() => {
@@ -52,8 +58,6 @@ function ParticleLinks() {
     dotsMaterial.dispose();
     edges.dispose();
   }, []);
-  const maxConnections = params.limit ? Math.floor(params.maxConnections) : capacity;
-  const maxDistanceSquared = params.distance ** 2;
   useFrame(({ clock }, dt) => {
     group.current.rotation.y = clock.elapsedTime * 0.1;
     const positions = particles.array;
@@ -64,9 +68,14 @@ function ParticleLinks() {
       if (next < -half || next > half) velocities[i] *= -1;
     }
     particles.needsUpdate = true;
+    points.current.visible = Boolean(showDots()) && count > 0;
+    lines.current.visible = Boolean(showLines());
+    const distance = linkDistance();
+    const maxDistanceSquared = distance ** 2;
+    const maxConnections = limitLinks() ? Math.floor(neighborLimit()) : capacity;
     neighbors.fill(0, 0, count);
     let used = 0;
-    if (params.lines && maxDistanceSquared && maxConnections) {
+    if (lines.current.visible && maxDistanceSquared && maxConnections) {
       for (let i = 0; i < count; i++) {
         const a = i * 3;
         for (let j = i + 1; j < count && neighbors[i] < maxConnections; j++) {
@@ -77,7 +86,7 @@ function ParticleLinks() {
           const dz = positions[a + 2] - positions[b + 2];
           const distanceSquared = dx * dx + dy * dy + dz * dz;
           if (distanceSquared >= maxDistanceSquared) continue;
-          const shade = 1 - Math.sqrt(distanceSquared) / params.distance;
+          const shade = 1 - Math.sqrt(distanceSquared) / distance;
           for (let axis = 0; axis < 3; axis++) {
             endpoints[used + axis] = positions[a + axis];
             endpoints[used + 3 + axis] = positions[b + axis];
@@ -104,10 +113,10 @@ function ParticleLinks() {
       <primitive attach="geometry" object={edges} />
       <lineBasicMaterial color={new THREE.Color().setRGB(0.28, 0.28, 0.28)} />
     </lineSegments>
-    <sprite count={count} visible={Boolean(params.dots) && count > 0} frustumCulled={false}>
+    <sprite ref={points} count={count} visible={Boolean(showDots()) && count > 0} frustumCulled={false}>
       <primitive attach="material" object={dotsMaterial} />
     </sprite>
-    <lineSegments ref={lines} visible={Boolean(params.lines)} frustumCulled={false}>
+    <lineSegments ref={lines} visible={Boolean(showLines())} frustumCulled={false}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[endpoints, 3]} usage={THREE.DynamicDrawUsage} />
         <bufferAttribute attach="attributes-color" args={[colors, 3]} usage={THREE.DynamicDrawUsage} />
@@ -117,6 +126,7 @@ function ParticleLinks() {
   </group>;
 }
 renderScene(<ParticleLinks />, o0, { cameraPosition: [0, 0, 17.5], fov: 45, far: 40, controls: true, clearAlpha: 1 });
+
 render(o0);
 `,
 };

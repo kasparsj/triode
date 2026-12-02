@@ -21,7 +21,7 @@ const entries = [
   ["stack-circle-jsx", "Geometry", "Stack unequal shapes by height or place them around a circle.", "cmp-stack.js"],
   ["bounded-noise-jsx", "Geometry", "Move 500 colored boxes through a bounded field of noise.", "cmp-noise.js"],
   ["noise-lines-jsx", "Lines", "Animate colored lines through a noise field.", "lines/noise.js"],
-  ["kaleid-plane-jsx", "Textures", "Map a modulated kaleidoscope onto a plane."],
+  ["kaleid-plane-jsx", "Textures", "Change a plane's kaleidoscope and modulation while the scene stays in view."],
   ["world-fog-lattice-jsx", "Geometry", "Use fog and lighting to give a rotating lattice depth."],
   ["dots-storm-jsx", "Points", "Animate a dense cloud of procedural dots."],
   ["repeat-plane-jsx", "Textures", "Tile a byte texture and mix in an oscillator."],
@@ -41,12 +41,12 @@ const entries = [
   ["render-to-texture-jsx", "Textures", "Render two tori once and wrap the live image around a grid of spheres."],
   ["geometry-colors-jsx", "Geometry", "Color geometry vertices from position and compare three ramps."],
   ["morph-targets-jsx", "Geometry", "Blend a subdivided box toward a sphere and a twisted box."],
-  ["dashed-lines-jsx", "Lines", "Use distances along a Hilbert curve and cube edges to place dashes."],
+  ["dashed-lines-jsx", "Lines", "Edit the dash and gap separately for a Hilbert curve and the cube edges."],
   ["points-waves-jsx", "Points", "Drive the height and size of round points with two crossing waves."],
   ["dynamic-instancing-jsx", "Geometry", "Animate a lattice of Suzanne heads with one shared geometry."],
-  ["dynamic-water-geometry-jsx", "Geometry", "Walk across an animated water surface that fades into fog."],
-  ["draw-range-jsx", "Lines", "Connect moving particles with a buffer that draws only the active links."],
-  ["spline-extrusion-jsx", "Geometry", "Orbit a tube or ride along its path."],
+  ["dynamic-water-geometry-jsx", "Geometry", "Edit the wave and navigate the moving water surface."],
+  ["draw-range-jsx", "Lines", "Change link distance and neighbor limits while the particles move."],
+  ["spline-extrusion-jsx", "Geometry", "Orbit a tube or ride along an open pipe or a closed knot."],
 ];
 
 export const exampleCatalog = entries.map(([id, technique, description, archive]) => {

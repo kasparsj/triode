@@ -9,6 +9,9 @@ export const dynamicWaterGeometry = {
   code: `
 // Three.js r157 · webgl_geometry_dynamic
 // Click the preview, use WASD or arrows to move, and drag to turn. Tab leaves the preview.
+const wave = (i, time) => 0.35 * Math.sin(i / 5 + (time + i) / 7);
+const speed = liveParam("speed", o0);
+const movement = liveParam("movement", o0);
 const image = "https://raw.githubusercontent.com/mrdoob/three.js/181e04eea8b569dc09048f9dc644310ed6b745a6/examples/textures/water.jpg";
 const bitmap = await new THREE.ImageLoader().loadAsync(image);
 const sky = new THREE.Color(0xaaccff);
@@ -36,17 +39,21 @@ function Water() {
   }, [map]);
   useFrame(({ camera, gl, scene }, dt) => {
     const position = surface.current.geometry.attributes.position;
-    elapsed.current += dt * params.speed * 10;
+    elapsed.current += dt * speed() * 10;
     for (let i = 0; i < position.count; i++) {
-      position.setY(i, 0.35 * Math.sin(i / 5 + (elapsed.current + i) / 7));
+      position.setY(i, wave(i, elapsed.current));
     }
     position.needsUpdate = true;
     const drawsWater = o0.passes.some(pass => pass.scene === scene);
     const showsWater = o0.synth.output === o0;
+    if (drawsWater) scene.userData.waterNavigation = true;
     if (!drawsWater || !showsWater || o0.synth.isRenderingAll) {
       input.current?.dispose();
       input.current = null;
-      if (!drawsWater) camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 1);
+      // Start facing the horizon; a staged edit keeps the live navigation pose.
+      if (!drawsWater && !o0.passes.some(pass => pass.scene?.userData.waterNavigation)) {
+        camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 1);
+      }
       return;
     }
     if (!input.current) {
@@ -85,7 +92,7 @@ function Water() {
       - Number(keys.has("KeyS") || keys.has("ArrowDown"));
     const strafe = Number(keys.has("KeyD") || keys.has("ArrowRight"))
       - Number(keys.has("KeyA") || keys.has("ArrowLeft"));
-    const distance = dt * params.movement / (forward && strafe ? Math.SQRT2 : 1);
+    const distance = dt * movement() / (forward && strafe ? Math.SQRT2 : 1);
     camera.rotation.set(0, direction.y, 0);
     camera.translateX(strafe * distance);
     camera.translateZ(-forward * distance);
@@ -101,6 +108,7 @@ function Water() {
   </>;
 }
 renderScene(<Water />, o0, { cameraPosition: [0, 2, 0], fov: 60, near: 0.01, far: 200, clearAlpha: 1 });
+
 render(o0);
 `,
 };

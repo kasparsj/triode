@@ -4,8 +4,8 @@ export function createCuePointer(canvas) {
   const move = (event) => {
     if (event.isPrimary === false) return;
     const bounds = canvas.getBoundingClientRect();
-    offset.x = (event.clientX - bounds.left - bounds.width / 2) / 100;
-    offset.y = (bounds.height / 2 - (event.clientY - bounds.top)) / 100;
+    offset.x = event.clientX - bounds.left - bounds.width / 2;
+    offset.y = bounds.height / 2 - (event.clientY - bounds.top);
   };
   const leave = () => { offset.x = offset.y = 0; };
 

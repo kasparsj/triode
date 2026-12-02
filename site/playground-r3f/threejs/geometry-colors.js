@@ -8,6 +8,7 @@ export const geometryColors = {
   ],
   code: `
 // Adapted from Three.js r157 · webgl_geometry_colors
+const response = liveParam("parallax", o0);
 function makeIcosahedron(ramp) {
   const radius = 2;
   const geometry = new THREE.IcosahedronGeometry(radius, 1);
@@ -44,39 +45,17 @@ function ColorStudy() {
   }, []);
   const shadow = React.useMemo(makeShadowTexture, []);
   const display = React.useMemo(() => TSL.vec4(TSL.sRGBTransferOETF(TSL.output.rgb), TSL.output.a), []);
-  const pointer = React.useRef(new THREE.Vector2());
-  const disconnect = React.useRef(null);
   React.useLayoutEffect(() => () => {
-    disconnect.current?.();
     shapes.forEach((shape) => shape.dispose());
     shadow.dispose();
   }, [shapes, shadow]);
-  useFrame(({ camera, gl }, dt) => {
-    if (!disconnect.current) {
-      const canvas = gl.domElement;
-      const move = (event) => {
-        const bounds = canvas.getBoundingClientRect();
-        pointer.current.set(event.clientX - bounds.left - bounds.width / 2,
-          bounds.height / 2 - (event.clientY - bounds.top)).multiplyScalar(0.01 * params.parallax);
-      };
-      const reset = () => pointer.current.set(0, 0);
-      canvas.addEventListener("pointermove", move);
-      canvas.addEventListener("pointerleave", reset);
-      disconnect.current = () => {
-        canvas.removeEventListener("pointermove", move);
-        canvas.removeEventListener("pointerleave", reset);
-      };
-    }
+  useFrame(({ camera }) => {
     // Keep the outside icosahedra in frame when the editor narrows the stage.
     const fov = Math.max(20, Math.atan(6.6 / (18 * camera.aspect)) * 360 / Math.PI);
     if (camera.fov !== fov) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    const ease = 1 - Math.pow(0.95, dt * 60);
-    camera.position.x += (pointer.current.x - camera.position.x) * ease;
-    camera.position.y += (pointer.current.y - camera.position.y) * ease;
-    camera.lookAt(0, 0, 0);
   });
   return <>
     <color attach="background" args={[0xffffff]} />
@@ -94,9 +73,11 @@ function ColorStudy() {
         </mesh>}
       </mesh>
     </group>)}
+    <PointerFollow scale={() => 0.01 * response()} />
   </>;
 }
 renderScene(<ColorStudy />, o0, { cameraPosition: [0, 0, 18], fov: 20, near: 0.01, far: 100, clearAlpha: 1 });
+
 render(o0);
 `,
 };

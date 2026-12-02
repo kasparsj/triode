@@ -8,6 +8,8 @@ export const morphTargets = {
   ],
   code: `
 // Adapted from Three.js r157 · webgl_morphtargets
+const spherify = liveParam("spherify", o0);
+const twistAmount = liveParam("twist", o0);
 function makeMorphGeometry() {
   const geometry = new THREE.BoxGeometry(2, 2, 2, 32, 32, 32);
   const position = geometry.getAttribute("position");
@@ -29,18 +31,22 @@ function makeMorphGeometry() {
 }
 function MorphStudy() {
   const light = React.useRef(null);
+  const mesh = React.useRef(null);
   const geometry = React.useMemo(makeMorphGeometry, []);
   const display = React.useMemo(() => TSL.vec4(TSL.sRGBTransferOETF(TSL.output.rgb), TSL.output.a), []);
   React.useLayoutEffect(() => () => geometry.dispose(), [geometry]);
   useFrame(({ camera }) => {
     // Follow the active OrbitControls camera, including its initial trial draw.
     light.current.position.copy(camera.position);
+    const weights = mesh.current.morphTargetInfluences;
+    weights[0] = spherify();
+    weights[1] = twistAmount();
   });
   return <>
     <color attach="background" args={[new THREE.Color(0x8fbcd4).convertLinearToSRGB()]} />
     <ambientLight color={0x8fbcd4} intensity={1.5} />
     <pointLight ref={light} color={0xffffff} intensity={200} position={[0, 0, 10]} />
-    <mesh args={[geometry]} morphTargetInfluences={[params.spherify, params.twist]}>
+    <mesh ref={mesh} args={[geometry]}>
       <meshPhongNodeMaterial color={0xff0000} flatShading outputNode={display} />
     </mesh>
   </>;
@@ -48,6 +54,7 @@ function MorphStudy() {
 renderScene(<MorphStudy />, o0, {
   cameraPosition: [0, 0, 10], fov: 45, near: 1, far: 20, controls: true, clearAlpha: 1,
 });
+
 render(o0);
 `,
 };

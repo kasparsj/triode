@@ -345,12 +345,12 @@ stage({ name: "lineloop-thread", key: "lineloop-thread" })
       },
     ],
     code: `
-osc(params.freq, params.sync, params.offset)
-  .kaleid(params.sides)
-  .modulate(noise(params.noiseScale), params.amount)
+osc(liveParam("freq", o1), liveParam("sync", o1), liveParam("offset", o1))
+  .kaleid(liveParam("sides", o1))
+  .modulate(noise(liveParam("noiseScale", o1)), liveParam("amount", o1))
   .out(o1);
 
-src(o1).layer(src(o0).scale(params.feedbackScale)).out(o0);
+src(o1).layer(src(o0).scale(liveParam("feedbackScale", o0))).out(o0);
 
 render(o0);
 `,

@@ -18,6 +18,7 @@ import { createCueParameters } from './cue-parameters.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
 import { createSuzanneAsset } from './suzanne-asset.js';
+import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 
 extend(THREE);
 
@@ -78,7 +79,7 @@ function copyMesh(target, source) {
   target.onAfterRender = source.onAfterRender;
 }
 
-function prepareVisibleScene(candidate, previous, preserveMeshRotation, Spin) {
+function prepareVisibleScene(candidate, previous, Spin) {
   const mesh = compatibleMesh(candidate.tree, candidate.scene, Spin);
   if (!mesh) return () => {};
   const previousMesh = previous?.mesh;
@@ -88,10 +89,7 @@ function prepareVisibleScene(candidate, previous, preserveMeshRotation, Spin) {
   if (saved) copyMesh(saved, visible);
   try {
     copyMesh(visible, mesh.source);
-    if (previousMesh && previousMesh.rotation === mesh.rotation) {
-      if (compatible) visible.rotation.copy(saved.rotation);
-      else if (preserveMeshRotation) visible.rotation.copy(previousMesh.visible.rotation);
-    }
+    if (compatible && previousMesh.rotation === mesh.rotation) visible.rotation.copy(saved.rotation);
   } catch (error) {
     if (saved) copyMesh(visible, saved);
     throw error;
@@ -136,6 +134,7 @@ export async function createSceneHost(runtime, onError) {
   let generation = 0;
   let publication = 0;
   let historyVersion = 0;
+  let feedbackSources = new Map();
   const admissions = createCueAdmission();
   const liveParameters = createCueParameters();
   const pointer = createCuePointer(renderer.domElement);
@@ -148,7 +147,6 @@ export async function createSceneHost(runtime, onError) {
   const cueTargets = new WeakSet();
   const functionTextures = new WeakMap();
   const functions = new Map();
-  const stockTransforms = new Set(runtime.generator.registry.keys());
   let disposed = false;
   let drawingJob = null;
 
@@ -356,7 +354,7 @@ export async function createSceneHost(runtime, onError) {
     return null;
   }
 
-  function PointerFollow({ height = 0 }) {
+  function PointerFollow({ height = 0, scale = 0.01 }) {
     const candidate = React.useContext(SceneCandidate);
     useLayoutEffect(() => {
       let connected = false;
@@ -375,8 +373,9 @@ export async function createSceneHost(runtime, onError) {
     }, [candidate]);
     useCueFrame(({ camera }, dt) => {
       const ease = 1 - Math.pow(0.95, dt * 60);
-      camera.position.x += (pointer.offset.x - camera.position.x) * ease;
-      camera.position.y += (valueOf(height) + pointer.offset.y - camera.position.y) * ease;
+      const sensitivity = valueOf(scale);
+      camera.position.x += (pointer.offset.x * sensitivity - camera.position.x) * ease;
+      camera.position.y += (valueOf(height) + pointer.offset.y * sensitivity - camera.position.y) * ease;
       camera.lookAt(0, 0, 0);
     });
     return null;
@@ -559,15 +558,22 @@ export async function createSceneHost(runtime, onError) {
           const output = normalized.output ?? chain.factory.defaultOutput;
           if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode output');
           claim(output.label);
-          const settings = { ...chain.options, ...normalized.options };
+          const { seedFrom, ...settings } = { ...chain.options, ...normalized.options };
           if (settings.renderTarget) {
             throw new Error('Cue contains an unmanaged render target or scene');
+          }
+          if (seedFrom !== undefined) {
+            requireEarlierSeedSource(runtime.o, output, seedFrom);
+            const previousSeed = job.graphs.get(output)?.seedFrom;
+            if (settings.viewport || (previousSeed && previousSeed !== seedFrom)) {
+              throw new Error('Feedback seeding requires one source and the whole output');
+            }
           }
           const signal = chain.toGraph();
           const textures = new Set();
           holdSignalTextures(job, signal, textures);
           const graph = output.prepareGraph(signal, settings, chain.factory.registry);
-          setGraph(job, output, { ...graph, textures });
+          setGraph(job, output, { ...graph, textures, seedFrom });
           return chain;
         };
         chain.render = chain.out;
@@ -724,6 +730,9 @@ export async function createSceneHost(runtime, onError) {
     job.height = runtime.height;
     job.publication = publication;
     job.sizeChanged = false;
+    const retiring = new Set((job.retiredOutputs ?? []).filter(({ output, owner, passes }) =>
+      output.passes === passes && presetOwners.get(output) === owner).map(({ output }) => output));
+    job.feedback = planFeedbackSeeds(feedbackSources, job.graphs, retiring);
     let validation;
     drawingJob = job;
     try {
@@ -755,14 +764,14 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function run(lease, evaluate, {
-    preserveGroupRotation, preserveMeshRotation, preset, presetDestinations = [], replacePreset = false, keepPreset = false,
+    preset, presetDestinations = [], replacePreset = false, keepPreset = false,
     params, paramScope,
   } = {}) {
     lease.signal.throwIfAborted();
     const job = {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(),
       targets: new Set(), provisionalTextures: new Set(), textureChecks: [], liveReaders: new Map(), params, paramScope,
-      lifetime: new AbortController(), lease, display: null, preserveGroupRotation, preserveMeshRotation,
+      lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
     textureOwners.set(job, job.provisionalTextures);
@@ -893,12 +902,7 @@ export async function createSceneHost(runtime, onError) {
       if (!candidate) continue;
       if (candidate.error) throw candidate.error;
       const previous = committed.get(output);
-      if (job.preserveGroupRotation) {
-        const group = candidate.scene.getObjectByName(job.preserveGroupRotation);
-        const previousGroup = previous?.scene.getObjectByName(job.preserveGroupRotation);
-        if (group?.isGroup && previousGroup?.isGroup) group.rotation.y = previousGroup.rotation.y;
-      }
-      rollbacks.push(prepareVisibleScene(candidate, previous, job.preserveMeshRotation, Spin));
+      rollbacks.push(prepareVisibleScene(candidate, previous, Spin));
       if (!candidate.moveCamera) {
         if (candidate.changeLens) syncCandidatePose(candidate);
         else candidate.pass.camera = getCamera(output).camera;
@@ -952,7 +956,7 @@ export async function createSceneHost(runtime, onError) {
       prepareVisibleScenes(job, rollbacks);
       if (!job.frame && (job.graphs.size || job.media.size)) {
         job.historyVersion = historyVersion;
-        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job));
+        job.frame = stageCandidateFrame(runtime, job.graphs, () => stageMedia(job), job.feedback.seeds);
         if (job.frame.validation) {
           job.checkingFrame = true;
           job.frame.validation.then(() => {
@@ -985,6 +989,7 @@ export async function createSceneHost(runtime, onError) {
 
     waiting.delete(job);
     job.lease.signal.removeEventListener('abort', job.abort);
+    feedbackSources = job.feedback.bindings;
     const id = ++publication;
     for (const [output, graph] of job.graphs) {
       const previous = committed.get(output);
@@ -1137,6 +1142,7 @@ export async function createSceneHost(runtime, onError) {
     }
     sourceOwners.clear();
     liveParameters.shutdown();
+    feedbackSources.clear();
     replaceTextureOwners([...textureOwners.keys()]);
     suzanneAsset.shutdown();
     mounted.clear();
@@ -1150,12 +1156,8 @@ export async function createSceneHost(runtime, onError) {
     });
   }
 
-  function hasStockTransforms() {
-    return ![...functions.keys()].some(name => stockTransforms.has(name));
-  }
-
   return {
-    admit: admissions.admit, run, clear, resize, shutdown, inspect, hasStockTransforms,
+    admit: admissions.admit, run, clear, resize, shutdown, inspect,
     hasLiveParam: liveParameters.has, updateLiveParam: liveParameters.update,
   };
 }

@@ -8,6 +8,9 @@ export const dashedLines = {
   ],
   code: `
 // Three.js r157 · webgl_lines_dashed and GeometryUtils.hilbert3D
+const curveDash = [1, 0.5];
+const boxDash = [3, 1];
+const speed = liveParam("speed", o0);
 const corners = [
   [-1, 1, -1], [-1, 1, 1], [-1, -1, 1], [-1, -1, -1],
   [1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1],
@@ -40,8 +43,8 @@ function DashedGeometry() {
     border.current.computeLineDistances();
   }, []);
   useFrame((_, dt) => {
-    elapsed.current += dt;
-    const angle = params.angle + elapsed.current * 0.25 * params.speed;
+    elapsed.current += dt * speed();
+    const angle = params.angle + elapsed.current * 0.25;
     group.current.rotation.set(angle, angle, 0);
   });
   return (
@@ -50,13 +53,13 @@ function DashedGeometry() {
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[curvePositions, 3]} />
         </bufferGeometry>
-        <lineDashedNodeMaterial color={0xffffff} dashSize={1} gapSize={0.5} outputNode={displayColor} />
+        <lineDashedNodeMaterial color={0xffffff} dashSize={curveDash[0]} gapSize={curveDash[1]} outputNode={displayColor} />
       </line>
       <lineSegments ref={border}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[boxPositions, 3]} />
         </bufferGeometry>
-        <lineDashedNodeMaterial color={0xffaa00} dashSize={3} gapSize={1} outputNode={displayColor} />
+        <lineDashedNodeMaterial color={0xffaa00} dashSize={boxDash[0]} gapSize={boxDash[1]} outputNode={displayColor} />
       </lineSegments>
     </group>
   );
@@ -70,6 +73,7 @@ renderScene(
   o0,
   { cameraPosition: [0, 0, 150], fov: 60, near: 1, far: 200, clearAlpha: 1 },
 );
+
 render(o0);
 `,
 };

@@ -39,7 +39,10 @@ export function createCueParameters() {
   }
 
   function has(scope, name) {
-    return [...published.values()].some(entry => entry.scope === scope && entry.readers.has(name));
+    for (const { scope: owner, readers } of published.values()) {
+      if (owner === scope && readers.has(name)) return true;
+    }
+    return false;
   }
 
   function update(scope, name, value) {
@@ -53,11 +56,15 @@ export function createCueParameters() {
     return applied;
   }
 
+  function inspect(output) {
+    const readers = published.get(output)?.readers ?? [];
+    return Object.fromEntries([...readers].map(([name, reader]) => [name, reader.value]));
+  }
+
   return {
     declare, refresh, publish, has, update,
     retire: output => published.delete(output),
     shutdown: () => published.clear(),
-    inspect: output => Object.fromEntries([...published.get(output)?.readers ?? []]
-      .map(([name, reader]) => [name, reader.value])),
+    inspect,
   };
 }

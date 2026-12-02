@@ -31,7 +31,7 @@ function SuzanneLattice() {
       instance.rotation.z = instance.rotation.y * 2;
     });
   });
-  return <instancedMesh ref={mesh} args={[undefined, undefined, capacity]} instanceMatrix-usage={THREE.DynamicDrawUsage}>
+  return <instancedMesh ref={mesh} args={[undefined, undefined, capacity]}>
     <primitive attach="geometry" object={geometry} />
     <nodeMaterial fragmentNode={TSL.vec4(TSL.normalView.mul(0.5).add(0.5), 1)} />
   </instancedMesh>;
