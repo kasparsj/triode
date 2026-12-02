@@ -1,6 +1,6 @@
 export const defaultWaterHeight = (i, t) => 0.35 * Math.sin(i / 5 + (t + i) / 7);
 
-export function createHeightSurface(position, report) {
+export function createHeightSurface(position, report, onRecover) {
   let elapsed = 0;
   let rule = defaultWaterHeight;
   let fallback;
@@ -61,6 +61,7 @@ export function createHeightSurface(position, report) {
       // Try the previous publication at the same phase before touching live positions.
       rule = fallback;
       fallback = undefined;
+      onRecover?.(rule);
       try {
         sample(rule, scratch);
       } catch (previousError) {

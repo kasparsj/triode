@@ -553,6 +553,7 @@ function report(cause, range, source, initiatingRevision) {
   setStatus(error.stage + ": " + error.message, true);
   const location = range ? cueLocation(source, range[0]) + " · Draft " + initiatingRevision + "\n" : "";
   showError(location + error.message);
+  if (error.stage === "Deformation") updateParameterStatus();
 }
 
 function currentParams() {

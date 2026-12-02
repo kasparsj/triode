@@ -397,6 +397,57 @@ async function rehearse(backend) {
       Math.abs(resumed.waterElapsed - live.phase - deferredWaveTime) < 0.00001,
     );
 
+    const speedSlider = page.getByRole("slider", { name: "Wave speed" });
+    const withLiveHeight = revised.replace(
+      `deformHeight((i, t) => ${revisedFormula})`,
+      'const waveAmount = liveParam("speed", o0);\ndeformHeight(() => waveAmount() / 4)',
+    );
+    await run(withLiveHeight, "deformHeight");
+    const initialHeight = await sample("live-wave-initial");
+    assert.equal(initialHeight.heights[0], 0.25);
+    await speedSlider.focus();
+    await speedSlider.press("End");
+    const liveHeight = await sample("live-wave-slider", 12);
+    assert.ok(liveHeight.heights.every((height) => height === 0.5));
+    assert.equal(liveHeight.geometry, initialHeight.geometry);
+    assert.ok(
+      Math.abs(liveHeight.waterElapsed - initialHeight.waterElapsed - 4) <
+        0.00001,
+    );
+    const lateHeight = withLiveHeight.replace(
+      "() => waveAmount() / 4",
+      `(_i, t) => t > ${liveHeight.waterElapsed + 0.5} ? NaN : waveAmount() / 8`,
+    );
+    await run(lateHeight, "deformHeight");
+    await speedSlider.press("ArrowLeft");
+    const restoredHeight = await sample("live-wave-restored", 12);
+    assert.ok(
+      restoredHeight.heights.every((height) => height === Math.fround(1.9 / 4)),
+    );
+    await speedSlider.press("ArrowLeft");
+    const updatedFallback = await sample("live-wave-restored-slider");
+    assert.ok(
+      updatedFallback.heights.every(
+        (height) => height === Math.fround(1.8 / 4),
+      ),
+    );
+    const staticHeight = revised.replace(revisedFormula, "params.speed / 4");
+    await run(staticHeight, "deformHeight");
+    await speedSlider.press("End");
+    const pendingHeight = await sample("wave-snapshot-pending");
+    assert.ok(
+      pendingHeight.heights.every((height) => height === Math.fround(1.8 / 4)),
+    );
+    assert.equal(
+      await page
+        .locator('[data-parameter="speed"]')
+        .getAttribute("data-parameter-state"),
+      "pending",
+    );
+    await speedSlider.press("Home");
+    for (let i = 0; i < 10; i++) await speedSlider.press("ArrowRight");
+    await run(revised, "deformHeight");
+
     const secondScene = stock
       .replaceAll("o0", "o1")
       .replace(

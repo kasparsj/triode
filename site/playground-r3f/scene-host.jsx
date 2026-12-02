@@ -365,7 +365,9 @@ export async function createSceneHost(runtime, onError) {
       if (candidate.heightSurface) throw new Error('Expected one height surface per scene');
       const { geometry } = ref.current;
       const position = geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
-      const surface = createHeightSurface(position, error => onError(cueError(error, 'Deformation')));
+      const surface = createHeightSurface(position,
+        error => onError(cueError(error, 'Deformation')),
+        rule => { if (candidate.active) liveParameters.recoverDeformation(candidate.output, rule); });
       candidate.heightSurface = surface;
       return () => { candidate.heightSurface = undefined; };
     }, [candidate, ref]);
