@@ -430,6 +430,7 @@ try {
   const terrainTextureCamera = await retainedOutputCamera(1);
   assert.deepEqual(terrainTextureCamera, { position: [0, 0, 1], zoom: 1 },
     "Terrain bakes the color map from its own pose after switching from Columns");
+  const terrainSource = await editor.inputValue();
   await page.evaluate(() => { window.parityTerrainPass = window.fixtureRuntime.o[0].passes[0]; });
   await cue("renderScene(<mesh><planeGeometry /><DisplacedMaterial source={null} amount={1} /></mesh>, o0);",
     "Control+Shift+Enter", "JSX:");
@@ -438,6 +439,7 @@ try {
     "A malformed displaced material leaves the published plane pass intact");
   assert.deepEqual(await retainedOutputCamera(1), terrainTextureCamera,
     "A malformed displaced material leaves the last committed color output intact");
+  await cue(terrainSource);
 
   async function selectPreset(id, status = "Scene committed") {
     const previous = await page.locator("#status").textContent();
@@ -461,7 +463,9 @@ try {
   });
   const trailSwitch = {};
   for (const id of ["line-loop-thread-jsx", "dots-storm-jsx"]) {
-    await selectPreset("terrain-displacement-jsx");
+    if (await page.locator("#example-select").inputValue() !== "terrain-displacement-jsx") {
+      await selectPreset("terrain-displacement-jsx");
+    }
     await selectPreset(id);
     trailSwitch[id] = await stageSample();
     assert.deepEqual(trailSwitch[id].corner, [0, 0, 0], id + " begins with clean history after Terrain");
