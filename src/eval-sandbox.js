@@ -66,7 +66,18 @@ class EvalSandbox {
 
   _bindGlobal(name, value) {
     if (!this.makeGlobal) return
-    registerGlobalOwner(name, this, value)
+    try {
+      registerGlobalOwner(name, this, value)
+    } catch (error) {
+      // Registration can fail when the host prevents writing to the property.
+      // Drop the attempted owner without writing to that property again.
+      const binding = globalBindings.get(name)
+      if (binding && !this.boundGlobalProps.has(name)) {
+        binding.owners = binding.owners.filter((entry) => entry.owner !== this)
+        if (binding.owners.length === 0) globalBindings.delete(name)
+      }
+      throw error
+    }
     this.boundGlobalProps.add(name)
   }
 

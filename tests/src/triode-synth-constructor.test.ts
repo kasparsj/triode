@@ -472,6 +472,48 @@ describe('triode-synth constructor adapters', () => {
     expect(blockedEval).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { name: 'a0', keepHost: true },
+    { name: 'a1', keepHost: false },
+  ])('releases failed audio binding $name before retrying startup', async ({ name, keepHost }) => {
+    const mic = mockMicrophone()
+    const setup = createAdapters()
+    setup.adapters.createAudio.mockImplementation(defaultRuntimeAdapters.createAudio)
+    const parent = document.createElement('div')
+    const canvas = parent.appendChild(document.createElement('canvas'))
+    const options = {
+      canvas, adapters: setup.adapters, detectAudio: true, makeGlobal: true,
+      autoLoop: false, enableStreamCapture: false, numOutputs: 1, numSources: 0,
+    }
+    const original = Object.getOwnPropertyDescriptor(window, name)
+    const firstBin = Object.getOwnPropertyDescriptor(window, 'a0')
+    const blocked = { value: vi.fn(), configurable: true, writable: false, enumerable: true }
+    Object.defineProperty(window, name, blocked)
+
+    try {
+      await expect(TriodeRenderer.create(options)).rejects.toThrow(TypeError)
+      expect(Object.getOwnPropertyDescriptor(window, name)).toEqual(blocked)
+      if (name === 'a1') expect(Object.getOwnPropertyDescriptor(window, 'a0')).toEqual(firstBin)
+      expect(Array.from(parent.children)).toEqual([canvas])
+      expect(mic.getUserMedia).not.toHaveBeenCalled()
+      expect(setup.outputs[0].dispose).toHaveBeenCalledTimes(1)
+      expect(setup.presentation.dispose).toHaveBeenCalledTimes(1)
+      expect(setup.renderer.dispose).toHaveBeenCalledTimes(1)
+
+      const replacement = keepHost ? { ...blocked, value: vi.fn(), writable: true } : undefined
+      if (replacement) Object.defineProperty(window, name, replacement)
+      else delete window[name]
+
+      const runtime = await TriodeRenderer.create(options)
+      runtime.dispose()
+      expect(Object.getOwnPropertyDescriptor(window, name)).toEqual(replacement)
+      expect(Array.from(parent.children)).toEqual([canvas])
+    } finally {
+      if (original) Object.defineProperty(window, name, original)
+      else delete window[name]
+    }
+  })
+
   it.each([false, true])('restores audio bin globals in either disposal order (latest first: %s)', latestFirst => {
     mockMicrophone()
     const hostBin = vi.fn()
