@@ -560,6 +560,7 @@ const checkTrailSwitch = async (browser, baseUrl) => {
   const page = await browser.newPage({ viewport: { width: 1260, height: 900 } });
   const status = page.locator("#status");
   const picker = page.locator("#example-select");
+  const editor = page.getByLabel("Scene cue");
   const terrain = "terrain-displacement-jsx";
   const waitForStatus = (prefix, previous = "") => page.waitForFunction(({ prefix, previous }) => {
     const current = document.getElementById("status").textContent;
@@ -586,20 +587,27 @@ const checkTrailSwitch = async (browser, baseUrl) => {
     const rendering = await page.evaluate(() => window.triodeRendering);
     checkRenderer(rendering);
     const { corner: terrainCorner } = await sampleFrame();
-    assert.ok(terrainCorner.some(channel => channel > 32), "Terrain must seed the trail output with a colored corner");
+    assert.ok(terrainCorner.some(channel => channel > 32), "Terrain must render a colored corner");
+
+    const previous = await status.textContent();
+    await editor.fill("solid(0.7, 0.2, 0.1, 1).out(o2); render(o2);");
+    await editor.press("Control+Shift+Enter");
+    await waitForStatus("Scene committed", previous);
+    const { corner: seededCorner } = await sampleFrame();
+    assert.ok(seededCorner[0] > 128 && seededCorner[1] < 128, "The trail output has a colored history");
 
     await page.evaluate(() => window.rejectNextTrailDraw());
     await selectPreset("line-loop-thread-jsx", "Draw:");
     assert.match(await page.locator("#error").textContent(), /Injected trail draw failure/);
     const rejected = await sampleFrame();
-    assert.deepEqual(rejected.corner, terrainCorner, "Rejected trail cue leaves the terrain history on screen");
+    assert.deepEqual(rejected.corner, seededCorner, "Rejected trail cue leaves the prior o2 history on screen");
 
     await selectPreset("points-trail-jsx", "Scene committed");
     const points = await sampleFrame();
     assert.deepEqual(points.corner, [0, 0, 0], "Points Trail begins with clean history after Terrain");
     assert.ok(points.visible, "Points Trail draws immediately after the switch");
     console.log(JSON.stringify({ browser: browser.browserType().name(), version: browser.version(),
-      rendering, terrainCorner, rejected, points }));
+      rendering, terrainCorner, seededCorner, rejected, points }));
   } finally {
     await page.close();
   }
