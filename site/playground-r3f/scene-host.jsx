@@ -354,11 +354,11 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.material} attach="material" />;
   }
 
-  function TriodeGrid({ style, width, height, positionSignal, size, colorSignal }) {
+  function TriodeGrid({ style, width, height, positionSignal, size, colorSignal, depthTest }) {
     const { pass, output } = React.useContext(SceneCandidate);
     const resource = useMemo(() => createSignalGrid(runtime, {
-      style, width, height, positionSignal, size, colorSignal, output,
-    }), [style, width, height, positionSignal, size, colorSignal, output]);
+      style, width, height, positionSignal, size, colorSignal, output, depthTest,
+    }), [style, width, height, positionSignal, size, colorSignal, output, depthTest]);
     useSceneResource(pass, resource);
     return <primitive object={resource.object} />;
   }

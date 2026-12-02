@@ -44,9 +44,11 @@ function closeLoop(position) {
   return geometry;
 }
 
-export function createSignalGrid(runtime, { style, width, height, positionSignal, size = 1, colorSignal, output }) {
+export function createSignalGrid(runtime, { style, width, height, positionSignal, size = 1, colorSignal, output, depthTest = true }) {
   const points = style === 'dots' || style === 'squares';
-  const primitive = points ? 'points' : style === 'loop' ? 'lineloop' : 'lines';
+  const continuous = style === 'loop' || style === 'strip';
+  let primitive = points ? 'points' : 'lines';
+  if (continuous) primitive = style === 'loop' ? 'lineloop' : 'linestrip';
   const grid = new GridGeometry(primitive, width, height);
   let geometry = grid;
   if (style === 'loop') {
@@ -63,7 +65,7 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
   const pos = asColor(position).rgb;
   const rgba = varying(asColor(color));
   const material = points
-    ? new PointsNodeMaterial({ sizeAttenuation: false, alphaToCoverage: false })
+    ? new PointsNodeMaterial({ sizeAttenuation: false, alphaToCoverage: false, depthTest })
     : new LineBasicNodeMaterial();
   material.positionNode = vec3(pos.xy.mul(2).sub(1), pos.z);
   material.colorNode = rgba.rgb;
@@ -79,7 +81,7 @@ export function createSignalGrid(runtime, { style, width, height, positionSignal
     object = new Sprite(material);
     object.count = input.count;
   } else {
-    object = style === 'loop' ? new Line(geometry, material) : new LineSegments(geometry, material);
+    object = continuous ? new Line(geometry, material) : new LineSegments(geometry, material);
   }
   object.frustumCulled = false;
   return {

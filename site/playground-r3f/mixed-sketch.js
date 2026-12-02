@@ -26,5 +26,6 @@ renderScene(
 );
 
 src(o1).layer(src(o2)).blend(src(o0), 0.15).out(o0);
+
 render(o0);`,
 };

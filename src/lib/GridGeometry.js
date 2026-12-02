@@ -76,13 +76,12 @@ class GridGeometry extends BufferGeometry {
                 width || (width = 10);
                 height || (height = 1);
                 const count = width * height;
-                const closed = typeof(options) === 'undefined' ? true : options;
+                const includeEndpoint = options === undefined ? true : options;
+                const span = Math.max(1, width - Number(includeEndpoint));
                 vertices = Float32Array.from({length: count * 3}, (v, k) => {
-                    // todo: will be NaN when points[0] == 1
-                    // todo: minimum 2 points?
                     switch (k%3) {
                         case 0:
-                            return (k / 3 % width / (width-closed));
+                            return (k / 3 % width / span);
                         case 1:
                             return Math.floor((k-1) / 3 / width);
                         case 2:

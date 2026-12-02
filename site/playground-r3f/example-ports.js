@@ -90,13 +90,16 @@ render(o0);
   port('line-loop-thread', `
 const position = solid(noise(params.xScale).x, noise(params.yScale).y, noise(params.zScale).z)
   .map(-1, 1, 0, 1);
+position.out(o1);
 renderScene(
   <TriodeGrid style="loop" width={Math.floor(params.segments)}
     positionSignal={position} colorSignal={solid(params.r, params.g, params.b, 1)} />,
   o0,
   { orthographic: "viewport" },
 );
+
 src(o2).blend(solid(0, 0, 0, 1), params.trail).layer(src(o0)).out(o2);
+
 render(o2);
 `),
   port('points-trail', `
@@ -112,7 +115,9 @@ renderScene(
   o1,
   { orthographic: "viewport" },
 );
+
 src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+
 render(o0);
 `),
   port('terrain-displacement', `
@@ -209,7 +214,9 @@ renderScene(
   o1,
   { orthographic: "viewport" },
 );
+
 src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+
 render(o0);
 `),
   port('kaleid-plane', `
@@ -274,7 +281,9 @@ renderScene(
   o1,
   { orthographic: "viewport" },
 );
+
 src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+
 render(o0);
 `),
   port('repeat-plane', `
@@ -304,6 +313,144 @@ renderScene(<RepeatPlane />, o0, { cameraPosition: [0, 0, 4.1], controls: true }
 render(o0);
 `),
   playgroundExamples.find((example) => example.id === 'feedback-kaleid'),
+  {
+    id: 'dots-noise-jsx',
+    label: 'Dots Noise',
+    params: [],
+    code: `const pos = solid(noise(1, 0.03).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1))
+const size = noise(0.4).map(-1, 1, 1, 10)
+renderScene(<TriodeGrid style="dots" width={50} height={50} positionSignal={pos} size={size} colorSignal={cnoise(1000)} />, o1, { orthographic: "viewport" })
+
+src(o0).blend(solid(0, 0, 0, 1), 0.05).layer(src(o1)).out(o0)
+
+render(o0)`,
+  },
+  {
+    id: 'grid-jsx',
+    label: 'Gradient Grid',
+    params: [],
+    code: `renderScene(<TriodeGrid style="squares" width={50} height={50} positionSignal={gradient()}
+  size={5} colorSignal={gradient()} />, o1, { orthographic: "viewport", controls: true });
+
+render(o1);`,
+  },
+  {
+    id: 'noise-flow-jsx',
+    label: 'Noise Flow',
+    params: [],
+    code: `const pos = gradient().add(noise().mult(0.1));
+const size = wnoise().map(0, 1, 5, 10);
+renderScene(<>
+  <color attach="background" args={[0, 1, 0]} />
+  <TriodeGrid style="dots" width={300} height={300} positionSignal={pos}
+    size={size} colorSignal={solid(0, 0, 0, 0.2)} depthTest={false} />
+</>, o1, { orthographic: "viewport", controls: true });
+
+render(o1);`,
+  },
+  {
+    id: 'polygon-rings-jsx',
+    label: 'Polygon Rings',
+    params: [],
+    code: `const vertices = 3;
+const style = "loop";
+const harmonic = 0;
+const pos = solid(
+  sin(1, 0.45).add(sin(7, harmonic)).add(0.5),
+  cos(1, 0.45).add(cos(7, harmonic)).add(0.5),
+);
+renderScene(<TriodeGrid style={style} width={vertices} positionSignal={pos}
+  size={3} colorSignal={cnoise(1000).rotateDeg(0, 1).saturate(8)} />, o1, { orthographic: "viewport" });
+
+render(o1);`,
+  },
+  {
+    id: 'sphere-rings-jsx',
+    label: 'Sphere of Rings',
+    params: [],
+    code: `const rings = 30;
+const radius = 0.15;
+renderScene(<>
+  <color attach="background" args={[1, 0, 0]} />
+  {Array.from({ length: rings }, (_, i) => {
+    const height = (2 * i / rings - 1) * radius;
+    const r = Math.sqrt(radius ** 2 - height ** 2);
+    const z = cos(1, 2 * r);
+    return <group key={i}>
+      <TriodeGrid style="loop" width={100} positionSignal={solid(sin(1, r).add(0.5), height + 0.5, z)} colorSignal={solid(1, 1, 1)} />
+      <TriodeGrid style="loop" width={100} positionSignal={solid(height + 0.5, sin(1, r).add(0.5), z)} colorSignal={solid(1, 1, 1)} />
+    </group>;
+  })}
+</>, o1, { cameraPosition: [0, 0.1, 1.5], controls: true });
+
+render(o1);`,
+  },
+  {
+    id: 'drawing-mix-jsx',
+    label: 'Drawing Mix',
+    params: [],
+    code: `renderScene(<TriodeGrid style="lines" width={100} height={0} positionSignal={gradient()}
+  colorSignal={solid(0.35, 0.55, 0.75)} />, o1, { orthographic: "viewport" });
+
+noise(10).add(shape(3)).add(src(o1)).out(o0);
+
+render(o0);`,
+  },
+  {
+    id: 'dots-smear-jsx',
+    label: 'Color Smear',
+    params: [],
+    code: `const pos = solid(pnoise(0.4, 0.1).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1));
+const size = noise(0.4).mult(20);
+const paint = cnoise(100).saturate(({ time }) => time % 2);
+renderScene(<TriodeGrid style="dots" width={500} height={500} positionSignal={pos}
+  size={size} colorSignal={paint} />, o1, { orthographic: "viewport" });
+
+src(o0).blend(solid(0, 0, 0, 1), 0.001).layer(src(o1)).out(o0);
+
+render(o0);`,
+  },
+  {
+    id: 'dots-dense-jsx',
+    label: 'Dense White Dots',
+    params: [],
+    code: `const x = noise(1, 0.01).map(-1, 1, -0.2, 1.2).scrollX(0, 0.01);
+const y = noise(2, 0.01).map(-1, 1, -0.2, 1.2);
+renderScene(<TriodeGrid style="dots" width={800} height={800} positionSignal={solid(x, y)}
+  size={noise(1).mult(3)} colorSignal={solid(1, 1, 1)} />, o1, { orthographic: "viewport" });
+
+src(o0).blend(solid(0, 0, 0, 1), 0.05).layer(src(o1)).out(o0);
+
+render(o0);`,
+  },
+  {
+    id: 'single-dot-jsx',
+    label: 'Single Dot',
+    params: [],
+    code: `renderScene(<TriodeGrid style="dots" width={1} positionSignal={solid(0.5, 0.5)}
+  size={500} colorSignal={solid(1)} />, o1, { orthographic: "viewport" });
+
+solid(1, 1, 1, 1).layer(src(o1)).out(o0);
+
+render(o0);`,
+  },
+  {
+    id: 'yellow-box-jsx',
+    label: 'Box over Yellow',
+    params: [],
+    code: `renderScene(<>
+  <ambientLight intensity={0.65} />
+  <directionalLight position={[2, 3, 4]} intensity={0.9} />
+  <mesh>
+    <boxGeometry />
+    <TriodeMaterial signal={osc().rotateDeg(noise(1).mult(45))} lighting="phong" />
+  </mesh>
+</>, o1, { cameraPosition: [2, 2, 3], controls: true });
+
+solid(1, 1, 0).mult(noise()).layer(src(o1)).out(o0);
+
+render(o0);`,
+  },
   afterimage,
   renderToTexture,
   geometryColors,

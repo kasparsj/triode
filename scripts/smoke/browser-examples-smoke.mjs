@@ -786,6 +786,119 @@ const checkPresetOwnership = async (browser, baseUrl) => {
   }
 };
 
+const checkDrawingCues = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  const status = page.locator("#status");
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const forceWebgl2 = process.argv.includes("--force-webgl2");
+  const waitForCommit = (previous) => page.waitForFunction((old) => {
+    const text = document.getElementById("status")?.textContent;
+    return text?.startsWith("Scene committed") && text !== old;
+  }, previous, { timeout: PAGE_TIMEOUT_MS });
+  const runBlock = async (source, marker) => {
+    const offset = source.indexOf(marker);
+    assert.ok(offset >= 0, `Missing drawing cue: ${marker}`);
+    await editor.fill(source);
+    await editor.evaluate((field, cursor) => field.setSelectionRange(cursor, cursor), offset);
+    await editor.press("Alt+Enter");
+  };
+  page.on("dialog", dialog => dialog.accept());
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        const [mix, field] = runtime.o;
+        let draws = 0;
+        let fieldPasses;
+        let mixPass;
+        window.drawingCueProbe = {
+          rendering: runtime.rendering,
+          watchField() {
+            fieldPasses = field.passes.slice();
+            mixPass = mix.passes[0];
+            const scene = fieldPasses.find(pass => pass.scene);
+            const draw = scene.draw;
+            scene.draw = function (...args) {
+              draw.apply(this, args);
+              draws++;
+            };
+          },
+          fieldState() {
+            return { commit: host.inspect(field).commit, draws,
+              samePasses: field.passes.length === fieldPasses.length && field.passes.every((pass, i) => pass === fieldPasses[i]),
+              mixChanged: mix.passes[0] !== mixPass };
+          },
+          thread() {
+            const scene = mix.passes.find(pass => pass.scene).scene;
+            const line = scene.getObjectByProperty("isLine", true);
+            const position = line.geometry.getAttribute("position");
+            return { count: position.count, first: Array.from(position.array.slice(0, 3)),
+              last: Array.from(position.array.slice(-3)), finite: position.array.every(Number.isFinite),
+              continuous: !line.isLineSegments };
+          },
+        };
+      };
+    });
+    const url = new URL(`${baseUrl}/playground/index.html?example=dots-noise-jsx`);
+    if (forceWebgl2) url.searchParams.set("backend", "webgl2");
+    assert.equal((await page.goto(url.href)).status(), 200, "The built Playground must load");
+    await waitForCommit("");
+    const rendering = await page.evaluate(() => window.drawingCueProbe.rendering);
+    if (forceWebgl2) assert.equal(rendering.backend, "webgl2");
+    const dots = await editor.inputValue();
+    const faded = dots.replace("0.05).layer", "0.2).layer");
+    assert.notEqual(faded, dots, "Dots Noise should start with fade 0.05");
+    await page.evaluate(() => window.drawingCueProbe.watchField());
+    const readField = () => page.evaluate(() => window.drawingCueProbe.fieldState());
+    const initial = await readField();
+    assert.ok(initial.commit > 0);
+    const dotsCommit = await status.textContent();
+    await runBlock(faded, "src(o0).blend");
+    await waitForCommit(dotsCommit);
+    const fade = await readField();
+    assert.equal(fade.mixChanged, true, "Changing fade should replace the mix pass");
+    assert.equal(fade.commit, initial.commit);
+    assert.equal(fade.samePasses, true);
+
+    const broken = faded.replace("noise(0.4)", "undefinedNoise(0.4)");
+    assert.notEqual(broken, faded);
+    await runBlock(broken, "undefinedNoise");
+    await page.locator("#error:visible").filter({ hasText: /undefinedNoise/ }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const drawsAtFailure = (await readField()).draws;
+    await page.waitForFunction(draws => window.drawingCueProbe.fieldState().draws > draws,
+      drawsAtFailure, { timeout: PAGE_TIMEOUT_MS });
+    const failed = await readField();
+    assert.equal(failed.commit, initial.commit);
+    assert.equal(failed.samePasses, true);
+
+    const previous = await status.textContent();
+    await page.locator("#example-select").selectOption("line-loop-thread-jsx");
+    await waitForCommit(previous);
+    const thread = await editor.inputValue();
+    const readThread = () => page.evaluate(() => window.drawingCueProbe.thread());
+    const loop = await readThread();
+    assert.deepEqual(loop.first, loop.last);
+    const open = thread.replace('style="loop"', 'style="strip"');
+    assert.notEqual(open, thread);
+    const runThread = async (source) => {
+      const old = await status.textContent();
+      await runBlock(source, 'style="strip"');
+      await waitForCommit(old);
+      return readThread();
+    };
+    const strip = await runThread(open);
+    assert.deepEqual(strip, { count: loop.count - 1, first: [0, 0, 0], last: [1, 0, 0], finite: true, continuous: true });
+    const single = open.replace("width={Math.floor(params.segments)}", "width={1}");
+    assert.notEqual(single, open);
+    assert.deepEqual(await runThread(single), { count: 1, first: [0, 0, 0], last: [0, 0, 0], finite: true, continuous: true });
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(JSON.stringify({ rendering, score: "drawing cues", fieldDrawsAfterFailure: failed.draws - drawsAtFailure }));
+  } finally {
+    await page.close();
+  }
+};
+
 const main = async () => {
   await fs.access(siteDistDir);
 
@@ -810,6 +923,7 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
+    await checkDrawingCues(browser, baseUrl);
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);

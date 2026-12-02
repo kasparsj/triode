@@ -348,8 +348,10 @@ stage({ name: "lineloop-thread", key: "lineloop-thread" })
 osc(params.freq, params.sync, params.offset)
   .kaleid(params.sides)
   .modulate(noise(params.noiseScale), params.amount)
-  .layer(src(o0).scale(params.feedbackScale))
-  .render();
+  .out(o1);
+
+src(o1).layer(src(o0).scale(params.feedbackScale)).out(o0);
+
 render(o0);
 `,
   },
