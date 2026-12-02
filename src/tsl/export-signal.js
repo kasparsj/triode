@@ -17,9 +17,18 @@ const shaderPrototype = Fn(() => {}).shaderNode;
 const ShaderNode = shaderPrototype.constructor;
 const ShaderCallNode = shaderPrototype.call([]).constructor;
 const valueNodes = new Set([
-  AssignNode, CodeNode, ConditionalNode, ConstNode, ConvertNode, FunctionCallNode, JoinNode, MathNode, OperatorNode,
+  AssignNode, ConditionalNode, ConstNode, ConvertNode, FunctionCallNode, JoinNode, MathNode, OperatorNode,
   ParameterNode, ShaderCallNode, ShaderNode, SplitNode, StackNode, VarNode,
 ]);
+
+// The enumerable constants on pinned Three MathNode are its built-in fragment methods.
+const mathMethods = new Set(Object.values(MathNode));
+const valueOperators = new Set([
+  '+', '-', '*', '/', '%', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '!', '^^',
+  '&', '|', '^', '~', '<<', '>>',
+]);
+const valueType = /^(?:bool|int|uint|float|color|[biu]?vec[234]|mat[234])$/;
+const swizzle = /^[xyzw]{1,4}$/;
 
 const identifier = /^[A-Za-z_]\w*$/;
 const reservedName = /^(?:nodeVar|nodeConst|nodeCode|triode|tsl_)/;
@@ -64,7 +73,7 @@ function resolveRegistry(overrides, builder) {
 function validateGraph(graph, previousOutput, active = new Set()) {
   if (graph?.version !== signalGraphVersion) throw new TypeError('Unsupported signal graph version');
   if (!Array.isArray(graph.operations) || !graph.operations.length || active.has(graph) ||
-      (graph.swizzle !== null && (typeof graph.swizzle !== 'string' || !/^[xyzw]{1,4}$/.test(graph.swizzle)))) {
+      (graph.swizzle !== null && (typeof graph.swizzle !== 'string' || !swizzle.test(graph.swizzle)))) {
     throw new TypeError('Invalid signal function graph');
   }
   const nested = active.size > 0;
@@ -119,8 +128,11 @@ function validateSampler(builder, node, language, layout) {
     throw new TypeError('Invalid native history sampler signature', { cause });
   }
   const [input] = signature.inputs;
+  // Three's GLSL parser reports null count for unsized arrays.
+  const arrayParameter = language === 'glsl' &&
+    signature.inputsCode.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, '').includes('[');
   if (signature.type !== 'vec4' || signature.inputs.length !== 1 || input.type !== 'vec2' ||
-      input.count !== null || (language === 'glsl' && signature.inputsCode.includes('[')) || input.qualifier === 'out' || input.qualifier === 'inout') {
+      input.count !== null || arrayParameter || input.qualifier === 'out' || input.qualifier === 'inout') {
     throw unsupported('native history sampler must take a vec2 value and return vec4');
   }
   if (!validName(signature.name) || signature.name === layout.name ||
@@ -128,6 +140,18 @@ function validateSampler(builder, node, language, layout) {
     throw unsupported('invalid, reserved or colliding native history sampler name');
   }
   return input.name;
+}
+
+function validateValueNode(node, kind) {
+  // These node fields select shader syntax even though the constructors are allowed.
+  if ((node.nodeType != null && node.nodeType !== 'void' && !valueType.test(node.nodeType)) ||
+      (kind === ConvertNode && !node.convertTo.split('|').every(type => valueType.test(type))) ||
+      (kind === SplitNode && !swizzle.test(node.components)) ||
+      (kind === ConstNode && typeof node.value === 'string') ||
+      (kind === MathNode && !mathMethods.has(node.method)) ||
+      (kind === OperatorNode && !valueOperators.has(node.op))) {
+    throw unsupported('unsupported value or selector on ' + node.type);
+  }
 }
 
 function isWritableLocal(node) {
@@ -207,6 +231,7 @@ function restrictBuilder(builder, language, layout, parameters) {
   // including when it asks for a type before setup.
   builder.getDataFromNode = (node, ...args) => {
     const kind = node.constructor;
+    const isValueNode = valueNodes.has(kind);
     const inStockHelper = generated.has(builder.currentFunctionNode);
     if (kind === FunctionNode) {
       if (!generated.has(node) && node !== sampler) throw unsupported('native history sampler must be called');
@@ -227,7 +252,7 @@ function restrictBuilder(builder, language, layout, parameters) {
       if (!inStockHelper && (node.value.assign !== true || Object.keys(node.value).length !== 1)) {
         throw unsupported(node.type);
       }
-    } else if (!valueNodes.has(kind)) {
+    } else if (!isValueNode) {
       throw unsupported(node.type);
     } else if (kind === FunctionCallNode) {
       admitSamplerCall(node);
@@ -241,6 +266,7 @@ function restrictBuilder(builder, language, layout, parameters) {
       const shader = kind === ShaderNode ? node : node.shaderNode;
       if (shader.layout && !stockHelpers.has(shader)) throw unsupported('host named TSL function');
     }
+    if (isValueNode) validateValueNode(node, kind);
     return getDataFromNode(node, ...args);
   };
 }

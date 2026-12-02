@@ -3,7 +3,7 @@ import {
   attribute, depth, expression, float, Fn, getCurrentStack, glsl, glslFn, mod, outputStruct, parameter, pointUV, property, select,
   quadSwapX, struct, subgroupAdd, uniform, vec2, vec4, wgsl, wgslFn, workgroupBarrier, workgroupId,
 } from 'three/tsl';
-import { FunctionNode } from 'three/webgpu';
+import { ConstNode, ConvertNode, FunctionNode, MathNode, OperatorNode, SplitNode } from 'three/webgpu';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
@@ -176,6 +176,17 @@ describe.each([
     } })).toThrow(/^Unsupported fragment feature/);
   });
 
+  it('rejects unrecognized selectors and types even on allowed value node classes', () => {
+    for (const create of [p => new MathNode('subgroupAdd', p.st.x),
+      p => new OperatorNode('=', p.st.x, float(0.5)),
+      p => new ConvertNode(p.st.x, 'unsupportedType'), p => new SplitNode(p.st, 'z;'),
+      () => new ConstNode('rawText', 'float')]) {
+      expect(() => emitSignalFunction(osc(13).toGraph(), { language, layout,
+        bindings: p => ({ ...frameBindings(p), resolveConstant: value => value === 13 ? create(p) : undefined }),
+      })).toThrow(/unsupported value or selector on (MathNode|OperatorNode|ConvertNode|SplitNode|ConstNode)/);
+    }
+  });
+
   it('rejects writes to host parameters', () => {
     expect(() => emitSignalFunction(osc().toGraph(), { language, layout, bindings: (p: TslParameters) => {
       p.st.assign(vec2(1));
@@ -335,4 +346,12 @@ describe.each([
       expect(source).toMatch(language === 'glsl' ? /\batan\(/ : /\batan2\(/);
     }
   });
+});
+
+it('accepts a GLSL sampler parameter comment containing brackets', () => {
+  const previous = glslFn('vec4 previous(vec2 st /*[]*/) { return vec4(st, 0.0, 1.0); }');
+  const source = emitSignalFunction(src(slot).toGraph(), { language: 'glsl', layout,
+    bindings: p => ({ ...frameBindings(p), sampleReference: () => st => previous(st) }),
+  });
+  expect(source).toContain('previous( fract( st ) )');
 });
