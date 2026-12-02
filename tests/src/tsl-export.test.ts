@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  attribute, depth, expression, float, Fn, getCurrentStack, glsl, glslFn, outputStruct, parameter, pointUV,
+  attribute, depth, expression, float, Fn, getCurrentStack, glsl, glslFn, mod, outputStruct, parameter, pointUV, property, select,
   quadSwapX, struct, subgroupAdd, uniform, vec2, vec4, wgsl, wgslFn, workgroupBarrier, workgroupId,
 } from 'three/tsl';
+import { FunctionNode } from 'three/webgpu';
 import type { SignalGraph } from 'triode/graph';
 import { emitSignalFunction, type SignalFunctionLayout, type SignalFunctionTransform } from 'triode/tsl';
 import { createSignalFactory, transformDefinitions } from '../../src/graph/index.js';
@@ -115,7 +116,7 @@ describe.each([
 
   it.each([
     { name: 'nodeConst0', type: 'vec2' }, { name: 'nodeVar1', type: 'vec2' },
-    { name: 'nodeCode0', type: 'vec2' }, { name: 'triodeSimplex', type: 'vec2' },
+    { name: 'nodeCode0', type: 'vec2' }, { name: 'tsl_mod_float', type: 'vec2' }, { name: 'triodeSimplex', type: 'vec2' },
     { name: 'shade', type: 'vec2' }, { name: 'st', type: 'vec2' },
     { name: '__proto__', type: 'vec2' }, { name: 'st.y', type: 'vec2' }, { name: 'scalar', type: 'int' },
   ] as const)('rejects invalid layout input $name before calling bindings', input => {
@@ -154,6 +155,7 @@ describe.each([
     ['quad operation', () => quadSwapX(float(1))],
     ['TSL struct', () => struct({ value: 'float' }, 'Sample')({ value: float(1) }).get('value')],
     ['output struct', () => outputStruct(vec4(1), vec4(0))],
+    ['standalone compute node', () => float(1).compute(1)],
     ['raw expression', () => expression('unknownGlobal', 'float')],
     ['unbound parameter', () => parameter('float', 'unknownGlobal')],
   ])('rejects an unsupported %s expression before returning source', (_name, create) => {
@@ -216,6 +218,8 @@ describe.each([
       native(source.replace('previous', 'shade')),
       native(source.replace('previous', 'nodeCode0')),
       native(source.replace('vec2', 'vec3')),
+      native(language === 'glsl' ? glslSource.replace('vec2 st', 'vec2 st[]')
+        : wgslSource.replace('vec2f)', 'array<vec2f>)')),
       native(language === 'glsl' ? 'vec4 previous(out vec2 st) { return vec4(1.0); }'
         : 'fn previous(st: ptr<function, vec2f>) -> vec4f { return vec4f(1); }'),
     ];
@@ -224,6 +228,51 @@ describe.each([
         bindings: p => ({ ...frameBindings(p), sampleReference: () => st => sample(st) }),
       })).toThrow(TypeError);
     }
+  });
+
+  it('requires an actual call with one vec2 argument and an RGBA sampler value', () => {
+    const previous = helper();
+    const source = language === 'glsl' ? 'vec4 readBack(vec2 st) { return vec4(st, 0.0, 1.0); }'
+      : 'fn readBack(st: vec2f) -> vec4f { return vec4f(st, 0, 1); }';
+    const emit = sample => emitSignalFunction(src(slot).toGraph(), { language, layout,
+      bindings: p => ({ ...frameBindings(p), sampleReference: () => sample }),
+    });
+    for (const sample of [() => previous(), st => previous({ wrong: st }), st => previous(st, st),
+      () => previous(float(0.5))]) {
+      expect(() => emit(sample)).toThrow('native history sampler requires one vec2 argument');
+    }
+    expect(() => emit(() => new FunctionNode(source, [], language))).toThrow('native history sampler must be called');
+    expect(() => emit(() => float(0.5))).toThrow('requires a vec4 history sample');
+    expect(emit(st => previous({ st }))).toContain('previous( fract( st ) )');
+    expect(() => emitSignalFunction(src(slot).toGraph(), { language, layout,
+      registry: new Map([['src', { node: () => float(0.5) }]]),
+      bindings: p => ({ ...frameBindings(p), sampleReference: () => st => previous(st) }),
+    })).toThrow('requires a vec4 src override');
+  });
+
+  it('leaves native names such as toString intact', () => {
+    const hostSampler = language === 'glsl' ? glslFn('vec4 toString(vec2 st) { return vec4(st, 0.0, 1.0); }')
+      : wgslFn('fn toString(st: vec2f) -> vec4f { return vec4f(st, 0, 1); }');
+    const source = emitSignalFunction(src(slot).toGraph(), { language, layout,
+      bindings: p => ({ ...frameBindings(p), sampleReference: () => st => hostSampler(st) }),
+    });
+    expect(source).toContain('toString( fract(');
+    expect(source).not.toContain('toString_1');
+  });
+
+  it('allows generated conditional temporaries and backend math helpers', () => {
+    const source = emitSignalFunction(osc().toGraph(), { language, layout,
+      bindings: (p: TslParameters) => ({ ...frameBindings(p),
+        coordinates: select(p.st.x.greaterThan(0.5), p.st, vec2(mod(p.st.x, 0.5))),
+      }),
+    });
+    expect(source).toContain(language === 'wgsl' ? 'tsl_mod_float' : 'mod(');
+    expect(source).toContain('if (');
+    expect(() => emitSignalFunction(osc().toGraph(), { language, layout,
+      bindings: (p: TslParameters) => ({ ...frameBindings(p),
+        coordinates: select(p.st.x.greaterThan(0.5), property('vec2'), p.st),
+      }),
+    })).toThrow('PropertyNode');
   });
 
   it('keeps the active TSL stack after nested failures and emits repeatably in either backend order', () => {

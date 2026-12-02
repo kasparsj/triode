@@ -2,8 +2,8 @@
 import { WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three';
 import { Fn, getCurrentStack, setCurrentStack } from 'three/tsl';
 import {
-  AssignNode, ConditionalNode, ConstNode, ContextNode, ConvertNode, ExpressionNode, FunctionCallNode, FunctionNode,
-  GLSLNodeBuilder, JoinNode, LoopNode, MathNode, Node, OperatorNode, ParameterNode, SplitNode, StackNode, VarNode,
+  AssignNode, CodeNode, ConditionalNode, ConstNode, ContextNode, ConvertNode, ExpressionNode, FunctionCallNode, FunctionNode,
+  GLSLNodeBuilder, JoinNode, LoopNode, MathNode, Node, OperatorNode, ParameterNode, PropertyNode, SplitNode, StackNode, VarNode,
   WGSLNodeBuilder,
 } from 'three/webgpu';
 import { signalGraphVersion } from '../graph/signal.js';
@@ -17,12 +17,12 @@ const shaderPrototype = Fn(() => {}).shaderNode;
 const ShaderNode = shaderPrototype.constructor;
 const ShaderCallNode = shaderPrototype.call([]).constructor;
 const valueNodes = new Set([
-  AssignNode, ConditionalNode, ConstNode, ConvertNode, FunctionCallNode, JoinNode, MathNode, OperatorNode,
+  AssignNode, CodeNode, ConditionalNode, ConstNode, ConvertNode, FunctionCallNode, JoinNode, MathNode, OperatorNode,
   ParameterNode, ShaderCallNode, ShaderNode, SplitNode, StackNode, VarNode,
 ]);
 
 const identifier = /^[A-Za-z_]\w*$/;
-const reservedName = /^(?:nodeVar|nodeConst|nodeCode|triode)/;
+const reservedName = /^(?:nodeVar|nodeConst|nodeCode|triode|tsl_)/;
 const validName = name => typeof name === 'string' && identifier.test(name) &&
   !reservedName.test(name) && name !== '__proto__';
 
@@ -45,7 +45,7 @@ function validateLayout(layout) {
   return { name: layout.name, type: 'vec4', inputs };
 }
 
-function resolveRegistry(overrides) {
+function resolveRegistry(overrides, builder) {
   if (overrides === undefined) return stockRegistry;
   const registry = new Map(stockRegistry);
   for (const [name, override] of overrides) {
@@ -55,7 +55,8 @@ function resolveRegistry(overrides) {
         (override.returnType !== undefined && override.returnType !== 'vec4')) {
       throw new TypeError(`Unsupported signal function registry entry: ${name}`);
     }
-    registry.set(name, { ...stock, node: override.node });
+    const transform = override.node;
+    registry.set(name, { ...stock, node: (...args) => requireColor(builder, transform(...args), 'src override') });
   }
   return registry;
 }
@@ -119,13 +120,14 @@ function validateSampler(builder, node, language, layout) {
   }
   const [input] = signature.inputs;
   if (signature.type !== 'vec4' || signature.inputs.length !== 1 || input.type !== 'vec2' ||
-      input.count !== null || input.qualifier === 'out' || input.qualifier === 'inout') {
+      input.count !== null || (language === 'glsl' && signature.inputsCode.includes('[')) || input.qualifier === 'out' || input.qualifier === 'inout') {
     throw unsupported('native history sampler must take a vec2 value and return vec4');
   }
   if (!validName(signature.name) || signature.name === layout.name ||
       layout.inputs.some(parameter => parameter.name === signature.name)) {
     throw unsupported('invalid, reserved or colliding native history sampler name');
   }
+  return input.name;
 }
 
 function isWritableLocal(node) {
@@ -135,7 +137,31 @@ function isWritableLocal(node) {
 
 function restrictBuilder(builder, language, layout, parameters) {
   const generated = new Set();
+  const conditionalLocals = new WeakSet();
+  const nativeCalls = new WeakSet();
+  const backendHelpers = new WeakSet();
+  let includingBackendHelper = false;
+  if (language === 'wgsl') {
+    // Three keeps its math polyfills in a private table of CodeNodes.
+    const include = builder._include.bind(builder);
+    builder._include = name => {
+      const wasIncluding = includingBackendHelper;
+      includingBackendHelper = true;
+      try {
+        return include(name);
+      } finally {
+        includingBackendHelper = wasIncluding;
+      }
+    };
+  }
+  const registerDeclaration = builder.registerDeclaration.bind(builder);
+  builder.registerDeclaration = node => {
+    // Shader identifiers do not share the JavaScript object prototype.
+    builder.declarations[builder.shaderStage] ??= Object.create(null);
+    registerDeclaration(node);
+  };
   let sampler;
+  let samplerParameter;
   const getDataFromNode = builder.getDataFromNode.bind(builder);
   const flowShaderNode = builder.flowShaderNode.bind(builder);
   builder.flowShaderNode = shader => {
@@ -149,12 +175,33 @@ function restrictBuilder(builder, language, layout, parameters) {
     }
   };
 
-  function admitFunction(node) {
-    if (generated.has(node) || (sampler !== undefined && node === sampler)) return;
-    if (sampler !== undefined) throw unsupported('only one native history sampler is supported');
-    validateSampler(builder, node, language, layout);
-    sampler = node;
+  function admitSamplerCall(call) {
+    const { functionNode, parameters } = call;
+    if (generated.has(functionNode) || nativeCalls.has(call)) return;
+    if (sampler !== undefined && functionNode !== sampler) {
+      throw unsupported('only one native history sampler is supported');
+    }
+    if (sampler === undefined) {
+      samplerParameter = validateSampler(builder, functionNode, language, layout);
+      sampler = functionNode;
+    }
+    const key = Array.isArray(parameters) ? 0 : samplerParameter;
+    const argument = parameters?.[key];
+    if (!parameters || Object.keys(parameters).length !== 1 || !Object.hasOwn(parameters, key) ||
+        !(argument instanceof Node) || argument.getNodeType(builder) !== 'vec2') {
+      throw unsupported('native history sampler requires one vec2 argument');
+    }
+    nativeCalls.add(call);
   }
+
+  const addChain = builder.addChain.bind(builder);
+  builder.addChain = node => {
+    if (node.constructor === FunctionNode && !generated.has(node) &&
+        (builder.currentNode?.constructor !== FunctionCallNode || builder.currentNode.functionNode !== node)) {
+      throw unsupported('native history sampler must be called');
+    }
+    addChain(node);
+  };
 
   // Three requests node data for both its ordinary setup and special Fn/stack paths,
   // including when it asks for a type before setup.
@@ -162,7 +209,17 @@ function restrictBuilder(builder, language, layout, parameters) {
     const kind = node.constructor;
     const inStockHelper = generated.has(builder.currentFunctionNode);
     if (kind === FunctionNode) {
-      admitFunction(node);
+      if (!generated.has(node) && node !== sampler) throw unsupported('native history sampler must be called');
+    } else if (kind === CodeNode) {
+      if (!includingBackendHelper && !backendHelpers.has(node)) throw unsupported(node.type);
+      backendHelpers.add(node);
+    } else if (kind === PropertyNode) {
+      // ConditionalNode.generate creates an anonymous scratch lvalue for the branch result.
+      if (!conditionalLocals.has(node)) {
+        if (builder.buildStage !== 'generate' || builder.currentNode?.constructor !== ConditionalNode ||
+            node.name !== null || node.varying) throw unsupported(node.type);
+        conditionalLocals.add(node);
+      }
     } else if (kind === ExpressionNode || kind === LoopNode) {
       // Stock noise helpers lower loop counters to native expression nodes.
       if (!inStockHelper) throw unsupported(node.type);
@@ -173,7 +230,7 @@ function restrictBuilder(builder, language, layout, parameters) {
     } else if (!valueNodes.has(kind)) {
       throw unsupported(node.type);
     } else if (kind === FunctionCallNode) {
-      admitFunction(node.functionNode);
+      admitSamplerCall(node);
     } else if (kind === AssignNode && !isWritableLocal(node.targetNode)) {
       throw unsupported('TSL assignments require a writable local');
     } else if (kind === ParameterNode && !inStockHelper && !parameters.has(node)) {
@@ -193,7 +250,13 @@ function requireNode(node, label) {
   return node;
 }
 
-function validateBindings(host) {
+function requireColor(builder, node, label) {
+  requireNode(node, label);
+  if (node.getNodeType(builder) !== 'vec4') throw new TypeError(`Signal function requires a vec4 ${label}`);
+  return node;
+}
+
+function validateBindings(host, builder) {
   requireNode(host?.coordinates, 'coordinates');
   requireNode(host.frame?.time, 'frame.time');
   requireNode(host.frame?.resolution, 'frame.resolution');
@@ -207,7 +270,7 @@ function validateBindings(host) {
     sampleReference: sampleReference && (reference => {
       const sample = sampleReference(reference);
       if (typeof sample !== 'function') throw new TypeError('Signal function requires a sampler callback');
-      return coordinates => requireNode(sample(coordinates), 'history sample');
+      return coordinates => requireColor(builder, sample(coordinates), 'history sample');
     }),
     resolveConstant: resolveConstant && ((value, type) => {
       const constant = resolveConstant(value, type);
@@ -222,18 +285,18 @@ export function emitSignalFunction(graph, { language, layout, registry, bindings
     throw new TypeError('Signal function language must be glsl or wgsl');
   }
   const checkedLayout = validateLayout(layout);
-  const checkedRegistry = resolveRegistry(registry);
   if (typeof bindings !== 'function') throw new TypeError('Signal function requires a bindings callback');
   const Builder = language === 'glsl' ? GLSLNodeBuilder : WGSLNodeBuilder;
   const coordinateSystem = language === 'glsl' ? WebGLCoordinateSystem : WebGPUCoordinateSystem;
   const builder = new Builder(null, { coordinateSystem, backend: {}, debug: { diagnostics: { keywords: false } } });
+  const checkedRegistry = resolveRegistry(registry, builder);
   const layoutParameters = new Set();
   restrictBuilder(builder, language, checkedLayout, layoutParameters);
   builder.setShaderStage('fragment');
 
   const shader = Fn(parameters => {
     for (const { name } of checkedLayout.inputs) layoutParameters.add(parameters[name]);
-    const host = validateBindings(bindings(parameters));
+    const host = validateBindings(bindings(parameters), builder);
     validateGraph(graph, host.previousOutput);
     const compiled = compileSignal(graph, checkedRegistry, host);
     requireNode(compiled.node, 'graph result');

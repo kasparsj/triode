@@ -33,7 +33,6 @@
 - Runtime docs now explicitly define browser-only package execution and non-global mode usage.
 
 ### Fixed
-- Include custom structs in headless GLSL and WGSL functions and reject renderer-only point UVs and fragment output structs.
 - Restored the sketch color, vector, matrix and coordinate helpers.
 - Fixed custom combine callback arguments, portable graph output references and TypeScript support for built-in graph chains.
 - Removed implicit `hydraSynth` global runtime coupling from 3D internals by introducing explicit runtime context wiring.

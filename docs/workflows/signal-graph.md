@@ -35,7 +35,7 @@ Apply coordinate operations to the input coordinates of the preceding chain. App
 
 ## Emit a shader function in Node
 
-Import `emitSignalFunction` from `triode/tsl` to compile a `SignalGraph` to GLSL or WGSL without creating a renderer. Pass `language`, a `layout` with a function name, the `vec4` return type and ordered `float` or `vec2` inputs, and a `bindings` callback. Use distinct ASCII identifiers that are valid in the target language. Triode reserves names starting with `nodeVar`, `nodeConst`, `nodeCode` or `triode`. An empty input list works when the callback supplies constant bindings.
+Import `emitSignalFunction` from `triode/tsl` to compile a `SignalGraph` to GLSL or WGSL without creating a renderer. Pass `language`, a `layout` with a function name, the `vec4` return type and ordered `float` or `vec2` inputs, and a `bindings` callback. Use distinct ASCII identifiers that are valid in the target language. Triode reserves names starting with `nodeVar`, `nodeConst`, `nodeCode`, `triode` or `tsl_`. An empty input list works when the callback supplies constant bindings.
 
 ```ts
 import type { SignalGraph } from 'triode/graph';
