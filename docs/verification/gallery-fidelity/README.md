@@ -1,5 +1,11 @@
 # Gallery visual fidelity
 
+## Trail slider direction
+
+Increasing Trail now leaves longer trails in Line Loop Thread, Dots Storm, Points Trail and Noise Lines. The defaults preserve the previous appearance at 0.12 for the first three presets and 0.18 for Noise Lines. For older screenshots or saved numeric settings from this draft, subtract the displayed value from 0.20 to get the same fade in the current Playground.
+
+[Shorter and longer settings for all four presets](trail-slider-direction.jpg)
+
 ## Points Trail follow-up
 
 [Points Trail before and after at 351 × 263 embedded and 1200 × 900 native fullscreen](points-trail-tuning.jpg)
@@ -13,7 +19,7 @@ The preset starts with a smaller grid and dot sizes, moves the points faster, an
 
 The fullscreen sheet uses the actual stage control in Chrome and shows 351 × 263 embedded and 1200 × 900 fullscreen captures at frame 120. Both sizes were also exercised with WebGL 2.
 
-The two trail presets now default to 0.08 and fade visibly across positive Trail settings. Line Loop Thread moves farther between strokes. Dots Storm uses fewer, smaller sprites and computes its palette in normalized coordinates, so resizing keeps the same colors. Color Scale now runs up to 480, where the palette becomes a single blue cell. Terrain uses normalized dot placement, a fixed-resolution height map and shading that follows the displaced faces. Columns uses separate blue-green and violet-to-gold color ranges for the two height fields.
+These captures used a Trail default of 0.08 for Line Loop Thread and Dots Storm, equivalent to 0.12 now. Line Loop Thread moves farther between strokes. Dots Storm uses fewer, smaller sprites and computes its palette in normalized coordinates, so resizing keeps the same colors. Color Scale now runs up to 480, where the palette becomes a single blue cell. Terrain uses normalized dot placement, a fixed-resolution height map and shading that follows the displaced faces. Columns uses separate blue-green and violet-to-gold color ranges for the two height fields.
 
 ## First review captures
 
@@ -45,6 +51,6 @@ npm run site:build
 python3 -m http.server 8773 --bind 127.0.0.1 --directory site-dist
 ```
 
-Open `http://127.0.0.1:8773/examples/` and play the four previews. Open their Playground presets and repeat with `backend=webgl2` in the query string. Compare Trail at 0.03, 0.08 and 0.12. Fullscreen is available from the stage controls. Move Terrain’s Displacement to 0 and toggle Wireframe, then try changing Columns to 10,000 instances, Low Field Min to -4, and Noise Scale to 0.6. The shipped presets apply the changes live. Drag the orthographic views to inspect the relief and column faces.
+Open `http://127.0.0.1:8773/examples/` and play the previews. Open their Playground presets and repeat with `backend=webgl2` in the query string. Compare Trail at 0.08, 0.12 and 0.17 in Line Loop Thread, Dots Storm, Points Trail and Noise Lines. Fullscreen is available from the stage controls. Move Terrain’s Displacement to 0 and toggle Wireframe, then try changing Columns to 10,000 instances, Low Field Min to -4, and Noise Scale to 0.6. The shipped presets apply the changes live. Drag the orthographic views to inspect the relief and column faces.
 
 `npm run test:smoke:browser:examples` checks preset visibility and the controls on Chromium. The [Playground parity harness](../../../scripts/smoke/browser-playground-parity.mjs) also checks the trail persistence, Dots Storm’s first frame and palette at two sizes, safe preset switching, and the column clipping planes at maximum Width and Depth. For that harness, build the site with the [local GLSL fixture](../../playground.md#locally-pinned-glsl-playground) and run it against the served Playground with and without `?backend=webgl2` in `TRIODE_PLAYGROUND_URL`.

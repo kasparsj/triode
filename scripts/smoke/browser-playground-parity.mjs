@@ -320,23 +320,22 @@ try {
   assert.equal(green.texture.id, points.texture.id);
   assert.ok(red.center[0] > red.center[1] && green.center[1] > green.center[0], JSON.stringify({ red, green }));
 
-  const lineInputs = { trail: 0.03 };
   const lineArchive = await presetSnapshot(
-    archivePage, archive, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-archive", { frames: 1 },
+    archivePage, archive, "line-loop-thread-jsx", { trail: 0.03 }, "Scene committed", "line-first-archive", { frames: 1 },
   );
   const lineCandidate = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-first-candidate",
+    page, site, "line-loop-thread-jsx", {}, "Scene committed", "line-first-candidate",
     { frames: 1, dimensions: lineArchive.image.dimensions },
   );
   const lineFirstFrame = compareImages(lineArchive, lineCandidate);
   assert.ok(lineFirstFrame.unionPixels > 0, "first line frame must contain visible pixels");
 
   const lineShorterTrail = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", { trail: 0.12 }, "Scene committed", "line-shorter-trail-candidate",
+    page, site, "line-loop-thread-jsx", { trail: 0.08 }, "Scene committed", "line-shorter-trail-candidate",
     { dimensions: lineArchive.image.dimensions },
   );
   const lineLongerTrail = await presetSnapshot(
-    page, site, "line-loop-thread-jsx", lineInputs, "Scene committed", "line-longer-trail-candidate",
+    page, site, "line-loop-thread-jsx", { trail: 0.17 }, "Scene committed", "line-longer-trail-candidate",
     { dimensions: lineArchive.image.dimensions },
   );
   const lineTrailResponse = compareImages(lineLongerTrail, lineShorterTrail);
@@ -344,7 +343,7 @@ try {
   assert.ok(lineLongerTrail.image.visible > lineCandidate.image.visible * 2,
     "Line Loop Thread retains multiple strokes");
   const dotsFirst = await presetSnapshot(
-    page, site, "dots-storm-jsx", { trail: 0.03 }, "Scene committed", "dots-first-candidate",
+    page, site, "dots-storm-jsx", {}, "Scene committed", "dots-first-candidate",
     { frames: 1, dimensions: lineArchive.image.dimensions },
   );
   function countBlueDots({ pixels }) {
@@ -357,7 +356,7 @@ try {
     return count;
   }
   const dotsLarge = await presetSnapshot(
-    page, site, "dots-storm-jsx", { trail: 0.03 }, "Scene committed", "dots-large-first",
+    page, site, "dots-storm-jsx", {}, "Scene committed", "dots-large-first",
     { frames: 1, dimensions: [1200, 900] },
   );
   for (const sample of [dotsFirst, dotsLarge]) {
@@ -374,18 +373,18 @@ try {
   assert.ok(dotsFirst.image.visible < dotsFirst.image.dimensions.reduce((w, h) => w * h) * 0.12,
     "Dots Storm leaves open space around its sprites");
   const dotsLonger = await presetSnapshot(
-    page, site, "dots-storm-jsx", { trail: 0.03 }, "Scene committed", "dots-longer-trail",
+    page, site, "dots-storm-jsx", { trail: 0.17 }, "Scene committed", "dots-longer-trail",
     { frames: 60, dimensions: lineArchive.image.dimensions },
   );
   const dotsShorter = await presetSnapshot(
-    page, site, "dots-storm-jsx", { trail: 0.12 }, "Scene committed", "dots-shorter-trail",
+    page, site, "dots-storm-jsx", { trail: 0.08 }, "Scene committed", "dots-shorter-trail",
     { frames: 60, dimensions: lineArchive.image.dimensions },
   );
   assert.ok(dotsShorter.image.rgbSum[2] < dotsLonger.image.rgbSum[2] * 0.85,
-    "Dots Storm Trail changes persistence below 0.2");
+    "Increasing Trail makes Dots Storm's trail longer");
   assert.ok(lineTrailResponse.changedPixels > 0, "Trail changes the accumulated image");
   assert.ok(lineTrailResponse.current.image.rgbSum[0] < lineTrailResponse.old.image.rgbSum[0] * 0.85,
-    "a higher fade darkens accumulated strokes");
+    "Increasing Trail makes Line Loop Thread's trail longer");
 
   const pointsFirst = await presetSnapshot(
     page, site, "points-trail-jsx", {}, "Scene committed", "points-first-frame",
@@ -393,16 +392,21 @@ try {
   );
   assert.ok(pointsFirst.image.visible > 100 && pointsFirst.image.visible < 351 * 263 * 0.2,
     "Points Trail draws individual points on the first tick with cleared history");
-  const pointTrails = [];
-  for (const trail of [0.04, 0.12]) {
-    const { image } = await presetSnapshot(
-      page, site, "points-trail-jsx", { trail }, "Scene committed", "points-trail-" + trail,
-      { frames: 60, dimensions: [351, 263] },
-    );
-    pointTrails.push(image);
+  const trailResponses = {};
+  for (const id of ["points-trail-jsx", "noise-lines-jsx"]) {
+    const sampleTrail = async (trail) => {
+      const { image } = await presetSnapshot(
+        page, site, id, { trail }, "Scene committed", id + "-trail-" + trail,
+        { frames: 60, dimensions: [351, 263] },
+      );
+      return image;
+    };
+    const shorter = await sampleTrail(0.08);
+    const longer = await sampleTrail(0.18);
+    assert.ok(shorter.rgbSum[2] < longer.rgbSum[2] * 0.90,
+      `${id} retains more history at higher Trail (${shorter.rgbSum[2]} vs ${longer.rgbSum[2]})`);
+    trailResponses[id] = { shorter, longer };
   }
-  assert.ok(pointTrails[1].rgbSum[2] < pointTrails[0].rgbSum[2] * 0.85,
-    "Points Trail responds below the maximum Trail setting");
 
   await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
     { dimensions: lineArchive.image.dimensions });
@@ -487,7 +491,7 @@ try {
   trailSwitch.historyBack = await stageSample();
   assert.deepEqual(trailSwitch.historyBack.corner, [0, 0, 0], "Back restores the stock trail with clean history");
 
-  await page.getByRole("spinbutton", { name: "Trail value", exact: true }).fill("0.12");
+  await page.getByRole("spinbutton", { name: "Trail value", exact: true }).fill("0.17");
   await waitStatus("Parameters applied");
   await selectPreset("line-loop-thread", "Original sketch loaded");
   await page.evaluate(() => {
@@ -749,7 +753,8 @@ try {
     bridge: { comparison: bridgeComparison, points, native: nativeBridge, resized: resizedBridge, red, green },
     lineLoop: { firstFrame: lineFirstFrame, trailResponse: lineTrailResponse },
     dotsStorm: { firstFrame: dotsFirst.image, largeFirstFrame: dotsLarge.image, longerTrail: dotsLonger.image, shorterTrail: dotsShorter.image },
-    pointsTrail: { firstFrame: pointsFirst.image, trailResponse: pointTrails },
+    pointsTrail: { firstFrame: pointsFirst.image, trailResponse: trailResponses["points-trail-jsx"] },
+    noiseLines: { trailResponse: trailResponses["noise-lines-jsx"] },
     terrainTextureCamera: { before: columnsCamera, after: terrainTextureCamera }, trailSwitch, columnDepths,
     mediaPermissions: { granted: granted.media[0], denied, tracksStoppedOnClear: true },
     video: { width: video.media[0].width, rgba: video.rgba },

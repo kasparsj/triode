@@ -89,12 +89,12 @@ renderScene(
   o0,
   { orthographic: "viewport" },
 );
-const fade = 0.6 * Math.sqrt(params.trail);
+const fade = 0.6 * Math.sqrt(0.2 - params.trail);
 src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o0)).out(o2);
 render(o2);
 `, {
     segments: { value: 128 },
-    trail: { value: 0.08 },
+    trail: { value: 0.12 },
   }),
   port('points-trail', `
 const position = solid(
@@ -116,7 +116,7 @@ renderScene(
   o1,
   { orthographic: "viewport" },
 );
-const fade = 2.2 * params.trail;
+const fade = 2.2 * (0.2 - params.trail);
 src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
 render(o2);
 `, {
@@ -124,7 +124,7 @@ render(o2);
     sizeMin: { value: 1.5 },
     sizeMax: { value: 5.5 },
     colorSat: { value: 1.4 },
-    trail: { value: 0.08 },
+    trail: { value: 0.12 },
   }),
   port('terrain-displacement', `
 // In the standalone texture the dots occupy the lower band.
@@ -286,9 +286,12 @@ renderScene(
   o1,
   { orthographic: "viewport" },
 );
-src(o0).blend(solid(0, 0, 0, 1), params.trail).layer(src(o1)).out(o0);
+const fade = 0.2 - params.trail;
+src(o0).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o0);
 render(o0);
-`),
+`, {
+    trail: { value: 0.18 },
+  }),
   port('kaleid-plane', `
 renderScene(
   <>
@@ -362,14 +365,14 @@ renderScene(
   { orthographic: "viewport" },
 );
 // Draw new dots before compositing so the first frame uses the current layer.
-const fade = 0.6 * Math.sqrt(params.trail);
+const fade = 0.6 * Math.sqrt(0.2 - params.trail);
 src(o2).blend(solid(0, 0, 0, 1), fade).layer(src(o1)).out(o2);
 render(o2);
 `, {
     grid: { value: 40 },
     dotSize: { value: 5 },
     colorScale: { max: 480, step: 1, value: 480 },
-    trail: { value: 0.08 },
+    trail: { value: 0.12 },
   }),
   port('repeat-plane', `
 function RepeatPlane() {
