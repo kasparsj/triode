@@ -67,11 +67,14 @@ export class Signal {
   }
 
   st(signal) {
-    for (const { definition, args } of signal.steps) {
-      if (definition.type === 'coord' || definition.type === 'combineCoord') this.append(definition, args);
-      else if (definition.type === 'genType') this.append({ ...definition, type: 'coord', inputs: definition.coordInputs }, args);
-      else throw new TypeError('st() accepts coordinate transforms');
-    }
+    const steps = signal.steps.map(({ definition, args }) => {
+      if (definition.type === 'coord' || definition.type === 'combineCoord') return { definition, args };
+      if (definition.type === 'genType') {
+        return { definition: { ...definition, type: 'coord', inputs: definition.coordInputs }, args };
+      }
+      throw new TypeError('st() accepts coordinate transforms');
+    });
+    for (const { definition, args } of steps) this.append(definition, args);
     return this;
   }
 }
@@ -127,8 +130,12 @@ function buildGraph(signal, active) {
 }
 
 function encodeInput(factory, input, value, fallback, active) {
-  if (value instanceof Signal) return { kind: 'signal', graph: buildGraph(value, active) };
-  if (input.type === 'sampler2D' || input.type === 'sampler2DArray' ||
+  const isSampler = input.type === 'sampler2D' || input.type === 'sampler2DArray';
+  if (value instanceof Signal) {
+    if (isSampler) throw new TypeError(`Input "${input.name}" requires a texture reference`);
+    return { kind: 'signal', graph: buildGraph(value, active) };
+  }
+  if (isSampler ||
       typeof value?.setGraph === 'function' || typeof value?.getTexture === 'function' ||
       value?.isTexture || value?.isRenderTarget) {
     return { kind: 'texture', reference: factory.textureReference(value) };
@@ -138,18 +145,28 @@ function encodeInput(factory, input, value, fallback, active) {
     const reference = factory.textureReference(value);
     if (reference != null && reference !== value) return { kind: 'texture', reference };
   }
-  if (typeof value === 'function') return { kind: 'dynamic', evaluate: value, fallback };
+  if (typeof value === 'function') return { kind: 'dynamic', evaluate: value, fallback: snapshotArrays(fallback) };
   if (Array.isArray(value) && input.type === 'float') {
     return {
       kind: 'sequence',
-      values: Array.from(value),
-      settings: Object.fromEntries(['_speed', '_smooth', '_ease', '_offset'].filter(key => key in value).map(key => [key, value[key]])),
-      fallback,
+      values: Array.from(value, snapshotArrays),
+      settings: sequenceSettings(value),
+      fallback: snapshotArrays(fallback),
     };
   }
-  if (Array.isArray(value) || ArrayBuffer.isView(value)) value = Array.from(value);
-  else if (value && typeof value.toArray === 'function') value = value.toArray();
-  return { kind: 'constant', value };
+  if (ArrayBuffer.isView(value)) return { kind: 'constant', value: Array.from(value) };
+  if (!Array.isArray(value) && typeof value?.toArray === 'function') value = value.toArray();
+  return { kind: 'constant', value: snapshotArrays(value) };
+}
+
+function sequenceSettings(sequence) {
+  return Object.fromEntries(['_speed', '_smooth', '_ease', '_offset']
+    .filter(key => key in sequence).map(key => [key, sequence[key]]));
+}
+
+function snapshotArrays(value) {
+  if (!Array.isArray(value)) return value;
+  return Object.assign(Array.from(value, snapshotArrays), sequenceSettings(value));
 }
 
 export function createSignalFactory(definitions, {

@@ -459,24 +459,8 @@ try {
     const { bytes, visible } = window.readFullFrame();
     return { corner: Array.from(bytes.slice(0, 3)), visible };
   });
-  const terrainCorner = (await stageSample()).corner;
-  assert.ok(terrainCorner.some(channel => channel > 32));
-  await page.evaluate(() => {
-    const output = window.fixtureRuntime.o[2];
-    const prepare = output.prepareGraph;
-    output.prepareGraph = (...args) => {
-      output.prepareGraph = prepare;
-      const graph = prepare.apply(output, args);
-      graph.passes[0].draw = () => { throw new Error("Injected trail draw failure"); };
-      return graph;
-    };
-  });
-  await selectPreset("line-loop-thread-jsx", "Draw:");
-  assert.match(await page.locator("#error").textContent(), /Injected trail draw failure/);
-  assert.deepEqual((await stageSample()).corner, terrainCorner, "Rejected trail cue leaves the terrain history on screen");
-
   const trailSwitch = {};
-  for (const id of ["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]) {
+  for (const id of ["line-loop-thread-jsx", "dots-storm-jsx"]) {
     await selectPreset("terrain-displacement-jsx");
     await selectPreset(id);
     trailSwitch[id] = await stageSample();

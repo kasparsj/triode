@@ -317,25 +317,72 @@ const liveVisibilityControls = new Set([
   "dynamic-water-geometry-jsx", "draw-range-jsx",
 ]);
 
-function installVisibilityCapture() {
-  window.observeTriodePlayground = runtime => {
-    const { canvas, rendering, presentation, o } = runtime;
-    window.readPresetDisplay = () => runtime.output.label;
+function installPlaygroundCapture({ fixedTrail = false } = {}) {
+  window.observeTriodePlayground = (runtime) => {
+    const { canvas, rendering, presentation } = runtime;
     const copy = document.createElement('canvas');
     const context = copy.getContext('2d', { willReadFrequently: true });
     window.triodeRendering = rendering;
+    const readPixels = () => {
+      const { width, height } = canvas;
+      if (copy.width !== width || copy.height !== height) Object.assign(copy, { width, height });
+      context.globalCompositeOperation = 'copy';
+      context.drawImage(canvas, 0, 0);
+      return context.getImageData(0, 0, width, height).data;
+    };
+
+    if (fixedTrail) {
+      const tick = runtime.tick.bind(runtime);
+      const draw = presentation.draw;
+      let seed = 17;
+      runtime.synth.random.setfn(() => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 0x100000000;
+      });
+      // Allow pending cues to commit without advancing the trail between samples.
+      runtime.tick = () => {
+        if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
+      };
+      window.sampleTrailFrame = () => {
+        let sample;
+        presentation.draw = function (...args) {
+          draw.apply(this, args);
+          const pixels = readPixels();
+          sample = {
+            corner: Array.from(pixels.subarray(0, 3)),
+            visible: pixels.some((channel, index) => index % 4 !== 3 && channel !== 0),
+          };
+        };
+        try {
+          tick(1000 / 60);
+          return sample;
+        } finally {
+          presentation.draw = draw;
+        }
+      };
+      window.rejectNextTrailDraw = () => {
+        const output = runtime.o[2];
+        const prepare = output.prepareGraph;
+        output.prepareGraph = (...args) => {
+          output.prepareGraph = prepare;
+          const graph = prepare.apply(output, args);
+          graph.passes[0].draw = () => { throw new Error("Injected trail draw failure"); };
+          return graph;
+        };
+      };
+      return;
+    }
+
+    window.readPresetDisplay = () => runtime.output.label;
     const graphIds = new WeakMap();
     let nextGraphId = 0;
-    window.readPresetGraphs = () => o.map(({ passes }) => passes.map(pass => {
+    window.readPresetGraphs = () => runtime.o.map(({ passes }) => passes.map(pass => {
       if (!graphIds.has(pass)) graphIds.set(pass, ++nextGraphId);
       return graphIds.get(pass);
     }));
     const measure = (previousPixels) => {
       const { width, height } = canvas;
-      if (copy.width !== width || copy.height !== height) Object.assign(copy, { width, height });
-      context.globalCompositeOperation = 'copy';
-      context.drawImage(canvas, 0, 0);
-      const { data: pixels } = context.getImageData(0, 0, width, height);
+      const pixels = readPixels();
       // Use the dominant RGB bucket as the reference so both dark and colored
       // backgrounds work, including a subject that extends into a corner.
       const histogram = new Uint32Array(4096);
@@ -439,7 +486,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
     };
 
     try {
-      await page.addInitScript(installVisibilityCapture);
+      await page.addInitScript(installPlaygroundCapture);
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== mixedSketch.id) url.searchParams.set("example", id);
       selectedBackend(url);
@@ -507,6 +554,55 @@ const runVisibilityChecks = async (browser, baseUrl) => {
     }
   }
   return failures;
+};
+
+const checkTrailSwitch = async (browser, baseUrl) => {
+  const page = await browser.newPage({ viewport: { width: 1260, height: 900 } });
+  const status = page.locator("#status");
+  const picker = page.locator("#example-select");
+  const terrain = "terrain-displacement-jsx";
+  const waitForStatus = (prefix, previous = "") => page.waitForFunction(({ prefix, previous }) => {
+    const current = document.getElementById("status").textContent;
+    return current !== previous && current.startsWith(prefix);
+  }, { prefix, previous }, { timeout: PAGE_TIMEOUT_MS });
+  const selectPreset = async (id, prefix) => {
+    const previous = await status.textContent();
+    await picker.selectOption(id);
+    await waitForStatus(prefix, previous);
+  };
+  const sampleFrame = async () => {
+    const sample = await page.evaluate(() => window.sampleTrailFrame());
+    assert.ok(sample, "Expected the trail probe to present a frame");
+    return sample;
+  };
+
+  page.on("dialog", dialog => dialog.accept());
+  try {
+    await page.addInitScript(installPlaygroundCapture, { fixedTrail: true });
+    const url = selectedBackend(new URL(`${baseUrl}/playground/index.html`));
+    url.searchParams.set("example", terrain);
+    await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
+    await waitForStatus("Scene committed");
+    const rendering = await page.evaluate(() => window.triodeRendering);
+    checkRenderer(rendering);
+    const { corner: terrainCorner } = await sampleFrame();
+    assert.ok(terrainCorner.some(channel => channel > 32), "Terrain must seed the trail output with a colored corner");
+
+    await page.evaluate(() => window.rejectNextTrailDraw());
+    await selectPreset("line-loop-thread-jsx", "Draw:");
+    assert.match(await page.locator("#error").textContent(), /Injected trail draw failure/);
+    const rejected = await sampleFrame();
+    assert.deepEqual(rejected.corner, terrainCorner, "Rejected trail cue leaves the terrain history on screen");
+
+    await selectPreset("points-trail-jsx", "Scene committed");
+    const points = await sampleFrame();
+    assert.deepEqual(points.corner, [0, 0, 0], "Points Trail begins with clean history after Terrain");
+    assert.ok(points.visible, "Points Trail draws immediately after the switch");
+    console.log(JSON.stringify({ browser: browser.browserType().name(), version: browser.version(),
+      rendering, terrainCorner, rejected, points }));
+  } finally {
+    await page.close();
+  }
 };
 
 const checkGalleryIndex = async (browser, baseUrl) => {
@@ -1179,6 +1275,7 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
+    await checkTrailSwitch(browser, baseUrl);
     await checkDrawingCues(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
     await checkFinalCues(browser, baseUrl);

@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import Meyda from 'meyda'
 
 import TriodeRenderer from '../../src/triode-synth.js'
+import Audio from '../../src/lib/audio.js'
 import { createClock } from '../../src/lib/clock.js'
+import { defaultRuntimeAdapters } from '../../src/lib/runtime-adapters.js'
 
 const createOutputStub = (index: number) => ({
   id: index,
@@ -131,8 +134,34 @@ const createAdapters = () => {
   }
 }
 
+const mockMicrophone = () => {
+  const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }]
+  const stream = { getTracks: () => tracks }
+  let grant: (stream: typeof stream) => void
+  const pending = new Promise<typeof stream>(resolve => { grant = resolve })
+  const getUserMedia = vi.fn(() => pending)
+  const navigator = Object.create(window.navigator, { mediaDevices: { value: { getUserMedia } } })
+  vi.spyOn(window, 'navigator', 'get').mockReturnValue(navigator)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as any)
+
+  const context = {
+    state: 'running',
+    createMediaStreamSource: vi.fn(() => ({})),
+    close: vi.fn(async () => {}),
+  }
+  const createContext = vi.fn(function () { return context })
+  vi.stubGlobal('AudioContext', createContext)
+  const analyzer = { get: vi.fn(), stop: vi.fn() }
+  const createAnalyzer = vi.spyOn(Meyda, 'createMeydaAnalyzer').mockReturnValue(analyzer as any)
+  return {
+    tracks, stream, getUserMedia, context, createContext, analyzer, createAnalyzer,
+    grant: async () => { grant(stream); await pending },
+  }
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('triode-synth constructor adapters', () => {
@@ -307,6 +336,8 @@ describe('triode-synth constructor adapters', () => {
 
   it('disposes adapter resources idempotently without leaking dom nodes', async () => {
     const setup = createAdapters()
+    const audio = { ...setup.audio, dispose: vi.fn() }
+    setup.adapters.createAudio.mockReturnValue(audio)
     const canvas = document.createElement('canvas')
     canvas.width = 400
     canvas.height = 225
@@ -322,6 +353,8 @@ describe('triode-synth constructor adapters', () => {
       numOutputs: 1,
     })
 
+    const replacement = { dispose: vi.fn() }
+    triode.synth.a = replacement
     triode.dispose()
     triode.dispose()
 
@@ -332,5 +365,177 @@ describe('triode-synth constructor adapters', () => {
     expect(setup.renderer.dispose).toHaveBeenCalledTimes(1)
     expect(setup.sandbox.destroy).toHaveBeenCalledTimes(1)
     expect(setup.streamTracks[0].stop).toHaveBeenCalledTimes(1)
+    expect(audio.dispose).toHaveBeenCalledTimes(1)
+    expect(replacement.dispose).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('disposes a partially allocated output set (cleanup throws: %s)', async cleanupThrows => {
+    const setup = createAdapters()
+    const startupError = new Error('Second output failed')
+    const cleanupError = new Error('First output cleanup failed')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let failedRuntime
+    setup.adapters.createOutput.mockImplementationOnce(index => {
+      const output = createOutputStub(index)
+      if (cleanupThrows) output.dispose.mockImplementation(() => { throw cleanupError })
+      setup.outputs.push(output)
+      return output
+    }).mockImplementationOnce((index, runtime) => {
+      expect(index).toBe(1)
+      expect(runtime.o).toEqual(setup.outputs)
+      expect(runtime.synth.o0).toBe(setup.outputs[0])
+      failedRuntime = runtime
+      throw startupError
+    })
+
+    await expect(TriodeRenderer.create({
+      canvas: document.createElement('canvas'), adapters: setup.adapters,
+      makeGlobal: false, numOutputs: 2,
+    })).rejects.toBe(startupError)
+    failedRuntime.dispose()
+    expect(setup.outputs[0].dispose).toHaveBeenCalledTimes(1)
+    expect(setup.presentation.dispose).toHaveBeenCalledTimes(1)
+    expect(setup.renderer.dispose).toHaveBeenCalledTimes(1)
+    if (cleanupThrows) expect(warn).toHaveBeenCalledWith('[triode] Runtime cleanup failed', cleanupError)
+  })
+
+  it('disposes the adapter override if startup fails after audio creation', async () => {
+    const setup = createAdapters()
+    const audio = { ...setup.audio, dispose: vi.fn() }
+    const startupError = new Error('Sandbox failed')
+    setup.adapters.createAudio.mockReturnValue(audio)
+    setup.adapters.createSandbox.mockImplementationOnce(() => { throw startupError })
+
+    await expect(TriodeRenderer.create({
+      canvas: document.createElement('canvas'), adapters: setup.adapters, detectAudio: true,
+      makeGlobal: false, enableStreamCapture: false, numOutputs: 1, numSources: 0,
+    })).rejects.toBe(startupError)
+    expect(audio.dispose).toHaveBeenCalledTimes(1)
+    expect(setup.outputs[0].dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['before', 'after'])('stops a microphone granted %s runtime disposal', async timing => {
+    const mic = mockMicrophone()
+    const setup = createAdapters()
+    setup.adapters.createAudio.mockImplementation(defaultRuntimeAdapters.createAudio)
+    const parent = document.createElement('div')
+    const canvas = parent.appendChild(document.createElement('canvas'))
+    const runtime = await TriodeRenderer.create({
+      canvas, adapters: setup.adapters, detectAudio: true, makeGlobal: false,
+      autoLoop: false, enableStreamCapture: false, numOutputs: 1, numSources: 0,
+    })
+    expect(parent.querySelectorAll('canvas')).toHaveLength(2)
+    expect(mic.getUserMedia).toHaveBeenCalledWith({ video: false, audio: true })
+
+    if (timing === 'before') {
+      await mic.grant()
+      expect(mic.context.createMediaStreamSource).toHaveBeenCalledWith(mic.stream)
+      expect(mic.createAnalyzer).toHaveBeenCalledTimes(1)
+      expect(mic.analyzer.stop).not.toHaveBeenCalled()
+    }
+
+    runtime.dispose()
+    runtime.dispose()
+    if (timing === 'after') await mic.grant()
+
+    for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledTimes(1)
+    expect(parent.querySelectorAll('canvas')).toHaveLength(1)
+    expect(parent.firstChild).toBe(canvas)
+    const expectedSetupCount = timing === 'before' ? 1 : 0
+    expect(mic.createContext).toHaveBeenCalledTimes(expectedSetupCount)
+    expect(mic.createAnalyzer).toHaveBeenCalledTimes(expectedSetupCount)
+    expect(mic.analyzer.stop).toHaveBeenCalledTimes(expectedSetupCount)
+    expect(mic.context.close).toHaveBeenCalledTimes(expectedSetupCount)
+  })
+
+  it('initializes global audio with a custom runtime sandbox and eval blocked', async () => {
+    mockMicrophone()
+    const setup = createAdapters()
+    setup.adapters.createAudio.mockImplementation(defaultRuntimeAdapters.createAudio)
+    const hostBin = vi.fn()
+    vi.stubGlobal('a0', hostBin)
+    const blockedEval = vi.fn(() => { throw new EvalError('eval blocked') })
+    vi.stubGlobal('eval', blockedEval)
+
+    const runtime = await TriodeRenderer.create({
+      canvas: document.createElement('canvas'), adapters: setup.adapters, detectAudio: true,
+      makeGlobal: true, autoLoop: false, enableStreamCapture: false, numOutputs: 1, numSources: 0,
+    })
+    try {
+      expect(setup.adapters.createSandbox).toHaveBeenCalledTimes(1)
+      expect(window.a0).not.toBe(hostBin)
+      expect(window.a0()()).toBe(0)
+    } finally {
+      runtime.dispose()
+    }
+    expect(window.a0).toBe(hostBin)
+    expect(blockedEval).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'a0', keepHost: true },
+    { name: 'a1', keepHost: false },
+  ])('releases failed audio binding $name before retrying startup', async ({ name, keepHost }) => {
+    const mic = mockMicrophone()
+    const setup = createAdapters()
+    setup.adapters.createAudio.mockImplementation(defaultRuntimeAdapters.createAudio)
+    const parent = document.createElement('div')
+    const canvas = parent.appendChild(document.createElement('canvas'))
+    const options = {
+      canvas, adapters: setup.adapters, detectAudio: true, makeGlobal: true,
+      autoLoop: false, enableStreamCapture: false, numOutputs: 1, numSources: 0,
+    }
+    const original = Object.getOwnPropertyDescriptor(window, name)
+    const firstBin = Object.getOwnPropertyDescriptor(window, 'a0')
+    const blocked = { value: vi.fn(), configurable: true, writable: false, enumerable: true }
+    Object.defineProperty(window, name, blocked)
+
+    try {
+      await expect(TriodeRenderer.create(options)).rejects.toThrow(TypeError)
+      expect(Object.getOwnPropertyDescriptor(window, name)).toEqual(blocked)
+      if (name === 'a1') expect(Object.getOwnPropertyDescriptor(window, 'a0')).toEqual(firstBin)
+      expect(Array.from(parent.children)).toEqual([canvas])
+      expect(mic.getUserMedia).not.toHaveBeenCalled()
+      expect(setup.outputs[0].dispose).toHaveBeenCalledTimes(1)
+      expect(setup.presentation.dispose).toHaveBeenCalledTimes(1)
+      expect(setup.renderer.dispose).toHaveBeenCalledTimes(1)
+
+      const replacement = keepHost ? { ...blocked, value: vi.fn(), writable: true } : undefined
+      if (replacement) Object.defineProperty(window, name, replacement)
+      else delete window[name]
+
+      const runtime = await TriodeRenderer.create(options)
+      runtime.dispose()
+      expect(Object.getOwnPropertyDescriptor(window, name)).toEqual(replacement)
+      expect(Array.from(parent.children)).toEqual([canvas])
+    } finally {
+      if (original) Object.defineProperty(window, name, original)
+      else delete window[name]
+    }
+  })
+
+  it.each([false, true])('restores audio bin globals in either disposal order (latest first: %s)', latestFirst => {
+    mockMicrophone()
+    const hostBin = vi.fn()
+    vi.stubGlobal('a0', hostBin)
+    const first = new Audio({ parentEl: document.createElement('div'), numBins: 1 })
+    const firstBinding = window.a0
+    const second = new Audio({ parentEl: document.createElement('div'), numBins: 1 })
+    const secondBinding = window.a0
+
+    first.setBins(1)
+    expect(window.a0).toBe(secondBinding)
+    expect(firstBinding).not.toBe(secondBinding)
+    const [early, late] = latestFirst ? [second, first] : [first, second]
+    early.dispose()
+    if (latestFirst) {
+      first.fft[0] = 3
+      expect(window.a0(2)()).toBe(6)
+    } else {
+      expect(window.a0).toBe(secondBinding)
+    }
+    late.dispose()
+    first.setBins(1)
+    expect(window.a0).toBe(hostBin)
   })
 })

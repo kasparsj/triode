@@ -1,4 +1,7 @@
 import Meyda from 'meyda'
+import EvalSandbox from '../eval-sandbox.js'
+
+const stopTracks = stream => stream.getTracks().forEach(track => track.stop())
 
 class Audio {
   constructor ({
@@ -17,7 +20,7 @@ class Audio {
     this.cutoff = cutoff
     this.smooth = smooth
     this.makeGlobal = makeGlobal === true
-    this.setBins(numBins)
+    this._disposed = false
 
     // beat detection from: https://github.com/therewasaguy/p5-music-viz/blob/gh-pages/demos/01d_beat_detect_amplitude/sketch.js
     this.beat = {
@@ -44,35 +47,59 @@ class Audio {
       parentEl && typeof parentEl.appendChild === 'function'
         ? parentEl
         : document.body
-    container.appendChild(this.canvas)
-
     this.isDrawing = isDrawing
     this.ctx = this.canvas.getContext('2d')
     this.ctx.fillStyle="#DFFFFF"
     this.ctx.strokeStyle="#0ff"
     this.ctx.lineWidth=0.5
-    if(window.navigator.mediaDevices) {
-    window.navigator.mediaDevices.getUserMedia({video: false, audio: true})
-      .then((stream) => {
-      //  console.log('got mic stream', stream)
-        this.stream = stream
-        this.context = new AudioContext()
-        //  this.context = new AudioContext()
-        let audio_stream = this.context.createMediaStreamSource(stream)
-
-      //  console.log(this.context)
-        this.meyda = Meyda.createMeydaAnalyzer({
-          audioContext: this.context,
-          source: audio_stream,
-          featureExtractors: [
-            'loudness',
-            //  'perceptualSpread',
-            //  'perceptualSharpness',
-            //  'spectralCentroid'
-          ]
+    try {
+      container.appendChild(this.canvas)
+      this.setBins(numBins)
+      window.navigator.mediaDevices?.getUserMedia({video: false, audio: true})
+        .then(stream => {
+          if (this._disposed) {
+            stopTracks(stream)
+            return
+          }
+          this.stream = stream
+          this.context = new AudioContext()
+          this.meyda = Meyda.createMeydaAnalyzer({
+            audioContext: this.context,
+            source: this.context.createMediaStreamSource(stream),
+            featureExtractors: ['loudness']
+          })
         })
-      })
-      .catch((err) => console.log('ERROR', err))
+        .catch(error => {
+          this._releaseMicrophone()
+          console.log('ERROR', error)
+        })
+    } catch (error) {
+      this.dispose()
+      throw error
+    }
+  }
+
+  _releaseMicrophone() {
+    const { meyda, stream, context } = this
+    this.meyda = this.stream = this.context = null
+    try {
+      meyda?.stop()
+    } finally {
+      if (stream) stopTracks(stream)
+      if (context && context.state !== 'closed') {
+        void context.close().catch(error => console.warn('[triode] Audio context cleanup failed', error))
+      }
+    }
+  }
+
+  dispose() {
+    if (this._disposed) return
+    this._disposed = true
+    try {
+      this._releaseMicrophone()
+    } finally {
+      this.canvas.remove()
+      this._binGlobals?.destroy()
     }
   }
 
@@ -151,10 +178,10 @@ class Audio {
       scale: this.scale,
       smooth: this.smooth
     }))
-    if (this.makeGlobal && typeof window !== 'undefined') {
-      const self = this
-      this.bins.forEach((bin, index) => {
-        window['a' + index] = (scale = 1, offset = 0) => () => (self.fft[index] * scale + offset)
+    if (!this._disposed && this.makeGlobal && typeof window !== 'undefined') {
+      this._binGlobals ??= new EvalSandbox({}, true)
+      this.bins.forEach((_bin, index) => {
+        this._binGlobals.set('a' + index, (scale = 1, offset = 0) => () => this.fft[index] * scale + offset)
       })
     }
   //  console.log(this.settings)
