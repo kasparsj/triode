@@ -485,6 +485,37 @@ async function rehearse(backend) {
     assert.equal(failedMovement.tabIndex, hidden.tabIndex);
     await run(revised, "render(o0);");
 
+    const speedState = page.locator('[data-parameter="speed"]');
+    const fullLate = stock.replace(formula, "(t > 1 ? NaN : params.speed / 4)");
+    await wait(
+      await submit(fullLate, "deformHeight", "Control+Shift+Enter"),
+      "Scene committed",
+    );
+    await speedSlider.press("End");
+    const fullPending = await sample("full-wave-pending");
+    assert.equal(fullPending.heights[0], 0.25);
+    assert.equal(
+      await speedState.getAttribute("data-parameter-state"),
+      "pending",
+    );
+    const fullRecovered = await sample("full-wave-recovered", 12);
+    expectWave(fullRecovered, 5);
+    assert.equal(await speedState.getAttribute("data-parameter-state"), "live");
+
+    const fullStatic = stock.replace(formula, "params.speed / 4");
+    await wait(
+      await submit(fullStatic, "deformHeight", "Control+Shift+Enter"),
+      "Scene committed",
+    );
+    await speedSlider.press("ArrowLeft");
+    assert.equal(
+      await speedState.getAttribute("data-parameter-state"),
+      "pending",
+    );
+    await run(revised, "deformHeight");
+    await run(stock, "deformHeight");
+    assert.equal(await speedState.getAttribute("data-parameter-state"), "live");
+
     await page.getByLabel("Scene output").selectOption("o0");
     const beforeClear = await status.textContent();
     await page.getByRole("button", { name: "Clear Scene" }).click();

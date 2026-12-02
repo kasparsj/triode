@@ -1,3 +1,5 @@
+import { heightParameterKey } from './cue-source.js';
+
 export function createCueParameters() {
   const published = new Map();
   const deformations = new Map();
@@ -31,9 +33,13 @@ export function createCueParameters() {
     return changed;
   }
 
-  function capture(job, output) {
-    const readers = job.liveReaders.get(output) ?? new Map();
-    const footprint = job.paramFootprints?.get(output.label);
+  function capture(job, output, height = false) {
+    const combined = height && job.graphs.has(output);
+    const readers = combined ? new Map() : job.liveReaders.get(output) ?? new Map();
+    const sceneFootprint = job.paramFootprints?.get(output.label);
+    // Standalone rules also accept indirect writes that the source analysis cannot classify.
+    const footprint = height ? job.paramFootprints?.get(heightParameterKey(output.label)) ??
+      (combined ? undefined : sceneFootprint) : sceneFootprint;
     const names = new Set(footprint?.names);
     let opaque = footprint?.opaque;
     for (const site of footprint?.computed ?? []) {
@@ -55,9 +61,8 @@ export function createCueParameters() {
       else published.delete(output);
     }
     for (const [output, rule] of job.heightRules ?? []) {
-      if (job.graphs.has(output)) continue;
       const previous = deformations.get(output);
-      const current = capture(job, output);
+      const current = capture(job, output, true);
       // The surface keeps its prior rule only when the callback changes.
       const fallback = previous?.rule === rule ? previous.fallback : previous?.current;
       deformations.set(output, { rule, current, fallback });

@@ -147,6 +147,40 @@ describe('published cue parameter readers', () => {
     expect(controls.status(scope, 'width')).toBeUndefined();
   });
 
+  it('retires static deformation reads from a full-buffer cue without dropping scene reads', () => {
+    const controls = createCueParameters();
+    const scope = { values: { speed: 1, shape: 1, size: 1 } };
+    const output = { label: 'o0' };
+    const fullRule = () => 1;
+    const publishFull = () => {
+      const both = { ...job(scope, output), heightRules: new Map([[output, fullRule]]),
+        params: { ...scope.values }, paramFootprints: new Map([
+          [output.label, { names: new Set(['size']) }],
+          ['height:o0', { names: new Set(['shape', 'speed']) }],
+        ]) };
+      const sceneReader = controls.declare(both, output, 'speed', scope.values);
+      controls.publish(both);
+      for (const name of ['shape', 'size', 'speed']) scope.values[name]++;
+      return sceneReader;
+    };
+    const sceneReader = publishFull();
+    expect(controls.status(scope, 'shape')).toBe('pending');
+    expect(controls.status(scope, 'speed')).toBe('pending');
+    controls.recoverDeformation(output, () => 0);
+    expect(controls.status(scope, 'shape')).toBeUndefined();
+    expect(controls.status(scope, 'size')).toBe('pending');
+    expect(controls.status(scope, 'speed')).toBe('live');
+    controls.update(scope, 'speed', 4);
+    expect(sceneReader()).toBe(4);
+
+    publishFull();
+    controls.publish({ ...job(scope), heightRules: new Map([[output, () => 2]]) });
+    controls.publish({ ...job(scope), heightRules: new Map([[output, () => 3]]) });
+    controls.recoverDeformation(output, () => 2);
+    expect(controls.status(scope, 'shape')).toBeUndefined();
+    expect(controls.status(scope, 'size')).toBe('pending');
+  });
+
   it('only considers the computed keys observed by each published output', () => {
     const controls = createCueParameters();
     const scope = { values: { speed: 1.5, side: 50 } };

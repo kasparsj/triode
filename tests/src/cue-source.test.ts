@@ -18,6 +18,18 @@ render(o0);`);
   expect([...readers.get('o1').names]).toEqual(['tint']);
 });
 
+it('separates scene and deformation footprints within one output and follows publisher aliases', () => {
+  const readers = footprints(`const size = params.grid;
+const height = params["height"];
+const draft = deformHeight(() => height + size + params["extra"]);
+const alias = draft;
+alias.out(o0);
+renderScene(<mesh scale={size + params.zoom} />, o0);`);
+  expect([...readers.get('o0').names].sort()).toEqual(['grid', 'zoom']);
+  expect([...readers.get('height:o0').names].sort()).toEqual(['extra', 'grid', 'height']);
+  expect([...cueDestinations('deformHeight(() => 1).out();', [0, 27], 'buffer')]).toEqual(['o0']);
+});
+
 it('follows deferred JSX and shared declarations across cue boundaries', () => {
   const readers = footprints(`const span = params.span;
 
