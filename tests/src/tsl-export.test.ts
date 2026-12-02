@@ -77,6 +77,26 @@ describe.each([
     expect(source).not.toMatch(/\b(?:uniform|attribute|nodeUniform\w*)\b/);
   });
 
+  it('does not request history for an oscillator with an unused previousOutput', () => {
+    const sampleReference = vi.fn(() => {
+      throw new Error('Unexpected history lookup');
+    });
+    const source = emitSignalFunction(historyOsc().toGraph(), { language, layout,
+      bindings: parameters => ({ ...frameBindings(parameters), sampleReference, previousOutput: 0 }),
+    });
+
+    expect(source).toContain(entry);
+    expect(sampleReference).not.toHaveBeenCalled();
+  });
+
+  it('rejects a hand-authored signal operand in a sampler input', () => {
+    const graph = src(slot).toGraph();
+    graph.operations[0].inputs[0].value = { kind: 'signal', graph: osc().toGraph() };
+    const source = () => emitSignalFunction(graph, { language, layout, bindings: frameBindings });
+
+    expect(source).toThrow('Input "tex" requires a texture reference');
+  });
+
   it.each([0, undefined])('passes the previous-frame reference %s to the host sampler', previousOutput => {
     const previous = helper();
     const sampleReference = vi.fn(() => st => previous(st));
@@ -87,10 +107,10 @@ describe.each([
     expect(sampleReference).toHaveBeenCalledWith(previousOutput);
   });
 
-  it('uses the supplied history reference for prev inside a branch', () => {
+  it('looks up history once for prev calls inside branches', () => {
     const previous = helper();
     const sampleReference = vi.fn(() => st => previous(st));
-    const source = emitSignalFunction(historyOsc().blend(prev()).toGraph(), { language, layout,
+    const source = emitSignalFunction(historyOsc().blend(prev()).blend(prev()).toGraph(), { language, layout,
       bindings: parameters => ({ ...frameBindings(parameters), sampleReference, previousOutput: 0 }),
     });
     expect(source).toContain('previous( fract( st ) )');

@@ -130,8 +130,12 @@ function buildGraph(signal, active) {
 }
 
 function encodeInput(factory, input, value, fallback, active) {
-  if (value instanceof Signal) return { kind: 'signal', graph: buildGraph(value, active) };
-  if (input.type === 'sampler2D' || input.type === 'sampler2DArray' ||
+  const isSampler = input.type === 'sampler2D' || input.type === 'sampler2DArray';
+  if (value instanceof Signal) {
+    if (isSampler) throw new TypeError(`Input "${input.name}" requires a texture reference`);
+    return { kind: 'signal', graph: buildGraph(value, active) };
+  }
+  if (isSampler ||
       typeof value?.setGraph === 'function' || typeof value?.getTexture === 'function' ||
       value?.isTexture || value?.isRenderTarget) {
     return { kind: 'texture', reference: factory.textureReference(value) };
