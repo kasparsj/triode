@@ -47,4 +47,4 @@ System is the default and follows subsequent operating system preference changes
 - The Playground provides every existing runtime control and shortcut alongside the approved visual hierarchy. The Docs/API surfaces retain actual pages, anchors, and content. Prototype shortcuts and simplified copy are reconciled with those published contracts.
 - The original demo URLs continue to resolve to the pinned runnable archive. The archive is a historical artifact with its own UI, separate from the maintained themed site.
 
-[Redesign roadmap](docs/workflows/site-redesign-roadmap.md)
+[Redesign roadmap](docs/archive/site-redesign-roadmap.md)

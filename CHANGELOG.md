@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- A typed `triode/tsl` entry point that emits GLSL and WGSL fragment functions from built-in signal graphs in Node, with host bindings for controls and history sampling.
 - JavaScript and JSX syntax coloring and fullscreen live coding in the Playground, with a fullscreen source overlay in the Examples viewer.
 - Automatic parameter updates for running shipped Playground presets.
 - One TSL rendering pipeline through Three.js WebGPURenderer, with automatic WebGL 2 fallback and a renderer-independent `triode/graph` entry point.
