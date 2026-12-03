@@ -41,6 +41,12 @@ H.osc(5).out(H.o0);
 H.render(H.o0);
 ```
 
+## Audition the Line Loop Thread position signal
+
+1. Open [Line Loop Thread](https://kasparsj.github.io/triode/playground/index.html?example=line-loop-thread-jsx) and let the trail build up.
+2. Change only the final line from `render(o2);` to `render(o1);`. With the caret on that line, press **Alt+Enter** to view the position signal.
+3. Change the line back to `render(o2);` and press **Alt+Enter** again. The loop kept drawing in `o0` and the trail continued to accumulate and fade in `o2` while you viewed `o1`. Switch back promptly to see earlier strokes fade alongside new ones.
+
 ## Layer the Textured Box over yellow noise
 
 Replace the Textured Box cue with this version and run the full buffer. Frequency and both spin controls target the transparent scene in `o1`. The Hydra cue layers that scene over yellow noise in `o0`.

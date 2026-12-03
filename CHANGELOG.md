@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- A Line Loop Thread recipe for auditioning the position signal while the trail keeps playing.
 - A typed `triode/tsl` entry point that emits GLSL and WGSL fragment functions from built-in signal graphs in Node, with host bindings for controls and history sampling.
 - JavaScript and JSX syntax coloring and fullscreen live coding in the Playground, with a fullscreen source overlay in the Examples viewer.
 - Output-scoped live scalar controls and a pending state for setup values that need a cue Run.
