@@ -27,6 +27,7 @@ const lighting = `
 `;
 
 export const mandelbrotSketchUrl = 'https://kasparsj.github.io/triode-extensions/mandelbrot/';
+export const textureLayoutSketchUrl = 'https://kasparsj.github.io/triode-extensions/texture-layout/';
 
 export const editorExamples = [
   {
@@ -47,6 +48,37 @@ await s0.initExtension("${mandelbrotSketchUrl}", () => ({
   iterations: iterations(), zoom: zoom(), centerX: centerX(), centerY: centerY(),
 }));
 src(s0).out(o0);
+render(o0);`,
+  },
+  {
+    id: 'texture-layout',
+    label: 'Texture Layout',
+    params: [
+      { name: 'seed', label: 'Seed', min: 0, max: 65535, step: 1, value: 42 },
+      { name: 'density', label: 'Grid density', min: 4, max: 32, step: 1, value: 12 },
+    ],
+    code: `// Texture Layout by Triode Extensions · CC BY-NC-SA 4.0
+const seed = liveParam("seed", o0);
+const density = liveParam("density", o0);
+await s0.initExtension("${textureLayoutSketchUrl}", () => ({
+  seed: seed(), density: density(),
+}));
+
+const box = React.createRef();
+renderScene(
+  <>
+    <color attach="background" args={[0.65, 0.42, 0.1]} />
+    <ambientLight intensity={0.65} />
+    <directionalLight position={[2, 3, 4]} intensity={1.2} />
+    <mesh ref={box}>
+      <boxGeometry />
+      <TriodeMaterial signal={src(s0)} lighting="phong" />
+    </mesh>
+    <Spin target={box} x={0.45} y={0.65} />
+  </>,
+  o0,
+  { cameraPosition: [2, 1.6, 2.6], controls: true },
+);
 render(o0);`,
   },
   port('scene-texture-bridge', `

@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
-import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { editorExamples, textureLayoutSketchUrl } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
@@ -24,6 +24,12 @@ const upstreamExamples = "https://github.com/mrdoob/three.js/blob/181e04eea8b569
 const forcedWebgl2 = process.argv.includes("--force-webgl2");
 const expectedBackend = forcedWebgl2 ? "webgl2"
   : process.argv.includes("--require-webgpu") ? "webgpu" : undefined;
+const textureLayoutTestUrl = process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL;
+
+function hostedAssetUrl(url) {
+  if (!textureLayoutTestUrl || !url.startsWith(textureLayoutSketchUrl)) return url;
+  return new URL(url.slice(textureLayoutSketchUrl.length), textureLayoutTestUrl).href;
+}
 
 function checkRenderer(rendering) {
   if (!expectedBackend) return;
@@ -286,9 +292,10 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
 // Each case specifies a representative control edit, a minimum percentage of
 // contrasting pixels, and a minimum percentage span on both stage axes. Sparse
 // lines and points may cover little area while still spanning the stage.
-// Fog Lattice additionally requires motion because its floor alone spans the stage.
+// The last value, when present, is the minimum percentage of moving pixels.
 const visibilityCases = {
   "mandelbrot":                ["zoom", 1.2, 8, 24],
+  "texture-layout":            ["density", 8, 4, 20, 0.5],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
@@ -317,6 +324,7 @@ const visibilityCases = {
 
 const liveVisibilityControls = new Set([
   "mandelbrot",
+  "texture-layout",
   "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
   "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
   "dynamic-water-geometry-jsx", "draw-range-jsx",
@@ -379,6 +387,7 @@ function installPlaygroundCapture({ fixedTrail = false } = {}) {
     }
 
     window.readPresetDisplay = () => runtime.output.label;
+    window.readPresetSource = () => runtime.s[0].src?.toDataURL();
     const graphIds = new WeakMap();
     let nextGraphId = 0;
     window.readPresetGraphs = () => runtime.o.map(({ passes }) => passes.map(pass => {
@@ -488,11 +497,17 @@ const runVisibilityChecks = async (browser, baseUrl) => {
         failures.push(`- ${id} ${variant}: expected at least two frames with ${minContrast}% contrasting pixels and ${minSpan}% span on both stage axes`);
       }
       if (minMotion !== undefined && !samples.slice(1).every(({ motionPercent }) => motionPercent >= minMotion)) {
-        failures.push(`- ${id} ${variant}: expected at least ${minMotion}% of pixels to change between each sampled image of the rotating lattice`);
+        failures.push(`- ${id} ${variant}: expected at least ${minMotion}% of pixels to change between sampled frames`);
       }
     };
 
     try {
+      if (id === "texture-layout" && textureLayoutTestUrl) {
+        await page.route(`${textureLayoutSketchUrl}**`, async (route) => {
+          const response = await route.fetch({ url: hostedAssetUrl(route.request().url()) });
+          await route.fulfill({ response });
+        });
+      }
       await page.addInitScript(installPlaygroundCapture);
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== texturedBoxId) url.searchParams.set("example", id);
@@ -513,6 +528,8 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       const readDisplay = () => page.evaluate(() => window.readPresetDisplay());
       const before = await readGraphs();
       const output = await readDisplay();
+      const sourceFrame = id === "texture-layout" ? await page.evaluate(() => window.readPresetSource()) : null;
+      if (id === "texture-layout") assert.match(sourceFrame, /^data:image\/png/);
       await numberInput.fill(String(value));
       assert.equal(await numberInput.inputValue(), String(value));
       if (liveVisibilityControls.has(id)) {
@@ -536,6 +553,18 @@ const runVisibilityChecks = async (browser, baseUrl) => {
           if (destinations.has(`o${slot}`)) assert.notDeepEqual(passes, before[slot]);
           else assert.deepEqual(passes, before[slot]);
         }
+      }
+      if (sourceFrame) {
+        const waitForSourceChange = (previous) => page.waitForFunction((old) => {
+          const current = window.readPresetSource();
+          return current && current !== old;
+        }, previous, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
+        await waitForSourceChange(sourceFrame);
+        const densityFrame = await page.evaluate(() => window.readPresetSource());
+        await page.locator('[data-parameter="seed"] input[type="number"]').fill("43");
+        await waitForSourceChange(densityFrame);
+        assert.equal(await status.textContent(), "Parameters applied (live)");
+        assert.deepEqual(await readGraphs(), before, `${id} retains published passes while changing seed`);
       }
       assert.equal(await readDisplay(), output, `${id} keeps its display selection`);
       await checkVisibility(`${control}:${value}`);
@@ -951,7 +980,7 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     const images = await page.locator(".examples-grid img").evaluateAll(stills => stills.map(img => img.src));
     assert.equal(images.length, links.length);
     await Promise.all(images.map(async source => {
-      const response = await page.request.get(source);
+      const response = await page.request.get(hostedAssetUrl(source));
       assert.equal(response.status(), 200, source);
       const image = await response.body();
       assert.equal(image.toString("ascii", 8, 12), "WEBP", source);
