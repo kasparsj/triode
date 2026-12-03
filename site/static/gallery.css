@@ -218,6 +218,17 @@
   margin: 0;
 }
 
+.sketch-origin {
+  display: inline-block;
+  margin-inline-start: 4px;
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  color: var(--ink);
+  background: var(--track);
+  font: 700 0.8125rem/1.35 var(--sans);
+  white-space: nowrap;
+}
+
 .gallery-page .sketch-card .sketch-description {
   display: none;
 }
@@ -361,6 +372,20 @@
   flex-wrap: wrap;
   gap: 8px;
   margin: 11px 0 12px;
+}
+
+.sketch-attribution {
+  flex: 0 0 100%;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.sketch-attribution p {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
 }
 
 .sketch-edit .sketch-summary {

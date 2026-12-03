@@ -796,13 +796,64 @@ const checkPlaygroundAttribution = async (browser, baseUrl) => {
     assert.equal(await editor.inputValue(), preset);
     assert.equal(await source.getAttribute("href"), drawRangeSource);
 
-    await page.goto(`${baseUrl}/examples/index.html`);
-    for (const { id, reference } of editorExamples) {
-      const card = page.locator(`[data-sketch="${id}"]`);
-      assert.equal(await card.getAttribute("data-reference"),
-        reference ? upstreamExamples + reference : null, id);
-    }
     console.log(`Playground attribution passed (${adapted.length} adaptations, mobile keyboard, draft history)`);
+  } finally {
+    await page.close();
+  }
+};
+
+const checkGalleryAttribution = async (browser, baseUrl) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const cards = page.locator(".examples-grid .sketch-card");
+  const viewer = page.locator("#sketch-viewer");
+  const source = viewer.getByRole("link", { name: "Original Three.js source" });
+  const license = viewer.getByRole("link", { name: "MIT license" });
+  const origin = "Three.js adaptation";
+  try {
+    const url = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
+    await page.goto(url.href);
+    const entries = await cards.evaluateAll(elements => elements.map(card => ({
+      id: card.dataset.sketch,
+      source: card.dataset.reference ?? null,
+      origin: card.querySelector(".sketch-origin")?.textContent ?? null,
+    })));
+    assert.deepEqual(new Map(entries.map(({ id, ...entry }) => [id, entry])),
+      new Map(editorExamples.map(({ id, reference }) => [id, {
+        source: reference ? upstreamExamples + reference : null,
+        origin: reference ? origin : null,
+      }])));
+
+    await page.getByRole("searchbox", { name: "Search sketches" }).fill(origin);
+    assert.equal(await cards.filter({ visible: true }).count(), editorExamples.filter(({ reference }) => reference).length);
+    const drawRange = page.getByRole("link", { name: "BufferGeometry Draw Range" });
+    await drawRange.locator(".sketch-origin").waitFor();
+    assert.match(await drawRange.getAttribute("aria-describedby"), /^sketch-origin-draw-range-jsx$/);
+    await drawRange.click();
+    await viewer.locator(".sketch-origin").waitFor();
+    assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_buffergeometry_drawrange.html");
+    assert.match(await viewer.locator(".sketch-attribution").innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goBack();
+    await drawRange.locator(".sketch-origin").waitFor();
+    await page.getByRole("link", { name: "Morph Targets", exact: true }).click();
+    await viewer.locator(".sketch-origin").waitFor();
+    assert.match(await viewer.locator(".sketch-attribution").innerText(), /Discover three\.js/);
+    assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_morphtargets.html");
+    await source.focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await license.evaluate(link => link === document.activeElement));
+    const notice = await page.request.get(await license.evaluate(link => link.href));
+    assert.equal(notice.status(), 200);
+    assert.match(await notice.text(), /Copyright © 2010-2023 three\.js authors/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+    url.searchParams.set("example", texturedBoxId);
+    await page.goto(url.href);
+    await viewer.getByRole("heading", { name: "Textured Box", exact: true }).waitFor();
+    assert.equal(await viewer.locator(".sketch-origin").count(), 0);
+    assert.equal(await viewer.locator(".sketch-attribution").isVisible(), false);
+    console.log("Examples gallery attribution passed (all cards, search, desktop and mobile viewers)");
   } finally {
     await page.close();
   }
@@ -1558,6 +1609,7 @@ const main = async () => {
   try {
     if (process.argv.includes("--attribution-only")) {
       await checkPlaygroundAttribution(browser, baseUrl);
+      await checkGalleryAttribution(browser, baseUrl);
       return;
     }
     const rehearsalOnly = process.argv.includes("--live-cue-rehearsals-only");
@@ -1565,6 +1617,7 @@ const main = async () => {
       await checkDynamicInstancing(browser, baseUrl);
       if (process.argv.includes("--dynamic-instancing-only")) return;
       await checkPlaygroundAttribution(browser, baseUrl);
+      await checkGalleryAttribution(browser, baseUrl);
     }
     await checkLiveCueRehearsals(browser, baseUrl, {
       selectedBackend,

@@ -69,7 +69,7 @@ For an old strip or loop with `height` greater than one, use separate `Path` com
 
 ## Three.js r157 ports
 
-Open the ports from the Examples gallery or choose them under **Three.js adaptations** in the Playground's Example picker. The credit below the picker links to the original r157 example source and the bundled MIT license. Each port's gallery entry also links to the original source.
+In Examples, look for the **Three.js adaptation** label on a sketch card. Its viewer shows the upstream credit and links to the original r157 example source and the bundled MIT license. In the Playground, find the same presets under **Three.js adaptations** in the Example picker.
 
 Live controls take effect while the preset runs. Run the containing cue for path, geometry or other pending setup changes. In Dynamic Water Geometry, click the preview, move with WASD or the arrow keys, and drag to turn. In Spline Extrusion, choose the closed Granny Knot or the open Pipe, set the tube segments and sides, and use Ride camera to follow the path. Run the tube cue to publish these selections. The ride loops on the knot and stops at the end of the pipe.
 
