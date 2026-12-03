@@ -135,18 +135,6 @@ function createSkin() {
   const accents = new THREE.BufferAttribute(new Float32Array(count * verticesPerSkin * 2), 2);
   const ages = new THREE.BufferAttribute(new Float32Array(count * verticesPerSkin), 1);
   const indices = new Uint16Array(count * (rings - 1) * sides * 6);
-  let index = 0;
-  for (let id = 0; id < count; id++) {
-    for (let ring = 0; ring < rings - 1; ring++) {
-      for (let side = 0; side < sides; side++) {
-        const base = id * verticesPerSkin + ring * sides;
-        const a = base + side;
-        const b = base + (side + 1) % sides;
-        indices.set([a, b, a + sides, b, b + sides, a + sides], index);
-        index += 6;
-      }
-    }
-  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", positions.setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute("normal", normals.setUsage(THREE.DynamicDrawUsage));
@@ -158,6 +146,9 @@ function createSkin() {
 function makeSkinWriter(geometry) {
   const positions = geometry.getAttribute("position");
   const normals = geometry.getAttribute("normal");
+  const sweep = createFixedYZSweep({
+    slots: count, rings, sides, positions: positions.array, normals: normals.array, indices: geometry.index.array,
+  });
   const accents = geometry.getAttribute("skinAccents");
   const ages = geometry.getAttribute("skinAge");
   const points = Array.from({ length: rings }, () => new THREE.Vector3());
@@ -166,12 +157,6 @@ function makeSkinWriter(geometry) {
   const distances = new Float32Array(historySize + 1);
   const mapping = { segments: new Uint16Array(rings), fractions: new Float64Array(rings) };
   const head = { x: 0, y: 0, z: 0, scale: 0, age: 0 };
-  const circle = Array.from({ length: sides }, (_, i) => {
-    const angle = 2 * Math.PI * i / sides;
-    return [Math.cos(angle), Math.sin(angle)];
-  });
-  const longitudinal = new THREE.Vector3();
-  const normal = new THREE.Vector3();
   function write(particle, id, skinWidth) {
     saveSample(head, particle);
     const history = (i) => i === 0 ? head
@@ -201,28 +186,16 @@ function makeSkinWriter(geometry) {
       // The product of normalized distances closes both ends of a YZ section sweep.
       radii[ring] = 9 * u * (1 - u) * scale * skinWidth * maturity;
     }
+    sweep.write(id, points, radii);
     const { profile } = particle;
     for (let ring = 0; ring < rings; ring++) {
-      const before = Math.max(0, ring - 1);
-      const after = Math.min(lastRing, ring + 1);
-      longitudinal.subVectors(points[after], points[before]);
-      const { x: dx, y: dy, z: dz } = longitudinal;
-      const dr = radii[after] - radii[before];
-      // Near a grazing sweep the derivative cross product approaches zero
-      // or changes winding. Regularize it toward the outward section normal.
-      const outward = dx * dx + Math.max(1e-12, 0.22 * longitudinal.lengthSq());
-      const center = points[ring];
       const u = ring / lastRing;
       const age = sampledAges[ring];
       const fold = lobe(u, profile.fold, 0.18) * particle.pigment * growth(age) * maturity * particle.skinScale;
       const crest = particle.blueCrest ? lobe(u, profile.back, 0.21) : 0;
       for (let side = 0; side < sides; side++) {
-        const [y, z] = circle[side];
+        const y = sweep.sectionY(side);
         const vertex = start + ring * sides + side;
-        const r = radii[ring];
-        positions.setXYZ(vertex, center.x, center.y + r * y, center.z + r * z);
-        normal.set(-dx * (dy * y + dz * z + dr), outward * y, outward * z).normalize();
-        normals.setXYZ(vertex, normal.x, normal.y, normal.z);
         accents.setXY(vertex, fold * (0.82 + 0.18 * y), crest);
         ages.setX(vertex, age);
       }
