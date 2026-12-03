@@ -23,12 +23,22 @@ const rings = 23;
 const sides = 10;
 const skinAspect = 0.40;
 const verticesPerSkin = rings * sides;
+// Each profile places a different lobe and fold along normalized arc length.
+const profiles = [
+  { front: 0.23, back: 0.63, breadth: 0.74, fold: 0.43 },
+  { front: 0.33, back: 0.72, breadth: 0.55, fold: 0.53 },
+  { front: 0.19, back: 0.58, breadth: 0.94, fold: 0.34 },
+];
 const up = new THREE.Vector3(0, 1, 0);
 const across = new THREE.Vector3(1, 0, 0);
 const clamp = THREE.MathUtils.clamp;
 const stage = 0xfaf9f4;
 function growth(age) {
   return Math.min(1, age / 0.19) * Math.min(1, (1 - age) / 0.23);
+}
+function lobe(u, center, width) {
+  const falloff = Math.max(0, 1 - ((u - center) / width) ** 2);
+  return falloff * falloff;
 }
 function makeParticle(i) {
   const group = Math.floor(i / 2);
@@ -69,6 +79,9 @@ function spawn(particle) {
   particle.lifetime = 2.8 + random(particle) * 1.7;
   particle.phase = random(particle) * Math.PI * 2;
   particle.radius = 0.18 + random(particle) * 0.11;
+  particle.profile = profiles[(particle.seed >>> 24) % profiles.length];
+  particle.pigment = 0.48 + 0.52 * ((particle.seed >>> 12) & 255) / 255;
+  particle.blueCrest = (particle.seed & 7) < 2;
   particle.newest = 0;
   particle.size = 1;
   particle.stride = 0;
@@ -106,6 +119,7 @@ function advance(particle, turbulence, time) {
 function createSkin() {
   const positions = new THREE.BufferAttribute(new Float32Array(count * verticesPerSkin * 3), 3);
   const normals = new THREE.BufferAttribute(new Float32Array(positions.array.length), 3);
+  const accents = new THREE.BufferAttribute(new Float32Array(count * verticesPerSkin * 2), 2);
   const indices = new Uint16Array(count * (rings - 1) * sides * 6);
   let index = 0;
   for (let id = 0; id < count; id++) {
@@ -122,12 +136,14 @@ function createSkin() {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", positions.setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute("normal", normals.setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute("skinAccents", accents.setUsage(THREE.DynamicDrawUsage));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   return geometry;
 }
 function makeSkinWriter(geometry) {
   const positions = geometry.getAttribute("position");
   const normals = geometry.getAttribute("normal");
+  const accents = geometry.getAttribute("skinAccents");
   const points = Array.from({ length: rings }, () => new THREE.Vector3());
   const radii = new Float32Array(rings);
   const distances = new Float32Array(historySize + 1);
@@ -140,6 +156,7 @@ function makeSkinWriter(geometry) {
   const normal = new THREE.Vector3();
   const binormal = new THREE.Vector3();
   const radial = new THREE.Vector3();
+  const bend = new THREE.Vector3();
   const transport = new THREE.Quaternion();
   function write(particle, id, skinWidth) {
     const history = (i) => i === 0 ? particle.position
@@ -151,15 +168,19 @@ function makeSkinWriter(geometry) {
       for (let i = id * verticesPerSkin; i < (id + 1) * verticesPerSkin; i++) {
         positions.setXYZ(i, x, y, z);
         normals.setXYZ(i, 0, 1, 0);
+        accents.setXY(i, 0, 0);
       }
       return;
     }
     const life = growth(particle.age / particle.lifetime);
     const maturity = Math.min(1, length / 0.45);
+    const profile = particle.profile;
     for (let ring = 0; ring < rings; ring++) {
       const u = ring / (rings - 1);
-      const profile = (0.16 + 0.84 * Math.sin(Math.PI * u) ** 1.15) * (1 - u) ** 1.15;
-      radii[ring] = Math.max(0.001, skinWidth * life * maturity * profile);
+      const shoulder = 0.12 * (1 - u) ** 1.5;
+      const lobes = 0.70 * lobe(u, profile.front, 0.29)
+        + profile.breadth * 0.53 * lobe(u, profile.back, 0.28);
+      radii[ring] = Math.max(0.001, skinWidth * life * maturity * (shoulder + lobes));
     }
     previous.copy(particle.headTangent);
     normal.copy(particle.headNormal);
@@ -183,12 +204,23 @@ function makeSkinWriter(geometry) {
       }
       const slope = span > 1e-6 ? (radii[after] - radii[before]) / span : 0;
       const center = points[ring];
+      const u = ring / (rings - 1);
+      // The second difference points toward the inside of the bend. The
+      // seeded window confines its pigment to a short section near a waist.
+      bend.copy(points[before]).add(points[after]).addScaledVector(center, -2);
+      bend.addScaledVector(tangent, -bend.dot(tangent));
+      const bendStrength = clamp(bend.length() * 3 / Math.max(span, 1e-6), 0, 1);
+      bend.normalize();
+      const fold = lobe(u, profile.fold, 0.16) * particle.pigment * life * maturity;
+      const crest = particle.blueCrest ? lobe(u, profile.back, 0.21) : 0;
       for (let side = 0; side < sides; side++) {
         const [x, y] = circle[side];
         radial.copy(normal).multiplyScalar(x).addScaledVector(binormal, y * skinAspect);
         const vertex = id * verticesPerSkin + ring * sides + side;
         const r = radii[ring];
         positions.setXYZ(vertex, center.x + r * radial.x, center.y + r * radial.y, center.z + r * radial.z);
+        const inner = clamp(radial.dot(bend) * 1.8, 0, 1);
+        accents.setXY(vertex, fold * (0.63 + 0.37 * inner) * (0.82 + 0.18 * bendStrength), crest);
         // The gradient of an ellipse scales inversely with its semi-axes.
         radial.copy(normal).multiplyScalar(x).addScaledVector(binormal, y / skinAspect)
           .addScaledVector(tangent, -slope).normalize();
@@ -200,6 +232,7 @@ function makeSkinWriter(geometry) {
     particles.forEach((particle, id) => write(particle, id, skinWidth));
     positions.needsUpdate = true;
     normals.needsUpdate = true;
+    accents.needsUpdate = true;
   };
 }
 function Bubbles() {
@@ -240,9 +273,12 @@ function Bubbles() {
     }
   });
   const grazing = TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.positionViewDirection)));
-  const rim = grazing.pow(2.4);
-  const tint = TSL.smoothstep(-0.4, 0.65, TSL.normalWorld.y);
-  const pigment = TSL.mix(TSL.vec3(0.035, 0.65, 0.58), TSL.vec3(0.20, 0.77, 0.25), tint);
+  const accents = TSL.attribute("skinAccents", "vec2");
+  const rim = grazing.pow(5.5).mul(0.53);
+  const emerald = TSL.smoothstep(0.20, 0.62, accents.x);
+  const crest = TSL.mix(TSL.vec3(0.02, 0.65, 0.74), TSL.vec3(0.035, 0.26, 0.85), accents.y);
+  const pigment = TSL.mix(crest, TSL.vec3(0.005, 0.47, 0.055), emerald);
+  const opacity = TSL.max(rim, emerald.mul(0.90)).add(0.006);
   return <>
     <instancedMesh ref={heads} args={[undefined, undefined, count]}>
       <sphereGeometry args={[1, 20, 12]} />
@@ -251,7 +287,7 @@ function Bubbles() {
     <mesh frustumCulled={false}>
       <primitive attach="geometry" object={state.geometry} />
       <nodeMaterial side={THREE.DoubleSide} transparent depthWrite={false}
-        fragmentNode={TSL.vec4(pigment, rim.mul(0.47).add(0.035))} />
+        fragmentNode={TSL.vec4(pigment, opacity)} />
     </mesh>
   </>;
 }
