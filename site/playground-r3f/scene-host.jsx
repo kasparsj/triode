@@ -18,12 +18,13 @@ import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { bindDrawing, bindTrail } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createHeightSurface } from './cue-deformation.js';
-import { createCueParameters } from './cue-parameters.js';
+import { createCueParameters, prepareComponentParameters } from './cue-parameters.js';
 import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
 import { createParticleLinks } from './particle-links.jsx';
 import { createSuzanneAsset } from './suzanne-asset.js';
+import { createTerrainSurface } from './terrain-surface.jsx';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 import { connectWalkCamera } from './walk-camera.js';
 import { pointsWaves } from './threejs/points-waves.js';
@@ -148,6 +149,7 @@ export async function createSceneHost(runtime, onError) {
   let feedbackSources = new Map();
   const admissions = createCueAdmission();
   const liveParameters = createCueParameters();
+  const TerrainSurface = createTerrainSurface({ useComponentParameters, useFrame: useCueFrame, DisplacedMaterial });
   const pointer = createCuePointer(renderer.domElement);
   const writeInstances = createInstanceWriter();
   const ParticleLinks = createParticleLinks(useCueFrame);
@@ -341,12 +343,28 @@ export async function createSceneHost(runtime, onError) {
       };
       candidate.ready = () => resolve();
     });
-    const graph = { passes: [candidate.pass], candidate, textures: new Set(), functionReaders: new Set() };
+    const components = new Map();
+    const { params, componentOverrides } = job;
+    candidate.prepareComponent = (schema, instance) =>
+      prepareComponentParameters(components, output, schema, instance, params, componentOverrides);
+    const graph = { passes: [candidate.pass], candidate, components, textures: new Set(), functionReaders: new Set() };
     candidate.observeSignal = (signal, registry) => {
       if (!job.finished) watchSignalTextures(job, signal, registry, graph.textures, graph.functionReaders);
     };
     setGraph(job, output, graph);
     return candidate;
+  }
+
+  function useComponentParameters(schema, instance, inputs) {
+    const candidate = React.useContext(SceneCandidate);
+    for (const [name, output] of Object.entries(inputs)) {
+      if (!runtime.o.includes(output) || output === candidate.output) {
+        throw new TypeError('Expected a separate Triode output for terrain ' + name);
+      }
+    }
+    const binding = useMemo(() => candidate.prepareComponent(schema, instance), [candidate, schema, instance]);
+    useLayoutEffect(binding.register, [binding]);
+    return binding.values;
   }
 
   function useCueFrame(callback) {
@@ -757,7 +775,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      useOutputTexture, HeightShadows,
+      useOutputTexture, HeightShadows, TerrainSurface,
       Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
     function claim(destination) {
@@ -1108,6 +1126,7 @@ export async function createSceneHost(runtime, onError) {
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(), heightRules: new Map(),
       targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
       liveReaders: new Map(), params, paramScope, pointsWaveScope,
+      componentOverrides: new Map(paramScope?.componentOverrides),
       paramFootprints, paramReads, computedParamReads, draftEntry, resetTrailHistory,
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
@@ -1553,6 +1572,6 @@ export async function createSceneHost(runtime, onError) {
 
   return {
     admit: admissions.admit, run, clear, resize, shutdown, inspect,
-    parameterStatus: liveParameters.status, updateLiveParam: liveParameters.update,
+    parameterStatus: liveParameters.status, updateLiveParam: liveParameters.update, componentControls: liveParameters.componentControls,
   };
 }

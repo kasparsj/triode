@@ -8,6 +8,7 @@ import { playgroundExamples } from "../../site/playground/examples.js";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
+import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1913,8 +1914,15 @@ const main = async () => {
   const browser = await browserType.launch(browserType === chromium ? {
     headless: true, ...(process.env.TRIODE_BROWSER && { channel: process.env.TRIODE_BROWSER }),
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
+  const checkTerrainPilot = () => checkTerrainComponentPilot(browser, baseUrl, {
+    selectedBackend, checkRenderer, waitForCueStatus, runCueBlock,
+  });
 
   try {
+    if (process.argv.includes("--terrain-pilot-only")) {
+      await checkTerrainPilot();
+      return;
+    }
     if (process.argv.includes("--particle-links-only")) {
       await checkParticleLinks(browser, baseUrl);
       return;
@@ -1948,6 +1956,7 @@ const main = async () => {
     await checkParticleLinks(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
     await checkFinalCues(browser, baseUrl);
+    await checkTerrainPilot();
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);

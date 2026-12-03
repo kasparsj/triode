@@ -175,6 +175,34 @@ render(o0);
     { name: 'terrainDots', label: 'Terrain dots', min: 0, max: 1, step: 1, value: 0,
       options: [{ value: 0, label: 'Painted band' }, { value: 1, label: 'Original dots' }] },
   ]),
+  {
+    id: 'terrain-component-pilot-jsx',
+    label: 'Terrain Component Pilot',
+    params: [],
+    retireOnPresetSwitch: true,
+    code: `// Paint · Hydra → o1
+const paint = osc(36, 0.035).modulate(noise(3, 0.02), 0.17).thresh(0.58, 0.075);
+solid(0.06, 0.34, 1).layer(solid(1, 1, 1).mask(paint)).out(o1);
+
+// Height · Hydra → o2
+const height = fbm(0.7, [0.5, -2, 0]);
+height.out(o2, { staticTexture: true });
+
+// Terrain · Two surfaces share the inputs and publish one Three.js scene
+renderScene(<>
+  <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
+  <directionalLight position={[4, 4, 0]} intensity={1.4} />
+  <TerrainSurface name="Ridge" height={o2} paint={o1} position={[-1.17, 0, 0]} />
+  <TerrainSurface name="Basin" height={o2} paint={o1} position={[1.17, 0, 0]} />
+</>, o0, { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.43, orthographic: true, controls: true });
+
+// Feedback · Three.js o0 → Hydra o3
+src(o3).scale(1.02).blend(solid(0, 0, 0, 1), 0.09)
+  .layer(src(o0)).out(o3);
+
+render(o3);
+`,
+  },
   motionPort('orbit-cluster', `
 const count = Math.max(1, Math.floor(params.count));
 const colors = Array.from({ length: count }, (_, i) =>

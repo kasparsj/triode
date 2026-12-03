@@ -1,0 +1,312 @@
+import assert from "node:assert/strict";
+
+const example = "terrain-component-pilot-jsx";
+const title = "Terrain Component Pilot";
+const sceneCue = "renderScene(";
+const liveKey = (name) => `component:o0:terrain-surface:${name}:relief`;
+const planeVertices = (subdivisions) => (subdivisions + 1) ** 2;
+
+function installTerrainProbe() {
+  const getContext = window.HTMLCanvasElement.prototype.getContext;
+  window.terrainPreviewBackends = new WeakMap();
+  window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+    const context = getContext.call(this, kind, ...args);
+    if (context && (kind === "webgpu" || kind === "webgl2")) {
+      window.terrainPreviewBackends.set(this, kind);
+    }
+    return context;
+  };
+
+  window.observeTriodePlayground = (runtime, host, _getLoop, { DataUtils }) => {
+    const tick = runtime.tick.bind(runtime);
+    // Keep painting and feedback drawing while holding the shader clock for pixel comparisons.
+    runtime.tick = () => tick(0);
+    const present = runtime.presentation.draw;
+    let displayedFrames = 0;
+    runtime.presentation.draw = function (...args) {
+      displayedFrames++;
+      return present.apply(this, args);
+    };
+    const passIds = new WeakMap();
+    let nextPass = 0;
+    const passId = (pass) => {
+      if (!passIds.has(pass)) passIds.set(pass, ++nextPass);
+      return passIds.get(pass);
+    };
+    const pixels = async (slot) => {
+      const target = runtime.o[slot].history.read;
+      const { width, height } = target;
+      const data = await runtime.renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height);
+      return { data, width, height };
+    };
+    const references = new Map();
+    window.terrainPilot = {
+      frameCount: () => displayedFrames,
+      snapshot: () => {
+        const { o } = runtime;
+        const scene = o[0].passes[0]?.scene;
+        const surfaces = Object.fromEntries(["Ridge", "Basin", "Shelf"].flatMap((name) => {
+          const mesh = scene?.getObjectByName(name);
+          return mesh ? [[name, [mesh.geometry.type, mesh.geometry.attributes.position.count]]] : [];
+        }));
+        return {
+          rendering: runtime.rendering,
+          commit: host.inspect(o[0]).commit,
+          liveParams: host.inspect(o[0]).liveParams,
+          passes: o.map((output) => output.passes.map(passId)),
+          display: runtime.output.label,
+          surfaces,
+        };
+      },
+      remember: async (slot) => { references.set(slot, await pixels(slot)); },
+      changes: async (slot) => {
+        const { data: before, width, height } = references.get(slot);
+        const current = await pixels(slot);
+        if (width !== current.width || height !== current.height) throw new Error("Terrain probe resized");
+        const changed = [0, 0];
+        const visible = [0, 0];
+        for (let i = 0; i < before.length; i += 4) {
+          const x = (i / 4) % width;
+          const side = x < width / 2 ? 0 : 1;
+          for (let channel = 0; channel < 3; channel++) {
+            const offset = i + channel;
+            const from = DataUtils.fromHalfFloat(before[offset]);
+            const to = DataUtils.fromHalfFloat(current.data[offset]);
+            if (Math.abs(to) > 0.1) visible[side]++;
+            if (Math.abs(to - from) > 0.05) changed[side]++;
+          }
+        }
+        return { changed, visible };
+      },
+    };
+  };
+}
+
+export async function checkTerrainComponentPilot(browser, baseUrl, {
+  selectedBackend, checkRenderer, waitForCueStatus, runCueBlock,
+}) {
+  const context = await browser.newContext({ viewport: { width: 1260, height: 900 } });
+  try {
+    await context.addInitScript(installTerrainProbe);
+    const gallery = await context.newPage();
+    const galleryUrl = selectedBackend(new URL("/examples/index.html", baseUrl));
+    assert.equal((await gallery.goto(galleryUrl.href)).status(), 200);
+    await gallery.getByRole("link", { name: title, exact: true }).click();
+    const preview = gallery.locator('.sketch-stage[data-preview-state="playing"] canvas');
+    await preview.waitFor();
+    const galleryBackend = await preview.evaluate((canvas) => window.terrainPreviewBackends.get(canvas));
+    assert.match(await gallery.getByRole("link", { name: "View source" }).getAttribute("href"),
+      /\/site\/playground-r3f\/terrain-surface\.jsx$/);
+    const [page] = await Promise.all([
+      context.waitForEvent("page"),
+      gallery.getByRole("link", { name: "Open in Playground" }).click(),
+    ]);
+    await waitForCueStatus(page, "");
+    await gallery.close();
+    assert.equal(new URL(page.url()).searchParams.get("example"), example);
+    const status = page.locator("#status");
+    const editor = page.getByLabel("Scene cue");
+    const row = (name, control) => page.locator(`[data-component="${name}"] [data-control="${control}"]`);
+    const value = (name, control) => row(name, control).getByRole("spinbutton");
+    const snapshot = () => page.evaluate(() => window.terrainPilot.snapshot());
+    const remember = (slot) => page.evaluate((slot) => window.terrainPilot.remember(slot), slot);
+    const changes = (slot) => page.evaluate((slot) => window.terrainPilot.changes(slot), slot);
+    const afterFrames = async () => {
+      const before = await page.evaluate(() => window.terrainPilot.frameCount());
+      await page.waitForFunction((frame) => window.terrainPilot.frameCount() >= frame + 3, before);
+    };
+    const run = async (source, marker) => {
+      const previous = await status.textContent();
+      await runCueBlock(editor, source, marker);
+      await waitForCueStatus(page, previous);
+      return snapshot();
+    };
+    const runFull = async () => {
+      const previous = await status.textContent();
+      await editor.press("Control+Shift+Enter");
+      await waitForCueStatus(page, previous);
+      return snapshot();
+    };
+    const assertRejected = async (source, reason) => {
+      await runCueBlock(editor, source, sceneCue);
+      await status.filter({ hasText: reason }).waitFor();
+      assert.equal(await status.getAttribute("data-state"), "error");
+    };
+
+    let score = await editor.inputValue();
+    const initial = await snapshot();
+    checkRenderer(initial.rendering);
+    assert.equal(galleryBackend, initial.rendering.backend);
+    assert.equal(initial.display, "o3");
+    assert.ok(initial.passes.every((passes) => passes.length === 1));
+    for (const name of ["Ridge", "Basin"]) {
+      const group = page.locator(`[data-component="${name}"]`);
+      await group.getByRole("group", { name: "Surface" }).waitFor();
+      await group.getByRole("group", { name: "Geometry" }).waitFor();
+      assert.equal(await row(name, "relief").getAttribute("data-parameter-state"), "live");
+      assert.match(await row(name, "subdivisions").textContent(), /Requires Run/);
+      assert.deepEqual(initial.surfaces[name], ["PlaneGeometry", planeVertices(64)]);
+    }
+    await remember(0);
+    await value("Ridge", "relief").fill("1.1");
+    await afterFrames();
+    const live = await snapshot();
+    assert.equal(live.liveParams[liveKey("Ridge")], 1.1);
+    assert.equal(live.liveParams[liveKey("Basin")], initial.liveParams[liveKey("Basin")]);
+    assert.deepEqual(live.passes, initial.passes);
+    assert.deepEqual(live.surfaces, initial.surfaces);
+    const livePixels = await changes(0);
+    assert.ok(livePixels.visible.every((count) => count > 100), JSON.stringify(livePixels));
+    assert.ok(livePixels.changed[0] > 100 && livePixels.changed[1] < livePixels.changed[0] * 0.04,
+      `Relief must affect Ridge alone: ${JSON.stringify(livePixels)}`);
+
+    await value("Ridge", "subdivisions").fill("24");
+    assert.equal(await row("Ridge", "subdivisions").getAttribute("data-parameter-state"), "pending");
+    assert.deepEqual((await snapshot()).surfaces, initial.surfaces);
+    const subdivided = await run(score, sceneCue);
+    assert.equal(await row("Ridge", "subdivisions").getAttribute("data-parameter-state"), "applied");
+    assert.deepEqual(subdivided.surfaces.Ridge, ["PlaneGeometry", planeVertices(24)]);
+    assert.deepEqual(subdivided.surfaces.Basin, initial.surfaces.Basin);
+    assert.deepEqual(subdivided.passes.slice(1), initial.passes.slice(1));
+
+    const producerResults = [];
+    let prior = subdivided;
+    for (const [from, to, marker, slot] of [
+      ["fbm(0.7", "fbm(1.3", "const height", 2],
+      ["osc(36", "osc(17", "const paint", 1],
+    ]) {
+      await remember(0);
+      await remember(3);
+      score = score.replace(from, to);
+      const next = await run(score, marker);
+      assert.notDeepEqual(next.passes[slot], prior.passes[slot]);
+      assert.deepEqual(next.passes.filter((_, index) => index !== slot),
+        prior.passes.filter((_, index) => index !== slot));
+      assert.equal(next.commit, prior.commit);
+      assert.equal(next.display, "o3");
+      await afterFrames();
+      const scene = await changes(0);
+      const feedback = await changes(3);
+      assert.ok(scene.changed.every((count) => count > 100), JSON.stringify(scene));
+      assert.ok(feedback.changed.every((count) => count > 100), JSON.stringify(feedback));
+      producerResults.push({ marker, scene: scene.changed, feedback: feedback.changed });
+      prior = next;
+    }
+    score = score.replace("0.09)", "0.14)");
+    const feedbackEdit = await run(score, "src(o3).scale");
+    assert.deepEqual(feedbackEdit.passes.slice(0, 3), prior.passes.slice(0, 3));
+    assert.notDeepEqual(feedbackEdit.passes[3], prior.passes[3]);
+    assert.equal(feedbackEdit.display, "o3");
+    prior = feedbackEdit;
+
+    await value("Basin", "relief").fill("0.24");
+    await value("Basin", "subdivisions").fill("40");
+    assert.equal(await row("Basin", "subdivisions").getAttribute("data-parameter-state"), "pending");
+    assert.deepEqual((await snapshot()).surfaces.Basin, initial.surfaces.Basin);
+    const beforeExtension = await run(score, sceneCue);
+    assert.equal(await row("Basin", "subdivisions").getAttribute("data-parameter-state"), "applied");
+    assert.deepEqual(beforeExtension.surfaces.Basin, ["PlaneGeometry", planeVertices(40)]);
+    await remember(0);
+    await remember(3);
+    const ridgePosition = "position={[-1.17, 0, 0]}";
+    score = score.replace(ridgePosition,
+      ridgePosition + " geometry={sides => <circleGeometry args={[0.95, sides]} />}");
+    const extension = await run(score, sceneCue);
+    assert.deepEqual(extension.surfaces.Ridge, ["CircleGeometry", 26]);
+    assert.deepEqual(extension.surfaces.Basin, beforeExtension.surfaces.Basin);
+    assert.deepEqual(extension.liveParams, { [liveKey("Ridge")]: 1.1, [liveKey("Basin")]: 0.24 });
+    assert.deepEqual(extension.passes.slice(1), prior.passes.slice(1));
+    await afterFrames();
+    const extensionPixels = await changes(0);
+    assert.ok(extensionPixels.changed[0] > 100 && extensionPixels.changed[1] < extensionPixels.changed[0] * 0.04,
+      `Extension must affect Ridge alone: ${JSON.stringify(extensionPixels)}`);
+    const extensionFeedback = await changes(3);
+    assert.ok(extensionFeedback.changed[0] > 100, JSON.stringify(extensionFeedback));
+    await remember(0);
+
+    for (const [failed, reason] of [
+      [score.replace('name="Basin"', 'name="Ridge"'), /duplicate/i],
+      [score.replace('name="Basin"', ''), /stable name/],
+      [score.replace("sides => <circleGeometry args={[0.95, sides]} />", "() => <bufferGeometry />"),
+        /position, normal, and UV/],
+    ]) {
+      await assertRejected(failed, reason);
+      assert.deepEqual(await snapshot(), extension);
+      assert.equal(await value("Basin", "relief").inputValue(), "0.24");
+      assert.equal(await value("Ridge", "subdivisions").inputValue(), "24");
+      await afterFrames();
+      assert.deepEqual((await changes(0)).changed, [0, 0]);
+    }
+
+    await editor.fill(score);
+    await page.getByRole("button", { name: "Copy Link" }).click();
+    const shared = new URL(page.url());
+    assert.equal(shared.searchParams.get("code"), score);
+    assert.deepEqual(JSON.parse(shared.searchParams.get("params")), {
+      [liveKey("Ridge")]: 1.1,
+      "component:o0:terrain-surface:Ridge:subdivisions": 24,
+      [liveKey("Basin")]: 0.24,
+      "component:o0:terrain-surface:Basin:subdivisions": 40,
+    });
+    const reopened = await context.newPage();
+    assert.equal((await reopened.goto(shared.href)).status(), 200);
+    await reopened.locator("#status").filter({ hasText: "Shared sketch loaded" }).waitFor();
+    assert.equal(await reopened.locator("[data-component]").count(), 0);
+    const sharedEditor = reopened.getByLabel("Scene cue");
+    assert.equal(await sharedEditor.inputValue(), score);
+    // Hydration must survive publishing only a producer before the scene is run.
+    await runCueBlock(sharedEditor, score, "const height");
+    await waitForCueStatus(reopened, "");
+    assert.equal(await reopened.locator("[data-component]").count(), 0);
+    await sharedEditor.press("Control+Shift+Enter");
+    await waitForCueStatus(reopened, "Scene committed (1)");
+    const replay = await reopened.evaluate(() => window.terrainPilot.snapshot());
+    assert.equal(replay.display, "o3");
+    assert.deepEqual(replay.surfaces, extension.surfaces);
+    assert.deepEqual(replay.liveParams, extension.liveParams);
+    assert.ok(replay.passes.every((passes) => passes.length === 1));
+    await reopened.close();
+
+    // Textured Box only claims o0. A delayed feedback cue must lose its lease when this draft closes.
+    const feedbackCue = "src(o3).scale";
+    const delayed = score.replace(feedbackCue,
+      "await new Promise(resolve => { window.releaseTerrainCue = resolve; });\ntry {\n" + feedbackCue)
+      .replace(".layer(src(o0)).out(o3);", ".layer(src(o0)).out(o3);\n} finally { window.terrainCueAttempted = true; }");
+    await runCueBlock(editor, delayed, "await new Promise");
+    await page.waitForFunction(() => typeof window.releaseTerrainCue === "function");
+    await editor.fill(score);
+    page.on("dialog", (dialog) => dialog.accept());
+    const previous = await status.textContent();
+    await page.locator("#example-select").selectOption("textured-box-jsx");
+    await waitForCueStatus(page, previous);
+    assert.equal(await page.locator("[data-component]").count(), 0);
+    const switched = await snapshot();
+    assert.deepEqual(switched.passes.map((passes) => passes.length), [1, 0, 0, 0]);
+    await page.evaluate(() => window.releaseTerrainCue());
+    await page.waitForFunction(() => window.terrainCueAttempted === true);
+    await afterFrames();
+    assert.deepEqual(await snapshot(), switched);
+    await page.goBack();
+    await status.filter({ hasText: "Shared sketch loaded" }).waitFor();
+    assert.equal(await editor.inputValue(), score);
+    const restored = await runFull();
+    assert.deepEqual(restored.surfaces, extension.surfaces);
+    assert.deepEqual(restored.liveParams, extension.liveParams);
+
+    const renamed = await run(score.replace('name="Basin"', 'name="Shelf"'), sceneCue);
+    assert.equal(await page.locator('[data-component="Basin"]').count(), 0);
+    assert.equal(await value("Shelf", "relief").inputValue(), "0.6");
+    assert.deepEqual(renamed.surfaces.Shelf, initial.surfaces.Basin);
+    assert.deepEqual(renamed.surfaces.Ridge, extension.surfaces.Ridge);
+    assert.deepEqual(renamed.passes.slice(1), restored.passes.slice(1));
+
+    console.log(JSON.stringify({ score: title, galleryBackend, rendering: initial.rendering,
+      livePixels, producers: producerResults, subdivision: subdivided.surfaces.Ridge,
+      extension: extension.surfaces, extensionPixels, extensionFeedback,
+      feedbackEdited: true, switchPassCounts: switched.passes.map((passes) => passes.length),
+      lateFeedbackRetired: true, share: replay.liveParams, failuresRetained: true,
+      backRestored: true, renamed: renamed.surfaces }));
+  } finally {
+    await context.close();
+  }
+}
