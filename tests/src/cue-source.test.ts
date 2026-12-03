@@ -7,6 +7,13 @@ const analysis = (source) => {
 };
 const footprints = source => analysis(source).footprints;
 
+it('admits a hosted sketch as a source write', () => {
+  const source = `await s0.initExtension("https://example.com/sketch/");
+src(s0).out(o1);
+render(o1);`;
+  expect([...cueDestinations(source, [0, source.length], 'buffer')]).toEqual(['s0', 'o1', 'display']);
+});
+
 it('attributes independent statements to their actual outputs even in one block', () => {
   const readers = footprints(`const size = params.grid, tint = params['tint'];
 renderScene(<mesh scale={size} />, o0);

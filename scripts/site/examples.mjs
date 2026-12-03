@@ -1,4 +1,4 @@
-import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { editorExamples, mandelbrotSketchUrl } from "../../site/playground-r3f/example-ports.js";
 import { threejsExampleSource } from "../../site/playground-r3f/threejs-source.js";
 
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
@@ -10,6 +10,7 @@ const techniques = ["Geometry", "Textures", "Feedback", "Lines", "Points"];
 const entries = [
   ["textured-box-jsx", "Geometry", "Wrap a Hydra signal around a spinning JSX mesh.", "box-tex.js"],
   ["feedback-kaleid", "Feedback", "Fold a kaleidoscopic signal back into its own output."],
+  ["mandelbrot", "Textures", "Explore the Mandelbrot set with live controls for iterations, zoom, and center."],
   ["scene-texture-bridge-jsx", "Textures", "Use one scene's output as the texture for another scene."],
   ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
@@ -62,10 +63,11 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
   if (id === "instanced-columns-jsx" || id === "column-field-rehearsal-jsx") {
     source = "site/playground-r3f/column-field.jsx";
   }
+  const hosted = id === "mandelbrot" ? mandelbrotSketchUrl : undefined;
   return {
-    id, label, technique, description, archive, source, reference, referenceCredit,
-    kind: id === "feedback-kaleid" ? "Hydra" : "JSX",
-    image: `assets/examples/${id}.webp`,
+    id, label, technique, description, archive, source, reference, referenceCredit, hosted,
+    kind: ["feedback-kaleid", "mandelbrot"].includes(id) ? "Hydra" : "JSX",
+    image: hosted ? `${hosted}preview.webp` : `assets/examples/${id}.webp`,
   };
 });
 
@@ -94,14 +96,15 @@ export function renderExampleCards({ base = "", entries = exampleCatalog, source
   return entries.map((entry) => `
     <article class="sketch-card" data-sketch="${escapeHtml(entry.id)}" data-technique="${escapeHtml(entry.technique)}"${sourceTreeUrl
       ? ` data-source="${escapeHtml(sourceHref(sourceTreeUrl, entry.source))}"`
-      : ""}${entry.reference ? ` data-reference="${escapeHtml(threejsExampleSource(entry.reference))}"` : ""}${entry.referenceCredit ? ` data-reference-credit="${escapeHtml(entry.referenceCredit)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
+      : ""}${entry.reference ? ` data-reference="${escapeHtml(threejsExampleSource(entry.reference))}"` : ""}${entry.referenceCredit ? ` data-reference-credit="${escapeHtml(entry.referenceCredit)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}${entry.hosted ? ` data-hosted="${escapeHtml(entry.hosted)}"` : ""}>
       <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}"${entry.reference ? ` aria-describedby="sketch-origin-${escapeHtml(entry.id)}"` : ""}>
-        <img alt="" src="${base}${escapeHtml(entry.image)}" width="543" height="411" loading="lazy" decoding="async">
+        <img alt="" src="${escapeHtml(entry.hosted ? entry.image : base + entry.image)}" width="543" height="411" loading="lazy" decoding="async">
         <h3 id="sketch-title-${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</h3>
         <p class="sketch-tags"${entry.reference ? ` id="sketch-origin-${escapeHtml(entry.id)}"` : ""}>${escapeHtml(entry.technique)} · ${entry.kind}${entry.reference
           ? ' <strong class="sketch-origin">Three.js adaptation</strong>'
           : ""}</p>
         <p class="sketch-description">${escapeHtml(entry.description)}</p>
+        ${entry.hosted ? '<p class="sketch-tags">Triode Extensions · CC BY-NC-SA 4.0</p>' : ''}
       </a>
     </article>`).join("");
 }
@@ -182,6 +185,10 @@ export function renderExamples({ sourceTreeUrl }) {
                   <a class="gallery-quiet" data-reference-link>Original Three.js source</a>
                   <a class="gallery-quiet" href="../assets/licenses/threejs-r157.txt">MIT license</a>
                 </div>
+                <p data-hosted-sketch hidden>
+                  <a class="gallery-quiet" data-hosted-link>Triode Extensions</a>
+                  <a class="gallery-quiet" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+                </p>
               </div>
               <a class="gallery-quiet" data-source-link>View source</a>
             </section>

@@ -20,6 +20,10 @@ Run `npm run build` and `npm run site:build` to build the site locally. With the
 
 Use `screencap()` to download a PNG. Run `vidRecorder.start()` and `vidRecorder.stop()` in separate cues to download a WebM recording. `s0.initScreen()` requests a display source through the browser picker.
 
+Use `await s0.initExtension(url, readParameters)` to sample frames from a compatible hosted sketch. The optional callback returns the sketch's parameters as an object of scalar values. The Playground requests a new frame when those values change. Once the source is ready, use `src(s0).out(o0)`. Run `s0.clear()` to close the sketch.
+
+The Mandelbrot example uses the [standalone Triode Extensions sketch](https://kasparsj.github.io/triode-extensions/mandelbrot/), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
 All original 3D preset IDs and gallery URLs resolve to source and runnable demos from d8a4d2c. The JSX ports of those presets use the original ID with a `-jsx` suffix. Feedback Kaleid keeps its original ID.
 
 The build verifies `site/archives/legacy-d8a4d2c-site.tar.gz` against SHA-256 `01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164` and extracts it under `legacy-playground/`. To rehearse a rollback locally, extract the same archive into a fresh document root and serve its `playground/` route.

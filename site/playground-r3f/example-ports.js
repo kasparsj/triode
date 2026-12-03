@@ -26,7 +26,29 @@ const lighting = `
     <directionalLight position={[1, 1, 0]} intensity={0.7} />
 `;
 
+export const mandelbrotSketchUrl = 'https://kasparsj.github.io/triode-extensions/mandelbrot/';
+
 export const editorExamples = [
+  {
+    id: 'mandelbrot',
+    label: 'Mandelbrot',
+    params: [
+      { name: 'iterations', label: 'Iterations', min: 0, max: 1000, step: 1, value: 100 },
+      { name: 'zoom', label: 'Zoom', min: 0.001, max: 5, step: 0.001, value: 2 },
+      { name: 'centerX', label: 'Center X', min: -2.5, max: 1, step: 0.001, value: -1 },
+      { name: 'centerY', label: 'Center Y', min: -1.5, max: 1.5, step: 0.001, value: 0 },
+    ],
+    code: `// Mandelbrot by Triode Extensions · CC BY-NC-SA 4.0
+const iterations = liveParam("iterations", o0);
+const zoom = liveParam("zoom", o0);
+const centerX = liveParam("centerX", o0);
+const centerY = liveParam("centerY", o0);
+await s0.initExtension("${mandelbrotSketchUrl}", () => ({
+  iterations: iterations(), zoom: zoom(), centerX: centerX(), centerY: centerY(),
+}));
+src(s0).out(o0);
+render(o0);`,
+  },
   port('scene-texture-bridge', `
 renderScene(
   <PointField shape="square" width={Math.floor(params.grid)} height={Math.floor(params.grid)}

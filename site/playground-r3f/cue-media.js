@@ -1,4 +1,5 @@
 import { CanvasTexture, LinearFilter, Texture } from 'three';
+import { connectExtension } from './extension-source.js';
 
 function textureOptions(options = {}) {
   const { mapping, wrapS, wrapT, magFilter, minFilter, format, type, anisotropy } = options;
@@ -106,6 +107,10 @@ export function sourceScope(slot, stage) {
       signal, () => navigator.mediaDevices.getDisplayMedia({ video: true }), null, options,
     )),
     initVideo: (url, options) => stage((signal) => videoResource(signal, null, url, options)),
+    initExtension: (url, readParameters) => stage(async (signal) => {
+      const { canvas, release } = await connectExtension(signal, url, readParameters);
+      return { ...canvasResource(canvas, true), release };
+    }),
     initImage: (url) => stage(async (signal) => {
       const image = new Image();
       image.crossOrigin = 'anonymous';
