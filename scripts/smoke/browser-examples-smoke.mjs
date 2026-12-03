@@ -24,6 +24,12 @@ const upstreamExamples = "https://github.com/mrdoob/three.js/blob/181e04eea8b569
 const forcedWebgl2 = process.argv.includes("--force-webgl2");
 const expectedBackend = forcedWebgl2 ? "webgl2"
   : process.argv.includes("--require-webgpu") ? "webgpu" : undefined;
+const textureLayoutTestUrl = process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL;
+
+function hostedAssetUrl(url) {
+  if (!textureLayoutTestUrl || !url.startsWith(textureLayoutSketchUrl)) return url;
+  return new URL(url.slice(textureLayoutSketchUrl.length), textureLayoutTestUrl).href;
+}
 
 function checkRenderer(rendering) {
   if (!expectedBackend) return;
@@ -496,11 +502,9 @@ const runVisibilityChecks = async (browser, baseUrl) => {
     };
 
     try {
-      const localSketch = process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL;
-      if (id === "texture-layout" && localSketch) {
+      if (id === "texture-layout" && textureLayoutTestUrl) {
         await page.route(`${textureLayoutSketchUrl}**`, async (route) => {
-          const asset = route.request().url().slice(textureLayoutSketchUrl.length);
-          const response = await route.fetch({ url: new URL(asset, localSketch).href });
+          const response = await route.fetch({ url: hostedAssetUrl(route.request().url()) });
           await route.fulfill({ response });
         });
       }
@@ -551,10 +555,16 @@ const runVisibilityChecks = async (browser, baseUrl) => {
         }
       }
       if (sourceFrame) {
-        await page.waitForFunction((previous) => {
+        const waitForSourceChange = (previous) => page.waitForFunction((old) => {
           const current = window.readPresetSource();
-          return current && current !== previous;
-        }, sourceFrame, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
+          return current && current !== old;
+        }, previous, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
+        await waitForSourceChange(sourceFrame);
+        const densityFrame = await page.evaluate(() => window.readPresetSource());
+        await page.locator('[data-parameter="seed"] input[type="number"]').fill("43");
+        await waitForSourceChange(densityFrame);
+        assert.equal(await status.textContent(), "Parameters applied (live)");
+        assert.deepEqual(await readGraphs(), before, `${id} retains published passes while changing seed`);
       }
       assert.equal(await readDisplay(), output, `${id} keeps its display selection`);
       await checkVisibility(`${control}:${value}`);
@@ -970,7 +980,7 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     const images = await page.locator(".examples-grid img").evaluateAll(stills => stills.map(img => img.src));
     assert.equal(images.length, links.length);
     await Promise.all(images.map(async source => {
-      const response = await page.request.get(source);
+      const response = await page.request.get(hostedAssetUrl(source));
       assert.equal(response.status(), 200, source);
       const image = await response.body();
       assert.equal(image.toString("ascii", 8, 12), "WEBP", source);
