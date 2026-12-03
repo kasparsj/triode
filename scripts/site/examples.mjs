@@ -18,6 +18,7 @@ const entries = [
   ["terrain-component-pilot-jsx", "Textures", "Wire two terrain surfaces to shared Hydra inputs and feed the scene back into Hydra."],
   ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
   ["instanced-columns-jsx", "Geometry", "Use two noise fields to create a landscape of shaded instanced columns.", "box-instanced-grid.js"],
+  ["column-field-rehearsal-jsx", "Geometry", "Compose two independently editable column fields, including a Hydra oscillator material."],
   ["stack-circle-jsx", "Geometry", "Stack unequal shapes by height or place them around a circle.", "cmp-stack.js"],
   ["bounded-noise-jsx", "Geometry", "Move 500 colored boxes through a bounded field of noise.", "cmp-noise.js"],
   ["noise-lines-jsx", "Lines", "Animate colored lines through a noise field.", "lines/noise.js"],
@@ -58,6 +59,9 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
       ? "site/playground/examples.js"
       : "site/playground-r3f/example-ports.js";
   if (id === "terrain-component-pilot-jsx") source = "site/playground-r3f/terrain-surface.jsx";
+  if (id === "instanced-columns-jsx" || id === "column-field-rehearsal-jsx") {
+    source = "site/playground-r3f/column-field.jsx";
+  }
   return {
     id, label, technique, description, archive, source, reference, referenceCredit,
     kind: id === "feedback-kaleid" ? "Hydra" : "JSX",

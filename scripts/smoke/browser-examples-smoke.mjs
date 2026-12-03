@@ -9,6 +9,7 @@ import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
+import { checkColumnFields } from "./column-fields.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -457,6 +458,8 @@ const runVisibilityChecks = async (browser, baseUrl) => {
   const failures = [];
   for (const { id, params } of parameterizedPresets) {
     const [control, value, minContrast, minSpan, minMotion] = visibilityCases[id];
+    const componentControl = id === "instanced-columns-jsx";
+    const parameterKey = componentControl ? "component:o0:column-field:Columns:" + control : control;
     const page = await browser.newPage();
     const runtimeErrors = attachErrorCollectors(page, baseUrl);
     const status = page.locator("#status");
@@ -495,9 +498,10 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
       await waitForCommit();
       assert.equal(await page.locator("#example-select").inputValue(), id);
-      const numberInput = page.locator(".param-row").filter({ has: page.locator(`#param-${control}`) })
-        .locator('input[type="number"]');
-      assert.equal(await numberInput.inputValue(), String(params.find(({ name }) => name === control).value));
+      const controlRow = page.locator(`[data-parameter="${parameterKey}"]`);
+      const numberInput = controlRow.locator('input[type="number"]');
+      const defaultValue = componentControl ? 50000 : params.find(({ name }) => name === control).value;
+      assert.equal(await numberInput.inputValue(), String(defaultValue));
       await checkVisibility("default");
 
       const previous = await status.textContent();
@@ -507,7 +511,6 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       const readDisplay = () => page.evaluate(() => window.readPresetDisplay());
       const before = await readGraphs();
       const output = await readDisplay();
-      const controlRow = page.locator(`[data-parameter="${control}"]`);
       await numberInput.fill(String(value));
       assert.equal(await numberInput.inputValue(), String(value));
       if (liveVisibilityControls.has(id)) {
@@ -517,12 +520,12 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       } else {
         assert.equal(await controlRow.getAttribute("data-parameter-state"), "pending");
         assert.deepEqual(await readGraphs(), before, `${id} defers ${control} until Run`);
-        const offset = source.indexOf(`params.${control}`);
+        const gesture = componentControl ? "buffer" : "block";
+        const offset = componentControl ? 0 : source.indexOf(`params.${control}`);
         assert.ok(offset >= 0, `${id} exposes ${control} in its editor source`);
-        const range = cueRange(source, offset, offset, "block");
-        const destinations = cueDestinations(source, range, "block");
+        const destinations = cueDestinations(source, cueRange(source, offset, offset, gesture), gesture);
         await field.evaluate((editor, caret) => editor.setSelectionRange(caret, caret), offset);
-        await field.press("Alt+Enter");
+        await field.press(componentControl ? "Control+Shift+Enter" : "Alt+Enter");
         await waitForCommit(previous);
         assert.match(await status.textContent(), /^Scene committed/);
         assert.equal(await controlRow.getAttribute("data-parameter-state"), "applied");
@@ -539,14 +542,15 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       await field.fill(draft);
       await page.waitForURL(shared => shared.searchParams.get("example") === id
         && shared.searchParams.get("code") === draft
-        && JSON.parse(shared.searchParams.get("params") || "{}")[control] === value,
+        && JSON.parse(shared.searchParams.get("params") || "{}")[parameterKey] === value,
       { timeout: PAGE_TIMEOUT_MS });
       await page.reload({ timeout: PAGE_TIMEOUT_MS });
       await status.filter({ hasText: /^Shared sketch loaded/ }).waitFor({ timeout: PAGE_TIMEOUT_MS });
       assert.equal(await field.inputValue(), draft);
-      assert.equal(await numberInput.inputValue(), String(value));
+      if (!componentControl) assert.equal(await numberInput.inputValue(), String(value));
       await field.press("Control+Shift+Enter");
       await waitForCommit();
+      if (componentControl) assert.equal(await numberInput.inputValue(), String(value));
       assert.equal(await readDisplay(), output);
       assert.deepEqual(runtimeErrors, [], runtimeErrors.join("\n"));
     } catch (error) {
@@ -1917,8 +1921,15 @@ const main = async () => {
   const checkTerrainPilot = () => checkTerrainComponentPilot(browser, baseUrl, {
     selectedBackend, checkRenderer, waitForCueStatus, runCueBlock,
   });
+  const checkColumns = () => checkColumnFields(browser, baseUrl, {
+    selectedBackend, checkRenderer, waitForCueStatus, runCueBlock,
+  });
 
   try {
+    if (process.argv.includes("--column-fields-only")) {
+      await checkColumns();
+      return;
+    }
     if (process.argv.includes("--terrain-pilot-only")) {
       await checkTerrainPilot();
       return;
@@ -1957,6 +1968,7 @@ const main = async () => {
     await checkTextureCues(browser, baseUrl);
     await checkFinalCues(browser, baseUrl);
     await checkTerrainPilot();
+    await checkColumns();
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);

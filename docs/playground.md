@@ -89,6 +89,22 @@ Open **Terrain Component Pilot** in Examples or the Playground. Two `<TerrainSur
 
 The instance name keys its controls within the draft and scene output. A geometry factory changes the mesh shape while keeping those controls and inputs. Use declarative Three.js geometry with positions, normals, and normalized local UVs. The component displaces along local normals with the height texture's red channel and uses paint RGB for its opaque material. It flips V for managed render targets through the existing sampler. The scene owns the geometry and material. The input textures remain owned by their outputs in the same Playground session. [Terrain surface source](../site/playground-r3f/terrain-surface.jsx)
 
+## Instanced Columns
+
+Open [Instanced Columns](https://kasparsj.github.io/triode/playground/index.html?example=instanced-columns-jsx) and choose a **Height rule**. The cue shows the noise programs, lights, material, and camera for Shaded Landscape, City, and Oscillator Columns. The **Columns** parameter group owns the layout and height controls. Press **Ctrl+Shift+Enter** to apply those changes. The stock Oscillator Columns surface uses Hydra `osc(...)`.
+
+`<ColumnField>` builds on `<Instances>` and keys its controls by the field name and the scene output. The default `centered` layout centers rows and spaces each axis by its box size. `fractional` uses `sqrt(count)` as the index width, with 0.02-unit cubes and steps. City uses this layout with its fixed height rule. `spaced` steps by 1.4 times the larger box dimension and offsets both axes by half the index width. If camera framing depends on the field size, pass the same field configuration to `columnFieldLayout(field, o0)` and to the JSX element in that cue.
+
+The `sample(x, z, { heightMin, heightMax, noiseScale })` callback returns a height multiplier or `{ height, color }`. A material goes inside the element, and `geometry={layout => ...}` can supply geometry using the layout's `box` dimensions. [ColumnField source](../site/playground-r3f/column-field.jsx)
+
+In the [Column Field Rehearsal](https://kasparsj.github.io/triode/playground/index.html?example=column-field-rehearsal-jsx), two fields each have their own scene and controls. The Compose cue layers both outputs through Hydra.
+
+1. Change **Ridge → Count**. The stage stays put until Run. Put the caret in the **Ridge** cue and press **Alt+Enter**. Only the left field changes.
+2. Replace Ridge's sample callback with `sample={() => 0.6}` and run the Ridge cue again. Towers keeps its own height rule and moving Hydra material.
+3. Give **Towers → Count** a different value and run its cue. Use **Copy Link** to open the draft in a fresh tab, then press **Ctrl+Shift+Enter** to see both saved values.
+
+Older stock links still open Instanced Columns with the saved Height rule and Texture Freq. Reapply any old Count, Width, Depth, Low Field Min, Height Max, and Noise Scale overrides in the **Columns** group. Links that include older custom source still open that source for editing. Replace its old `params` reads for those controls with component bindings or local constants before running it.
+
 ## Three.js r157 ports
 
 In Examples, look for the **Three.js adaptation** label on a sketch card. Its viewer shows the upstream credit and links to the original r157 example source and the bundled MIT license. In the Playground, find the same presets under **Three.js adaptations** in the Example picker.

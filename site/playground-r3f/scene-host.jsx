@@ -18,13 +18,14 @@ import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { bindDrawing, bindTrail } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createHeightSurface } from './cue-deformation.js';
-import { createCueParameters, prepareComponentParameters } from './cue-parameters.js';
+import { createCueParameters, prepareComponentParameters, readComponentParameters } from './cue-parameters.js';
 import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
 import { createParticleLinks } from './particle-links.jsx';
 import { createSuzanneAsset } from './suzanne-asset.js';
 import { createTerrainSurface } from './terrain-surface.jsx';
+import { columnFieldControls, createColumnField, measureColumnField, requireColumnFieldName } from './column-field.jsx';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 import { connectWalkCamera } from './walk-camera.js';
 import { pointsWaves } from './threejs/points-waves.js';
@@ -150,6 +151,7 @@ export async function createSceneHost(runtime, onError) {
   const admissions = createCueAdmission();
   const liveParameters = createCueParameters();
   const TerrainSurface = createTerrainSurface({ useComponentParameters, useFrame: useCueFrame, DisplacedMaterial });
+  const ColumnField = createColumnField({ Instances, useComponentParameters });
   const pointer = createCuePointer(renderer.domElement);
   const writeInstances = createInstanceWriter();
   const ParticleLinks = createParticleLinks(useCueFrame);
@@ -345,8 +347,8 @@ export async function createSceneHost(runtime, onError) {
     });
     const components = new Map();
     const { params, componentOverrides } = job;
-    candidate.prepareComponent = (schema, instance) =>
-      prepareComponentParameters(components, output, schema, instance, params, componentOverrides);
+    candidate.prepareComponent = (schema, instance, defaults) =>
+      prepareComponentParameters(components, output, schema, instance, params, componentOverrides, defaults);
     const graph = { passes: [candidate.pass], candidate, components, textures: new Set(), functionReaders: new Set() };
     candidate.observeSignal = (signal, registry) => {
       if (!job.finished) watchSignalTextures(job, signal, registry, graph.textures, graph.functionReaders);
@@ -355,14 +357,15 @@ export async function createSceneHost(runtime, onError) {
     return candidate;
   }
 
-  function useComponentParameters(schema, instance, inputs) {
+  function useComponentParameters(schema, instance, inputs = {}, defaults) {
     const candidate = React.useContext(SceneCandidate);
     for (const [name, output] of Object.entries(inputs)) {
       if (!runtime.o.includes(output) || output === candidate.output) {
         throw new TypeError('Expected a separate Triode output for terrain ' + name);
       }
     }
-    const binding = useMemo(() => candidate.prepareComponent(schema, instance), [candidate, schema, instance]);
+    const binding = useMemo(() => candidate.prepareComponent(schema, instance, defaults),
+      [candidate, schema, instance, defaults]);
     useLayoutEffect(binding.register, [binding]);
     return binding.values;
   }
@@ -775,7 +778,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      useOutputTexture, HeightShadows, TerrainSurface,
+      useOutputTexture, HeightShadows, TerrainSurface, ColumnField,
       Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
     function claim(destination) {
@@ -783,6 +786,12 @@ export async function createSceneHost(runtime, onError) {
       if (job.finished || !job.evaluating) throw new Error('Managed writes require a new cue');
     }
     scope.Motion = Motion;
+    scope.columnFieldLayout = ({ name, layout, defaults }, output = runtime.o[0]) => {
+      requireColumnFieldName(name);
+      if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode column field output');
+      const controls = readComponentParameters(output, columnFieldControls, name, job.params, job.componentOverrides, defaults);
+      return measureColumnField(layout, controls);
+    };
     scope.liveParam = (name, output = runtime.o[0]) => {
       if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode parameter output');
       claim(output.label);

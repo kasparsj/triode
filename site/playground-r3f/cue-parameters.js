@@ -13,17 +13,32 @@ function componentValue(param, value) {
   return Math.abs(steps - Math.round(steps)) < 1e-8 ? value : param.value;
 }
 
-export function prepareComponentParameters(components, output, schema, instance, params, overrides) {
+function componentFields(output, schema, instance, params, overrides, defaults) {
   const identity = componentOutputPrefix(output) + schema.id + ':' + encodeURIComponent(instance);
   const fields = schema.params.map(({ name: control, ...metadata }) => {
     const name = identity + ':' + control;
     const descriptor = { ...metadata, name, control, identity, instance, output: output.label };
+    descriptor.value = componentValue(descriptor, defaults?.[control]);
     const field = { descriptor, value: componentValue(descriptor, params?.[name] ?? overrides?.get(name)) };
     if (descriptor.live) field.read = () => field.value;
     return field;
   });
+  return { identity, fields };
+}
+
+function componentValues(fields) {
+  return Object.fromEntries(fields.map(field => [field.descriptor.control, field.read ?? field.value]));
+}
+
+export function readComponentParameters(output, schema, instance, params, overrides, defaults) {
+  const { fields } = componentFields(output, schema, instance, params, overrides, defaults);
+  return componentValues(fields);
+}
+
+export function prepareComponentParameters(components, output, schema, instance, params, overrides, defaults) {
+  const { identity, fields } = componentFields(output, schema, instance, params, overrides, defaults);
   return {
-    values: Object.fromEntries(fields.map(field => [field.descriptor.control, field.read ?? field.value])),
+    values: componentValues(fields),
     register() {
       if (components.has(identity)) throw new Error('Duplicate component instance "' + instance + '" on ' + output.label);
       components.set(identity, fields);

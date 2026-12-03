@@ -11,6 +11,16 @@ const url = process.env.TRIODE_PLAYGROUND_URL ?? "http://127.0.0.1:8773/playgrou
 const site = new URL("../", url);
 const archive = new URL("glsl-playground/", site);
 const forceWebGL = new URL(url).searchParams.get('backend') === 'webgl2';
+const columnControls = [
+  ["count", 100, 50000, 100, 50000],
+  ["heightMin", -5, 0, 0.05, -2],
+  ["heightMax", 1, 12, 0.1, 5],
+  ["noiseScale", 0.05, 2, 0.01, 1],
+  ["width", 0.01, 0.3, 0.01, 0.02],
+  ["depth", 0.01, 0.3, 0.01, 0.02],
+].map(([control, min, max, step, value]) => ({
+  name: "component:o0:column-field:Columns:" + control, min, max, step, value,
+}));
 const snapshotDirectory = process.env.TRIODE_PARITY_OUTPUT;
 if (snapshotDirectory) await mkdir(snapshotDirectory, { recursive: true });
 const browser = await (browserName === "firefox" ? firefox : chromium).launch(
@@ -411,7 +421,7 @@ try {
 
   await presetSnapshot(page, site, "instanced-columns-jsx", {}, "Scene committed", "columns-before-terrain",
     { dimensions: lineArchive.image.dimensions });
-  assert.equal(await page.locator("#param-heightMin").getAttribute("max"), "0");
+  assert.equal(await page.locator('[data-component="Columns"] [data-control="heightMin"] input[type="range"]').getAttribute("max"), "0");
   const retainedOutputCamera = (slot) => page.evaluate((slot) => {
     const { camera } = window.fixtureRuntime.o[slot].passes[0];
     return { position: camera.position.toArray(), zoom: camera.zoom };
@@ -504,11 +514,11 @@ try {
   assert.deepEqual(trailSwitch.delayedBack.corner, [0, 0, 0], "A late publishing cue cannot seed the restored trail");
 
   await selectPreset("instanced-columns-jsx");
-  for (const control of ["Width", "Depth"]) {
-    await page.getByRole("spinbutton", { name: control + " value", exact: true }).fill("0.3");
+  for (const control of ["width", "depth"]) {
+    const row = page.locator(`[data-component="Columns"] [data-control="${control}"]`);
+    await row.getByRole("spinbutton").fill("0.3");
+    assert.equal(await row.getAttribute("data-parameter-state"), "pending");
   }
-  assert.equal(await page.locator('[data-parameter="width"]').getAttribute("data-parameter-state"), "pending");
-  assert.equal(await page.locator('[data-parameter="depth"]').getAttribute("data-parameter-state"), "pending");
   await editor.press("Control+Shift+Enter");
   await waitStatus("Scene committed");
   const columnDepths = await page.evaluate(() => {
@@ -593,13 +603,16 @@ try {
       page, site, example, defaults, "Scene committed", original + "-candidate",
       { dimensions: old.image.dimensions },
     );
-    const sliders = params.filter(({ options }) => !options);
+    const columns = example === "instanced-columns-jsx";
+    const sliders = [...(columns ? columnControls : []), ...params.filter(({ options }) => !options)];
     if (["terrain-displacement-jsx", "instanced-columns-jsx", "line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx",
       "points-waves-jsx", "dynamic-instancing-jsx", "afterimage-jsx"].includes(example)) {
       const expected = sliders.map(({ name, min, max, step, value }) => ({
         id: "param-" + name, min: String(min), max: String(max), step: String(step), value: String(value),
       }));
-      assert.deepEqual(current.controls, expected, example + " exposes the restored preset controls");
+      const sorted = (controls) => controls.toSorted((a, b) => a.id.localeCompare(b.id));
+      assert.deepEqual(columns ? sorted(current.controls) : current.controls,
+        columns ? sorted(expected) : expected, example + " exposes the restored preset controls");
     } else {
       assert.deepEqual(current.controls, old.controls, example + " retains the original controls");
     }
@@ -611,7 +624,7 @@ try {
     if (old.image.visible > 0) assert.ok(coloredPixels > 0, example + " must render visible pixels");
     const control = sliders[0];
     const changed = String(control.value === control.min ? control.max : control.min);
-    await page.locator("#param-" + control.name).evaluate((slider, value) => {
+    await page.locator(`[id="param-${control.name}"]`).evaluate((slider, value) => {
       slider.value = value;
       slider.dispatchEvent(new window.Event("input", { bubbles: true }));
     }, changed);
