@@ -149,7 +149,7 @@ export async function createSceneHost(runtime, onError) {
   let feedbackSources = new Map();
   const admissions = createCueAdmission();
   const liveParameters = createCueParameters();
-  const terrainSurface = createTerrainSurface({ useComponentParameters, useFrame: useCueFrame, DisplacedMaterial });
+  const TerrainSurface = createTerrainSurface({ useComponentParameters, useFrame: useCueFrame, DisplacedMaterial });
   const pointer = createCuePointer(renderer.domElement);
   const writeInstances = createInstanceWriter();
   const ParticleLinks = createParticleLinks(useCueFrame);
@@ -775,7 +775,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      useOutputTexture, HeightShadows, terrainSurface,
+      useOutputTexture, HeightShadows, TerrainSurface,
       Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
     function claim(destination) {

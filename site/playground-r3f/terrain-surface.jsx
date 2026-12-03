@@ -16,7 +16,10 @@ function plane(subdivisions) {
 }
 
 export function createTerrainSurface({ useComponentParameters, useFrame, DisplacedMaterial }) {
-  function TerrainSurface({ instance, height, paint, position, geometry = plane }) {
+  return function TerrainSurface({ name: instance, height, paint, position, geometry = plane }) {
+    if (typeof instance !== 'string' || !instance.trim()) {
+      throw new TypeError('TerrainSurface needs a stable name');
+    }
     const { relief, subdivisions } = useComponentParameters(controls, instance, { height, paint });
     const amount = useMemo(() => uniform(relief()), [relief]);
     const mesh = useRef();
@@ -34,12 +37,5 @@ export function createTerrainSurface({ useComponentParameters, useFrame, Displac
         <DisplacedMaterial source={height} colorSource={paint} amount={amount} flatShading />
       </mesh>
     );
-  }
-
-  return function terrainSurface(instance, props) {
-    if (typeof instance !== 'string' || !instance.trim()) {
-      throw new TypeError('terrainSurface needs a stable instance name');
-    }
-    return <TerrainSurface {...props} key={instance} instance={instance} />;
   };
 }

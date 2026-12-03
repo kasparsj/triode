@@ -208,9 +208,9 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
     assert.deepEqual(beforeExtension.surfaces.Basin, ["PlaneGeometry", planeVertices(40)]);
     await remember(0);
     await remember(3);
-    const ridgePosition = "position: [-1.17, 0, 0]";
+    const ridgePosition = "position={[-1.17, 0, 0]}";
     score = score.replace(ridgePosition,
-      ridgePosition + ", geometry: sides => <circleGeometry args={[0.95, sides]} />");
+      ridgePosition + " geometry={sides => <circleGeometry args={[0.95, sides]} />}");
     const extension = await run(score, sceneCue);
     assert.deepEqual(extension.surfaces.Ridge, ["CircleGeometry", 26]);
     assert.deepEqual(extension.surfaces.Basin, beforeExtension.surfaces.Basin);
@@ -225,7 +225,8 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
     await remember(0);
 
     for (const [failed, reason] of [
-      [score.replace('terrainSurface("Basin"', 'terrainSurface("Ridge"'), /duplicate/i],
+      [score.replace('name="Basin"', 'name="Ridge"'), /duplicate/i],
+      [score.replace('name="Basin"', ''), /stable name/],
       [score.replace("sides => <circleGeometry args={[0.95, sides]} />", "() => <bufferGeometry />"),
         /position, normal, and UV/],
     ]) {
@@ -292,7 +293,7 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
     assert.deepEqual(restored.surfaces, extension.surfaces);
     assert.deepEqual(restored.liveParams, extension.liveParams);
 
-    const renamed = await run(score.replace('terrainSurface("Basin"', 'terrainSurface("Shelf"'), sceneCue);
+    const renamed = await run(score.replace('name="Basin"', 'name="Shelf"'), sceneCue);
     assert.equal(await page.locator('[data-component="Basin"]').count(), 0);
     assert.equal(await value("Shelf", "relief").inputValue(), "0.6");
     assert.deepEqual(renamed.surfaces.Shelf, initial.surfaces.Basin);

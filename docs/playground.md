@@ -73,7 +73,7 @@ For an old strip or loop with `height` greater than one, use separate `Path` com
 
 ## Terrain Component Pilot
 
-Open **Terrain Component Pilot** in Examples or the Playground. Two calls to `terrainSurface()` share the Hydra paint output `o1` and the baked Hydra height output `o2`. They draw into the same Three.js scene at `o0`. The feedback cue layers `src(o0)` over the previous `o3` frame and displays `o3`.
+Open **Terrain Component Pilot** in Examples or the Playground. Two `<TerrainSurface />` elements share the Hydra paint output `o1` and the baked Hydra height output `o2`. They draw into the same Three.js scene at `o0`. The feedback cue layers `src(o0)` over the previous `o3` frame and displays `o3`.
 
 1. Change **Ridge → Relief** while the sketch plays and compare it with **Basin**. Change Ridge's **Subdivisions**, then place the caret in the Terrain cue and press **Alt+Enter** to apply that geometry change.
 2. Change `fbm(0.7, …)` to `fbm(1.3, …)` and run the Height cue alone. The shared input changes under both surfaces while the feedback continues.
@@ -81,10 +81,10 @@ Open **Terrain Component Pilot** in Examples or the Playground. Two calls to `te
 4. Set distinct values for Ridge and Basin. Copy Link, open it in a fresh tab, then press **Ctrl+Shift+Enter** to run the shared draft. After switching presets, Back restores the draft so you can run it again.
 
 ```jsx
-{terrainSurface("Ridge", {
-  height: o2, paint: o1, position: [-1.17, 0, 0],
-  geometry: sides => <circleGeometry args={[0.95, sides]} />,
-})}
+<TerrainSurface
+  name="Ridge" height={o2} paint={o1} position={[-1.17, 0, 0]}
+  geometry={sides => <circleGeometry args={[0.95, sides]} />}
+/>
 ```
 
 The instance name keys its controls within the draft and scene output. A geometry factory changes the mesh shape while keeping those controls and inputs. Use declarative Three.js geometry with positions, normals, and normalized local UVs. The component displaces along local normals with the height texture's red channel and uses paint RGB for its opaque material. It flips V for managed render targets through the existing sampler. The scene owns the geometry and material. The input textures remain owned by their outputs in the same Playground session. [Terrain surface source](../site/playground-r3f/terrain-surface.jsx)

@@ -192,8 +192,8 @@ height.out(o2, { staticTexture: true });
 renderScene(<>
   <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
   <directionalLight position={[4, 4, 0]} intensity={1.4} />
-  {terrainSurface("Ridge", { height: o2, paint: o1, position: [-1.17, 0, 0] })}
-  {terrainSurface("Basin", { height: o2, paint: o1, position: [1.17, 0, 0] })}
+  <TerrainSurface name="Ridge" height={o2} paint={o1} position={[-1.17, 0, 0]} />
+  <TerrainSurface name="Basin" height={o2} paint={o1} position={[1.17, 0, 0]} />
 </>, o0, { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.43, orthographic: true, controls: true });
 
 // Feedback · Three.js o0 → Hydra o3
