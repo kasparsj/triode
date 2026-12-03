@@ -233,45 +233,33 @@ function cityHeight(x, z) {
   const yellow = noiseUtil.get2(x, z, 0, 20, 0.5, noiseUtil.YELLOW);
   return simplex < 0 ? yellow : simplex;
 }
-function Columns() {
-  const mesh = React.useRef(null);
-  React.useLayoutEffect(() => {
-    const valley = new THREE.Color(0x398bd3);
-    const hills = new THREE.Color(0x68ebc1);
-    const cliffs = new THREE.Color(0xaa80e5);
-    const peaks = new THREE.Color(0xffd791);
-    const color = new THREE.Color();
-    writeInstances(mesh.current, count, (column, i) => {
-      const x = i % grid;
-      const z = Math.floor(i / grid);
-      if (shaded) {
-        const low = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale);
-        const rise = low < 0
-          ? noiseUtil.get2(x, z, 0, params.heightMax * 4, params.noiseScale / 2, noiseUtil.YELLOW)
-          : low;
-        const height = rise * 0.02;
-        column.scale.set(1, height, 1);
-        column.position.set((x - (grid - 1) / 2) * params.width, height / 2,
-          (z - (rows - 1) / 2) * params.depth);
-        const blend = THREE.MathUtils.clamp(rise / Math.max(1, params.heightMax), 0, 1);
-        if (low < 0) color.lerpColors(cliffs, peaks, blend * 0.7);
-        else color.lerpColors(valley, hills, blend);
-        mesh.current.setColorAt(i, color);
-        return;
-      }
-      const height = city ? cityHeight(x, z)
-        : noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
-      column.position.set((x - grid / 2) * spacing, height * unit / 2, (z - grid / 2) * spacing);
-      column.scale.set(1, height, 1);
-    });
-    if (shaded) mesh.current.instanceColor.needsUpdate = true;
-  }, []);
-  return <instancedMesh ref={mesh} args={[undefined, undefined, capacity]}>
-    <boxGeometry args={city ? [unit, unit, unit] : [params.width, 1, params.depth]} />
-    {city && <meshLambertMaterial color={[0.5, 0.5, 0.5]} />}
-    {shaded && <meshLambertMaterial />}
-    {!city && !shaded && <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />}
-  </instancedMesh>;
+const valley = new THREE.Color(0x398bd3);
+const hills = new THREE.Color(0x68ebc1);
+const cliffs = new THREE.Color(0xaa80e5);
+const peaks = new THREE.Color(0xffd791);
+const color = new THREE.Color();
+function poseColumn(column, i, mesh) {
+  const x = i % grid;
+  const z = Math.floor(i / grid);
+  if (shaded) {
+    const low = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale);
+    const rise = low < 0
+      ? noiseUtil.get2(x, z, 0, params.heightMax * 4, params.noiseScale / 2, noiseUtil.YELLOW)
+      : low;
+    const height = rise * 0.02;
+    column.scale.set(1, height, 1);
+    column.position.set((x - (grid - 1) / 2) * params.width, height / 2,
+      (z - (rows - 1) / 2) * params.depth);
+    const blend = THREE.MathUtils.clamp(rise / Math.max(1, params.heightMax), 0, 1);
+    if (low < 0) color.lerpColors(cliffs, peaks, blend * 0.7);
+    else color.lerpColors(valley, hills, blend);
+    mesh.setColorAt(i, color);
+    return;
+  }
+  const height = city ? cityHeight(x, z)
+    : noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
+  column.position.set((x - grid / 2) * spacing, height * unit / 2, (z - grid / 2) * spacing);
+  column.scale.set(1, height, 1);
 }
 renderScene(
   <>
@@ -281,7 +269,12 @@ renderScene(
       <directionalLight position={[1, 1, 0]} intensity={2} />
     </>}
     {city && <>${lighting}</>}
-    <Columns />
+    <Instances count={count} capacity={capacity} pose={poseColumn}>
+      <boxGeometry args={city ? [unit, unit, unit] : [params.width, 1, params.depth]} />
+      {city && <meshLambertMaterial color={[0.5, 0.5, 0.5]} />}
+      {shaded && <meshLambertMaterial />}
+      {!city && !shaded && <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />}
+    </Instances>
   </>,
   o0,
   shaded ? { cameraPosition: [eye, eye, eye], orthographic: true, cameraZoom: zoom, controls: true }

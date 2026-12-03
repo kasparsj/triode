@@ -519,6 +519,30 @@ export async function createSceneHost(runtime, onError) {
     return <group {...props} ref={group}>{children}</group>;
   }
 
+  function InstanceAnimation({ mesh, animate, update }) {
+    useCueFrame((_, delta) => {
+      if (mesh.current) update(animate(mesh.current, delta));
+    });
+    return null;
+  }
+
+  function Instances({ count, capacity = count, pose, animate, children, ref, ...props }) {
+    const mesh = React.useRef(null);
+    function update(frame) {
+      const current = mesh.current;
+      writeInstances(current, count, (instance, i) => pose(instance, i, current, frame));
+      if (current?.instanceColor) current.instanceColor.needsUpdate = true;
+    }
+    useLayoutEffect(() => {
+      if (!animate) update();
+    }, [animate, capacity, children, count, pose]);
+    React.useImperativeHandle(ref, () => mesh.current, [capacity]);
+    return <instancedMesh {...props} ref={mesh} args={[undefined, undefined, capacity]}>
+      {children}
+      {animate && <InstanceAnimation mesh={mesh} animate={animate} update={update} />}
+    </instancedMesh>;
+  }
+
   function useSceneResource(pass, resource, sampler) {
     useLayoutEffect(() => {
       const update = (renderer, frame) => {
@@ -706,7 +730,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      Spin, PointerFollow, Stack, Circle, Place, writeInstances, samples: createSamples,
+      Spin, PointerFollow, Stack, Circle, Place, Instances, writeInstances, samples: createSamples,
     });
     function claim(destination) {
       lease.claim(destination);

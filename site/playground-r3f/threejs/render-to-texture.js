@@ -51,7 +51,6 @@ function TextureScene() {
 renderScene(<TextureScene />, o1, { orthographic: "pixels", cameraPosition: [0, 0, 400], far: 1000 });
 
 function SphereGrid() {
-  const grid = React.useRef(null);
   const uv = TSL.uv();
   const sample = React.useMemo(() => TSL.texture(
     o1.getTexture(), TSL.vec2(uv.x, uv.y.oneMinus()),
@@ -60,22 +59,19 @@ function SphereGrid() {
   const screenColor = TSL.sRGBTransferOETF(sample.rgb.clamp(0, 1));
   const position = TSL.vec4(TSL.positionLocal.xy, 0, 1);
   const refresh = () => { sample.value = o1.getTexture(); };
-  React.useLayoutEffect(() => {
-    writeInstances(grid.current, 25, (sphere, i) => {
-      sphere.rotation.y = -Math.PI / 2;
-      sphere.position.set((i % 5 - 2) * 20, (Math.floor(i / 5) - 2) * 20, 0);
-    });
-  }, []);
   return <>
     <mesh renderOrder={-1} frustumCulled={false} onBeforeRender={refresh}>
       <planeGeometry args={[2, 2]} />
       <nodeMaterial vertexNode={position} fragmentNode={TSL.vec4(screenColor, 1)}
         depthTest={false} depthWrite={false} />
     </mesh>
-    <instancedMesh ref={grid} args={[undefined, undefined, 25]} onBeforeRender={refresh}>
+    <Instances count={25} onBeforeRender={refresh} pose={(sphere, i) => {
+      sphere.rotation.y = -Math.PI / 2;
+      sphere.position.set((i % 5 - 2) * 20, (Math.floor(i / 5) - 2) * 20, 0);
+    }}>
       <sphereGeometry args={[10, 64, 32]} />
       <meshBasicNodeMaterial colorNode={screenColor} />
-    </instancedMesh>
+    </Instances>
     <PointerFollow scale={1} />
   </>;
 }

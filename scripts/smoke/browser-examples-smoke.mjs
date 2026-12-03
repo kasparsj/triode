@@ -561,6 +561,8 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
   const page = await browser.newPage();
   const status = page.locator("#status");
   const speed = page.getByRole("slider", { name: "Rotation Speed" });
+  const count = page.getByRole("slider", { name: "Visible instances" });
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
   const step = 1000 / 60;
   const indices = [0, 123, 999];
   const position = i => [4.5 - Math.floor(i / 100), 4.5 - Math.floor(i / 10) % 10, 4.5 - i % 10];
@@ -582,7 +584,7 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
 
   try {
     await page.addInitScript(() => {
-      window.observeTriodePlayground = runtime => {
+      window.observeTriodePlayground = (runtime, host) => {
         const tick = runtime.tick.bind(runtime);
         runtime.tick = () => {
           if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
@@ -603,6 +605,8 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
               grid: Array.from({ length: count }, (_, i) =>
                 Array.from(matrices.subarray(i * 16 + 12, i * 16 + 15))),
               count,
+              capacity: mesh.instanceMatrix.count,
+              commit: host.inspect(runtime.o[0]).commit,
               sameScene: pass === initial.pass && mesh === initial.mesh
                 && geometry === initial.geometry && camera === initial.camera,
               camera: { position: camera.position.toArray(), fov: camera.fov, far: camera.far },
@@ -622,10 +626,11 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
     for (const [name, value] of Object.entries({ min: "0", max: "3", step: "0.05" })) {
       assert.equal(await speed.getAttribute(name), value);
     }
+    const sampleLattice = (milliseconds, frames = 1, sampleIndices = indices) => page.evaluate(
+      ({ milliseconds, frames, sampleIndices }) => window.sampleLattice(milliseconds, frames, sampleIndices),
+      { milliseconds, frames, sampleIndices });
     const sample = async (milliseconds = step, frames = 1) => {
-      const poses = await page.evaluate(
-        ({ milliseconds, frames, indices }) => window.sampleLattice(milliseconds, frames, indices),
-        { milliseconds, frames, indices });
+      const poses = await sampleLattice(milliseconds, frames);
       for (const pose of poses) {
         checkRenderer(pose.rendering);
         assert.ok(pose.sameScene, "Slider changes retain the pass, mesh, Suzanne geometry and camera");
@@ -662,9 +667,56 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
       }
       advancing.push(poses.map(pose => pose.rotation[1]));
     }
+
+    const run = async () => {
+      const previous = await status.textContent();
+      await editor.press("Control+Shift+Enter");
+      await waitForCueStatus(page, previous);
+    };
+    await count.fill("0");
+    const countRow = page.locator('[data-parameter="count"]');
+    assert.equal(await countRow.getAttribute("data-parameter-state"), "pending");
+    const [beforeRun] = await sample(0);
+    checkPose(beforeRun, phase);
+    await run();
+    const [empty] = await sampleLattice(0, 1, []);
+    assert.equal(empty.count, 0);
+    assert.equal(empty.capacity, 1000);
+    assert.equal(empty.sameScene, false);
+
+    await count.fill("1000");
+    assert.equal(await countRow.getAttribute("data-parameter-state"), "pending");
+    const [stillEmpty] = await sampleLattice(0, 1, []);
+    assert.equal(stillEmpty.count, 0);
+    await run();
+    const [restored] = await sampleLattice(step);
+    assert.equal(restored.count, 1000);
+    assert.equal(restored.capacity, 1000);
+    assert.notEqual(restored.commit, empty.commit);
+    assert.deepEqual(restored.grid, before.grid);
+    checkPose(restored, 2 / 60);
+
+    const source = await editor.inputValue();
+    const poseMarker = "instance.rotation.z =";
+    assert.ok(source.includes(poseMarker), "Expected the editable per-instance pose");
+    const error = page.locator("#error:visible");
+    await editor.fill(source.replace(poseMarker, `throw new Error("Rejected lattice pose");\n${poseMarker}`));
+    await editor.press("Control+Shift+Enter");
+    await error.filter({ hasText: "Rejected lattice pose" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const [retained] = await sampleLattice(0);
+    assert.deepEqual(retained, restored, "A trial pose failure preserves the previous lattice and phase");
+
+    await editor.fill(source);
+    await run();
+    const [{ commit, ...recovered }] = await sampleLattice(step);
+    assert.notEqual(commit, restored.commit);
+    assert.deepEqual(recovered.rotation, restored.rotation, "A corrected rerun starts at the same cue-local phase");
+    assert.deepEqual(recovered.instances, restored.instances);
     assert.equal(await page.locator("#error:not([hidden])").count(), 0);
     console.log(JSON.stringify({ preset: "dynamic-instancing-jsx", rendering: before.rendering,
-      count: before.count, pausedFrames: 6, heldY: before.rotation[1], resumedY: advancing[0], doubledY: advancing[1] }));
+      count: before.count, pausedFrames: 6, heldY: before.rotation[1], resumedY: advancing[0], doubledY: advancing[1],
+      runCounts: [empty.count, restored.count], capacity: restored.capacity,
+      retainedCommit: retained.commit, recoveredCommit: commit, recoveredY: recovered.rotation[1] }));
   } finally {
     await page.close();
   }
