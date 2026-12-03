@@ -326,7 +326,7 @@ function readDestinations(text, parsed, root = parsed, heightPublisher) {
         target = 'capture';
       } else if (isPropertyAccessExpression(expression) && isIdentifier(expression.expression)
         && sourceName.test(expression.expression.text)
-        && /^(init(Cam|Screen|Video|Image|Canvas)?|clear)$/.test(expression.name.text)) {
+        && /^(init(Cam|Screen|Video|Image|Canvas|Extension)?|clear)$/.test(expression.name.text)) {
         target = expression.expression.text;
       } else if (isPropertyAccessExpression(expression) && ['out', 'render'].includes(expression.name.text)) {
         target = destination(args[0], 'o0');

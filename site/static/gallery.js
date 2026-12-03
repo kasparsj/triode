@@ -219,7 +219,7 @@ function openViewer(card) {
   viewer.querySelector("[data-editor-link]").href = editor.href;
   viewer.querySelector("[data-source-link]").href = card.dataset.source;
   const attribution = viewer.querySelector(".sketch-attribution");
-  const { reference, referenceCredit } = card.dataset;
+  const { reference, referenceCredit, hosted } = card.dataset;
   const referenceLink = attribution.querySelector("[data-reference-link]");
   attribution.hidden = !reference;
   if (reference) referenceLink.href = reference;
@@ -227,6 +227,11 @@ function openViewer(card) {
   attribution.querySelector("span[data-reference-credit]").textContent = referenceCredit
     ? " · Original example by " + referenceCredit
     : "";
+  const hostedCredit = viewer.querySelector("[data-hosted-sketch]");
+  const hostedLink = hostedCredit.querySelector("[data-hosted-link]");
+  hostedCredit.hidden = !hosted;
+  if (hosted) hostedLink.href = hosted;
+  else hostedLink.removeAttribute("href");
   if (archive) {
     viewer.querySelector("[data-archive-link]").href =
       `../legacy-playground/examples/${archive.replace(/\.js$/, ".html")}`;

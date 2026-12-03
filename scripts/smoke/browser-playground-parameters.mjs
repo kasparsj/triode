@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium, firefox } from "playwright";
+import { mandelbrotSketchUrl } from "../../site/playground-r3f/example-ports.js";
 
 function observeParameters() {
   window.observeTriodePlayground = (runtime, host, _, { DataUtils }) => {
@@ -75,6 +76,7 @@ function observeParameters() {
         frames,
         time: runtime.synth.time,
         outputs: outputs(),
+        sourceVersions: runtime.s.map((source) => source.tex?.version),
         view: runtime.output.label,
         rendering: runtime.rendering,
       }),
@@ -491,7 +493,81 @@ async function checkRepeatPlane() {
   );
 }
 
+async function checkMandelbrot() {
+  // Use a deterministic hosted sketch to check what the Playground sends and displays.
+  await page.route(mandelbrotSketchUrl, (route) => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><script>
+      window.addEventListener('message', ({source, data, ports}) => {
+        if (source !== window.parent || data.type !== 'triode-extension-connect') return;
+        const [port] = ports;
+        port.onmessage = async ({data}) => {
+          if (data.type !== 'render') return;
+          const {iterations, zoom, centerX, centerY} = data.parameters;
+          if (iterations === 0) {
+            const bitmap = await createImageBitmap(new ImageData(2, 2));
+            port.postMessage({type: 'frame', bitmap}, [bitmap]);
+            return;
+          }
+          const bytes = new Uint8ClampedArray([
+            iterations / 4, zoom * 48, 96 + centerX * 24 + centerY * 48, 255,
+          ]);
+          const bitmap = await createImageBitmap(new ImageData(bytes, 1, 1));
+          port.postMessage({type: 'frame', bitmap}, [bitmap]);
+        };
+      });
+    </script>`,
+  }));
+  await open("mandelbrot", { iterations: 100, zoom: 2, centerX: -1, centerY: 0 });
+  await waitForFrames();
+  const before = await read();
+  const colorBytes = async () => (await sample(0)).map((value) => Math.round(value * 255));
+  assert.deepEqual(await colorBytes(), [25, 96, 72, 255]);
+  await waitForFrames();
+  assert.equal((await read()).sourceVersions[0], before.sourceVersions[0]);
+
+  await numeric("Iterations").fill("200");
+  await numeric("Zoom").fill("0.5");
+  await numeric("Center X").fill("0");
+  await numeric("Center Y").fill("1");
+  await status("Parameters applied (live)");
+  await page.waitForFunction(async () => {
+    const color = await window.parameterProbe.sample(0, 0.5);
+    return color.every((value, i) => Math.round(value * 255) === [50, 24, 144, 255][i]);
+  });
+  const after = await read();
+  assert.deepEqual(after.outputs[0].liveParams, {
+    iterations: 200,
+    zoom: 0.5,
+    centerX: 0,
+    centerY: 1,
+  });
+  assertSamePasses(before, after);
+  assert.equal(after.attempts.length, before.attempts.length);
+  assert.ok(after.sourceVersions[0] > before.sourceVersions[0]);
+  const extension = page.locator('iframe[title="Triode extension"]');
+  assert.equal(await extension.count(), 1);
+
+  await numeric("Iterations").fill("0");
+  await status("Media: The hosted sketch stopped. Run the cue to reconnect. The hosted sketch changed its frame size.");
+  assert.deepEqual(await colorBytes(), [50, 24, 144, 255]);
+  assert.equal(await extension.count(), 0);
+  await numeric("Iterations").fill("100");
+  await runBuffer();
+  await status("Scene committed (2)");
+  assert.equal(await extension.count(), 1);
+  assert.deepEqual(await colorBytes(), [25, 24, 144, 255]);
+
+  await editor.fill("s0.clear();\nsolid().out(o0);");
+  await runBuffer();
+  await status("Scene committed (3)");
+  assert.equal(await extension.count(), 0);
+  await page.unroute(mandelbrotSketchUrl);
+  console.log("The hosted sketch updated from all four controls and stopped when its source cleared.");
+}
+
 try {
+  await checkMandelbrot();
   await checkDraft();
   await checkStagedReaders();
   await checkBridge();
