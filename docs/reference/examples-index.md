@@ -9,7 +9,7 @@ Use this page to discover runnable examples and recipe-oriented entry points.
 
 ## Reproduce a Playground example
 
-Select a sketch in the gallery and choose **Open in Playground** to run its preset and see the editable cue. Where **Copy cue** is available, paste into the open preset to use its controls. The [Playground component reference](./playground-components.md) describes the JSX components you can use in your own cues.
+Select a sketch in the gallery and choose **Open in Playground** to run its preset and see the editable cue. Where **Copy cue** is available, open that preset in the Playground. Select all the source in the editor and replace it with the copied cue to use the preset’s controls. The [Playground component reference](./playground-components.md) describes the JSX components you can use in your own cues.
 
 ## Archived imperative examples
 

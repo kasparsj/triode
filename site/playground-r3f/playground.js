@@ -670,7 +670,8 @@ async function runSketch(gesture) {
   const entry = draftEntry;
   const preset = editorExamples.includes(example) ? example : undefined;
   const wholeSource = range[0] === 0 && range[1] === source.length;
-  const isPreset = preset && wholeSource && source === preset.code.trimStart();
+  const isPreset = preset && wholeSource &&
+    (source === preset.code.trimStart() || source === preset.previousCode?.trimStart());
   const { retainedCues } = paramOwner;
   let lease;
   clearError();

@@ -60,7 +60,7 @@ const componentGuides = {
   "instanced-columns-jsx": {
     source: "column-field.jsx",
     section: "columnfield",
-    step: "Choose City as the Height rule in the Playground and run the sketch to switch from a shaded landscape to towers.",
+    step: "Choose City as the Height rule in the Playground. Focus the editor and press Ctrl+Shift+Enter to run the full buffer and see the towers.",
   },
   "column-field-rehearsal-jsx": {
     source: "column-field.jsx",

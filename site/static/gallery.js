@@ -393,7 +393,7 @@ copyCue.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(cueText);
     if (!request.signal.aborted) {
-      copyCueStatus.textContent = "Cue copied. Open this example in the Playground before pasting.";
+      copyCueStatus.textContent = "Cue copied. Open this example in the Playground, select all the editor text, and paste to replace it.";
     }
   } catch {
     if (!request.signal.aborted) {

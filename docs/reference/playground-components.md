@@ -52,7 +52,7 @@ Each drawing takes a Hydra `position` signal and an optional `color` signal or T
 
 ### samples
 
-`samples(count, { position, color, endpoint = true })` creates an ordered source for `Path` and `PointField`. Use a positive integer `count` and a position signal. Set `endpoint: false` for a periodic shape so the first and last samples occupy different positions along the interval. See the [runnable Shared Ring cue](../playground.md#drawing).
+`samples(count, { position, color, endpoint = true })` creates an ordered source for `Path` and `PointField`. Use a positive integer `count` and a position signal. Set `endpoint: false` for a periodic shape so the first and last samples occupy different positions along the interval. [Shared Ring](https://kasparsj.github.io/triode/playground/index.html?example=shared-ring-jsx) uses the same samples to draw a path and place its markers.
 
 ## Layout and instancing
 
@@ -74,7 +74,7 @@ Each drawing takes a Hydra `position` signal and an optional `color` signal or T
 
 ### writeInstances
 
-`writeInstances(mesh, count, pose)` updates the visible count, transforms, and bounds of an existing Three.js instanced mesh. Its `pose(instance, index)` receives a reset object for each copy. Call it from a scene component after the mesh ref is available. Use `Instances` to let the Playground manage setup and optional animation. See the [instance layout implementation](../../site/playground-r3f/cue-layout.js) for how both use the same writer.
+`writeInstances(mesh, count, pose)` updates the visible count, transforms, and bounds of an existing Three.js instanced mesh. Its `pose(instance, index)` receives a reset object for each copy. Call it from a scene component after the mesh ref is available. Use `Instances` to let the Playground manage setup and optional animation. [Dynamic Instancing](https://kasparsj.github.io/triode/playground/index.html?example=dynamic-instancing-jsx) uses `Instances`, which calls the [same writer](../../site/playground-r3f/cue-layout.js) to apply its pose callback.
 
 ### ColumnField
 

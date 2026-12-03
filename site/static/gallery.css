@@ -358,9 +358,16 @@
   text-align: right;
 }
 
-.sketch-copy-status:empty,
-.sketch-cue-status:empty {
+.sketch-copy-status:empty {
   display: none;
+}
+
+.sketch-cue-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .sketch-edit {

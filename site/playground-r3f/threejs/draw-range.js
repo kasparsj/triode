@@ -1,3 +1,21 @@
+// Shared links can contain this exact stock cue from before the component moved.
+const previousCode = `
+// Three.js r157 · webgl_buffergeometry_drawrange
+const linkDistance = liveParam("distance", o0);
+const limitLinks = liveParam("limit", o0);
+const neighborLimit = liveParam("maxConnections", o0);
+const showDots = liveParam("dots", o0);
+const showLines = liveParam("lines", o0);
+// See site/playground-r3f/particle-links.jsx for the setDrawRange() update.
+renderScene(
+  <ParticleLinks count={Math.floor(params.count)} linkDistance={linkDistance}
+    limitLinks={limitLinks} neighborLimit={neighborLimit} showDots={showDots} showLines={showLines} />,
+  o0, { cameraPosition: [0, 0, 17.5], fov: 45, far: 40, controls: true, clearAlpha: 1 },
+);
+
+render(o0);
+`;
+
 export const drawRange = {
   id: "draw-range-jsx",
   label: "BufferGeometry Draw Range",
@@ -11,20 +29,9 @@ export const drawRange = {
     { name: "dots", label: "Show dots", min: 0, max: 1, step: 1, value: 1 },
     { name: "lines", label: "Show links", min: 0, max: 1, step: 1, value: 1 },
   ],
-  code: `
-// Three.js r157 · webgl_buffergeometry_drawrange
-const linkDistance = liveParam("distance", o0);
-const limitLinks = liveParam("limit", o0);
-const neighborLimit = liveParam("maxConnections", o0);
-const showDots = liveParam("dots", o0);
-const showLines = liveParam("lines", o0);
-// See site/playground-r3f/components/particle-links.jsx for the setDrawRange() update.
-renderScene(
-  <ParticleLinks count={Math.floor(params.count)} linkDistance={linkDistance}
-    limitLinks={limitLinks} neighborLimit={neighborLimit} showDots={showDots} showLines={showLines} />,
-  o0, { cameraPosition: [0, 0, 17.5], fov: 45, far: 40, controls: true, clearAlpha: 1 },
-);
-
-render(o0);
-`,
+  code: previousCode.replace(
+    "site/playground-r3f/particle-links.jsx",
+    "site/playground-r3f/components/particle-links.jsx",
+  ),
+  previousCode,
 };

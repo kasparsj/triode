@@ -460,7 +460,7 @@ const resolveMarkdownHref = (
     const stat = fssync.statSync(absoluteTarget);
     const mode = stat.isDirectory() ? "tree" : "blob";
     return appendHash(
-      `${githubRepoUrl}/${mode}/main/${normalizedTarget}`,
+      `${githubRepoUrl}/${mode}/${buildMetadata.gitSha || "main"}/${normalizedTarget}`,
       hash,
     );
   }
