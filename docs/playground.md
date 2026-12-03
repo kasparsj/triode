@@ -61,6 +61,8 @@ renderScene(
 render(o1);
 ```
 
+For CPU-side geometry, use `resamplePolyline(pointCount, pointAt, output, distances)` to sample an open 3D polyline evenly by arc length. The reader returns XYZ objects in path order. Supply at least two writable XYZ output objects and one scratch distance per input point. The result gives the total length and valid output count. Morph Bubbles uses this helper to space skin rings along each particle’s history.
+
 Use `draw("loop", 5, { position, color }).out(o1)` for a closed path or `draw("dots", [50, 50], { position, size, color }).out(o1)` for a point field. Send the drawing through `trail(o1, { fade: 0.05 }).out(o2)` to retain fading marks between frames. See the [Polygon Rings rehearsal](workflows/livecoding.md#rehearse-polygon-rings).
 
 Inline sketches using `TriodeGrid` need an edit before they can run in the current Playground. Use `PointField` for `dots` and `squares` with `shape="square"` for squares. Use `Path` for `strip` and `loop` with `closed` for loops, and change `width` to `count`. Use `Segments` for `lines` and rename `width` and `height` to `columns` and `rows`. Rename `positionSignal` and `colorSignal` to `position` and `color`.

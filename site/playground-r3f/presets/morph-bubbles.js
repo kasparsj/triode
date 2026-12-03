@@ -128,11 +128,7 @@ function makeSkinWriter(geometry) {
   function write(particle, id, skinWidth) {
     const history = (i) => i === 0 ? particle.position
       : particle.history[(particle.newest - i + 1 + historySize) % historySize];
-    distances[0] = 0;
-    for (let i = 1; i <= particle.size; i++) {
-      distances[i] = distances[i - 1] + history(i).distanceTo(history(i - 1));
-    }
-    const length = distances[particle.size];
+    const { length } = resamplePolyline(particle.size + 1, history, points, distances);
     if (length < 0.001) {
       // Collapse this slot until the new life has a measurable trail.
       const { x, y, z } = particle.position;
@@ -141,15 +137,6 @@ function makeSkinWriter(geometry) {
         normals.setXYZ(i, 0, 1, 0);
       }
       return;
-    }
-    let segment = 1;
-    points[0].copy(particle.position);
-    for (let ring = 1; ring < rings; ring++) {
-      const travel = length * ring / (rings - 1);
-      while (segment < particle.size && distances[segment] < travel) segment++;
-      const span = distances[segment] - distances[segment - 1];
-      const t = span > 0 ? clamp((travel - distances[segment - 1]) / span, 0, 1) : 0;
-      points[ring].copy(history(segment - 1)).lerp(history(segment), t);
     }
     const life = growth(particle.age / particle.lifetime);
     const maturity = Math.min(1, length / 0.45);

@@ -8,6 +8,7 @@ import { stageCandidateFrame, validateCandidateFrame } from './output-frame.js';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { normalizeOutput } from '../../src/graph/signal.js';
 import { createSamples, fieldCoordinates, pathCoordinates, readSamples, segmentCoordinates } from '../../src/lib/drawing-samples.js';
+import { resamplePolyline } from '../../src/lib/resample-polyline.js';
 import { resolveTexture } from '../../src/output.js';
 import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
@@ -695,7 +696,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      Spin, PointerFollow, Stack, Circle, Place, writeInstances, samples: createSamples,
+      Spin, PointerFollow, Stack, Circle, Place, writeInstances, samples: createSamples, resamplePolyline,
     });
     function claim(destination) {
       lease.claim(destination);
