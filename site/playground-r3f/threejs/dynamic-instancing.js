@@ -1,6 +1,10 @@
 export const dynamicInstancing = {
   id: "dynamic-instancing-jsx",
   label: "Dynamic Instancing",
+  gallery: {
+    order: 36, technique: "Geometry",
+    description: "Animate a lattice of Suzanne heads with one shared geometry.",
+  },
   reference: "webgl_instancing_dynamic.html",
   params: [
     { name: "count", label: "Visible instances", min: 0, max: 1000, step: 1, value: 1000 },

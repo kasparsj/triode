@@ -4,6 +4,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { playgroundExamples } from "../../site/playground/examples.js";
+import { exampleCatalog, renderExampleCards, sketchSourceAssets } from "../site/examples.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -178,13 +180,61 @@ const validateRecipeDeepLinks = async () => {
   }
 };
 
+const validateMaintainedCatalog = async () => {
+  const presets = new Map(editorExamples.map(preset => [preset.id, preset]));
+  const assets = new Map(sketchSourceAssets);
+  assert.equal(presets.size, editorExamples.length, "Duplicate maintained preset ID");
+  assert.equal(assets.size, sketchSourceAssets.length, "Duplicate sketch source path");
+  assert.deepEqual(new Set(exampleCatalog.map(({ id }) => id)), new Set(presets.keys()));
+  assert.equal(exampleCatalog.length, presets.size);
+  assert.equal(assets.size, presets.size);
+  assert.deepEqual(exampleCatalog.slice(0, 5).map(({ id }) => id),
+    ["textured-box-jsx", "feedback-kaleid", "mandelbrot", "texture-layout", "scene-texture-bridge-jsx"]);
+  assert.equal(presets.get("feedback-kaleid"), playgroundExamples.find(({ id }) => id === "feedback-kaleid"));
+
+  const sourceTreeUrl = "https://github.com/kasparsj/triode/tree/test-revision";
+  for (const entry of exampleCatalog) {
+    const preset = presets.get(entry.id);
+    assert.equal(entry.label, preset.label);
+    assert.equal(assets.get(`assets/sketch-source/${entry.id}.txt`), preset.code.trimStart());
+    await fs.access(path.join(rootDir, entry.source));
+    if (entry.archive) await fs.access(path.join(rootDir, "examples", entry.archive));
+
+    const card = renderExampleCards({ entries: [entry], sourceTreeUrl });
+    assert.ok(card.includes(`examples/index.html?example=${entry.id}`));
+    assert.ok(card.includes(`data-source="https://github.com/kasparsj/triode/blob/test-revision/${entry.source}"`));
+  }
+
+  const entries = new Map(exampleCatalog.map(entry => [entry.id, entry]));
+  for (const [id, kind] of [["mandelbrot", "Hydra"], ["texture-layout", "JSX"]]) {
+    const hosted = entries.get(id);
+    assert.equal(hosted.kind, kind);
+    assert.equal(hosted.hosted, presets.get(id).gallery.hosted);
+    const card = renderExampleCards({ base: "../", entries: [hosted] });
+    assert.ok(card.includes(`data-hosted="${hosted.hosted}"`));
+    assert.ok(card.includes(`src="${hosted.hosted}preview.webp"`));
+    assert.match(card, /Triode Extensions · CC BY-NC-SA 4\.0/);
+  }
+  assert.equal(entries.get("feedback-kaleid").kind, "Hydra");
+  assert.equal(entries.get("feedback-kaleid").source, "site/playground/examples.js");
+  assert.equal(entries.get("terrain-component-pilot-jsx").source, "site/playground-r3f/components/terrain-surface.jsx");
+  assert.equal(entries.get("instanced-columns-jsx").componentGuide.source, "column-field.jsx");
+  assert.equal(entries.get("line-loop-thread-jsx").archive, "lineloop/thread.js");
+  assert.equal(entries.get("morph-targets-jsx").referenceCredit, "Discover three.js");
+  assert.equal(entries.get("draw-range-jsx").referenceCredit, "fernandojsg");
+  const credited = renderExampleCards({ entries: [entries.get("draw-range-jsx")] });
+  assert.match(credited, /data-reference="[^"]+\/webgl_buffergeometry_drawrange\.html"/);
+  assert.match(credited, /data-reference-credit="fernandojsg"/);
+};
+
 const main = async () => {
   const exampleSources = await validateExampleSources();
   const playgroundIds = await validatePlaygroundExamples();
   await validateRecipeDeepLinks();
+  await validateMaintainedCatalog();
 
   console.log(
-    `examples integrity smoke passed (${exampleSources.length} source examples, ${playgroundIds.size} playground presets)`,
+    `examples integrity smoke passed (${exampleSources.length} source examples, ${playgroundIds.size} archived presets, ${exampleCatalog.length} maintained presets)`,
   );
 };
 

@@ -13,6 +13,9 @@ const browserArg = process.argv.find((arg) => arg.startsWith("--browser="));
 const browserName = browserArg
   ? browserArg.replace("--browser=", "").toLowerCase()
   : "chromium";
+const expectedBackend = process.argv.includes("--force-webgl2")
+  ? "webgl2"
+  : process.argv.includes("--require-webgpu") ? "webgpu" : null;
 const PAGE_LOAD_TIMEOUT_MS = 30000;
 const READY_TIMEOUT_MS = 60000;
 const FIREFOX_WEBGL_FAILURE_PATTERNS = [
@@ -38,7 +41,7 @@ const hasKnownWebGLFailures = (errorMessages) =>
   errorMessages.some(isKnownWebGLFailure);
 
 const shouldAllowFirefoxWebGLFallback =
-  browserName === "firefox" && process.env.CI === "true";
+  !expectedBackend && browserName === "firefox" && process.env.CI === "true";
 
 if (!launchers[browserName]) {
   throw new Error(
@@ -61,7 +64,7 @@ const { output } = await build({
     name: "triode-package-probe",
     resolveId: (id) => id === "virtual:triode-package-probe" ? "\0" + id : null,
     load: (id) => id === "\0virtual:triode-package-probe"
-      ? 'export { default } from "triode"; export * as TSL from "three/tsl";'
+      ? 'export { default } from "triode"; export * as TSL from "three/tsl"; export { DataUtils } from "three";'
       : null,
   }],
   build: {
@@ -125,7 +128,9 @@ const smokeHtml = `<!doctype html>
         canvasCount: 0
       };
       try {
-        const hydra = await Triode.create({ detectAudio: false });
+        const backend = ${JSON.stringify(expectedBackend)};
+        const forceWebGL = backend === "webgl2";
+        const hydra = await Triode.create({ detectAudio: false, forceWebGL, ...(backend && { autoLoop: false }) });
         const H = hydra.synth;
         window.__smoke.defaultMakeGlobalDisabled = hydra.makeGlobal === false;
         window.__smoke.friendlyAliasTexMatches = H.tex === H.tx;
@@ -150,8 +155,73 @@ const smokeHtml = `<!doctype html>
         hydra.liveGlobals(true);
         inspect(hydra);
         hydra.liveGlobals(false);
-        const { default: PackageEntry, TSL } = await import('${esmProbePath}');
-        const esm = await PackageEntry.create({ autoLoop: false, detectAudio: false, enableStreamCapture: false });
+        const { default: PackageEntry, TSL, DataUtils } = await import('${esmProbePath}');
+        const readTargetPixel = async (instance, target, x = 0) => {
+          const data = await instance.renderer.readRenderTargetPixelsAsync(target, x, 0, 1, 1);
+          return Array.from(data.slice(0, 4), channel => Math.round(DataUtils.fromHalfFloat(channel) * 255));
+        };
+        const readPixel = (instance, slot) => readTargetPixel(instance, instance.o[slot].history.read);
+        const probeOutputFrames = async (instance) => {
+          const { o, synth } = instance;
+          const readFrame = async () => {
+            const pixels = [];
+            for (const slot of [0, 1, 2, 3]) pixels.push(await readPixel(instance, slot));
+            return pixels;
+          };
+          synth.solid(1, 0, 0, 1).out(o[0]);
+          synth.solid(0, 0, 1, 1).out(o[2]);
+          synth.solid(0, 1, 0, 1).out(o[3]);
+          instance.tick(16);
+          synth.src(o[2]).out(o[0]);
+          synth.src(o[0]).out(o[1]);
+          synth.solid(1, 0, 0, 1).out(o[2]);
+          synth.src(o[3]).invert().out(o[3]);
+          instance.tick(16);
+          const first = await readFrame();
+          instance.tick(16);
+          const second = await readFrame();
+
+          const o0Read = o[0].history.read;
+          const chain = synth.solid(0, 1, 0, 1);
+          const returned = chain.out(o[1]);
+          const texture = returned.tex();
+          const implicit = {
+            texture: texture?.isTexture === true,
+            returnedChain: returned === chain,
+            retainedO0: o[0].history.read === o0Read && o[0].passes.length > 0,
+            stoppedO1: o[1].passes.length === 0,
+            pixel: await readPixel(instance, 1),
+          };
+          synth.solid(1, 0, 0, 1).out(o[0]);
+          instance.tick(16);
+          instance.tick(16);
+          const { width, height } = o[0].history.read;
+          synth.solid(0, 0, 1, 1).viewport(0, 0, Math.floor(width / 2), height).out(o[0]);
+          instance.tick(16);
+          const partial = [
+            await readPixel(instance, 0),
+            await readTargetPixel(instance, o[0].history.read, Math.floor(width * 3 / 4)),
+          ];
+          const target = o[0].createFbo({ width: 4, height: 4 });
+          let disposals = 0;
+          target.addEventListener("dispose", () => { disposals++; });
+          const retainedRead = o[0].history.read;
+          let borrowed;
+          try {
+            synth.solid(0, 1, 0, 1).out(o[0], { renderTarget: target });
+            instance.tick(16);
+            o[0].stop();
+            borrowed = {
+              retainedRead: retainedRead === o[0].history.read,
+              pixel: await readTargetPixel(instance, target),
+              disposals,
+            };
+          } finally {
+            target.dispose();
+          }
+          return { rendering: instance.rendering, first, second, implicit, partial, borrowed };
+        };
+        const esm = await PackageEntry.create({ autoLoop: false, detectAudio: false, enableStreamCapture: false, forceWebGL });
         try {
           inspect(esm);
           esm.synth.setFunction({
@@ -164,9 +234,16 @@ const smokeHtml = `<!doctype html>
           });
           esm.synth.solid3(esm.synth.vec3(1, 0, 0)).packageColor().out(esm.o[0]);
           esm.tick(16);
-          const pixel = document.createElement('canvas').getContext('2d');
-          pixel.drawImage(esm.canvas, 0, 0);
-          window.__smoke.packageControlFlow = Array.from(pixel.getImageData(0, 0, 1, 1).data);
+          if (backend) {
+            window.__smoke.packageControlFlow = await readPixel(esm, 0);
+            window.__smoke.packageOutputFrames = await probeOutputFrames(esm);
+            window.__smoke.embedOutputFrames = await probeOutputFrames(hydra);
+            for (const output of hydra.o) output.stop();
+          } else {
+            const pixel = document.createElement('canvas').getContext('2d');
+            pixel.drawImage(esm.canvas, 0, 0);
+            window.__smoke.packageControlFlow = Array.from(pixel.getImageData(0, 0, 1, 1).data);
+          }
         } finally { esm.dispose(); esm.canvas.remove(); }
         window.__smoke.retiredApiAbsent = true;
         let onFrameCalls = 0;
@@ -558,6 +635,27 @@ try {
     );
     assert.equal(diagnostics.retiredApiAbsent, true);
     assert.deepEqual(diagnostics.packageControlFlow, [255, 255, 0, 255]);
+    if (expectedBackend) {
+      const red = [255, 0, 0, 255];
+      const green = [0, 255, 0, 255];
+      const blue = [0, 0, 255, 255];
+      const magenta = [255, 0, 255, 255];
+      for (const [surface, result] of Object.entries({
+        package: diagnostics.packageOutputFrames, embed: diagnostics.embedOutputFrames,
+      })) {
+        assert.equal(result.rendering?.backend, expectedBackend, `${surface}: ${JSON.stringify(result.rendering)}`);
+        if (expectedBackend === "webgpu") assert.equal(result.rendering.adapter.isFallbackAdapter, false);
+        assert.deepEqual(result.first, [blue, blue, red, magenta], `${surface}: later, earlier, and self reads`);
+        assert.deepEqual(result.second, [red, red, red, green], `${surface}: history advances in the next frame`);
+        assert.deepEqual(result.implicit, {
+          texture: true, returnedChain: true, retainedO0: true, stoppedO1: true, pixel: green,
+        }, `${surface}: .out(o1).tex() renders and stops only the remembered destination`);
+        assert.deepEqual(result.partial, [blue, red], `${surface}: a partial pass keeps the retained write pixels`);
+        assert.deepEqual(result.borrowed, { retainedRead: true, pixel: green, disposals: 0 },
+          `${surface}: a borrowed target draws offscreen without swapping history or transferring ownership`);
+        console.log(JSON.stringify({ surface, browser: browser.version(), ...result }));
+      }
+    }
     assert.equal(
       diagnostics.onFrameHookWorks,
       true,

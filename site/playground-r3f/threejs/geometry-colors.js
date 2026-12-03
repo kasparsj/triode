@@ -1,6 +1,10 @@
 export const geometryColors = {
   id: "geometry-colors-jsx",
   label: "Geometry Colors",
+  gallery: {
+    order: 32, technique: "Geometry",
+    description: "Color geometry vertices from position and compare three ramps.",
+  },
   reference: "webgl_geometry_colors.html",
   params: [
     { name: "parallax", label: "Pointer response", min: 0, max: 2, step: 0.1, value: 1 },

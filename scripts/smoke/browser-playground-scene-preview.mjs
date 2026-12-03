@@ -18,7 +18,7 @@ try {
   const response = await page.goto(url);
   assert.equal(response.status(), 200);
   const editor = page.getByLabel("Scene cue");
-  const build = await page.locator('body script[type="module"]').getAttribute("src");
+  const build = await page.locator('script[type="module"]').getAttribute("src");
   const get = () => page.evaluate(() => window.sampleTriodePreview());
   const awaitStatus = (expected) => page.waitForFunction(
     (text) => document.querySelector("output").textContent.includes(text),

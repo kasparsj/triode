@@ -1,6 +1,10 @@
 export const splineExtrusion = {
   id: "spline-extrusion-jsx",
   label: "Spline Extrusion",
+  gallery: {
+    order: 39, technique: "Geometry",
+    description: "Orbit a tube or ride along an open pipe or a closed knot.",
+  },
   reference: "webgl_geometry_extrude_splines.html",
   params: [
     { name: "path", label: "Path", min: 0, max: 1, step: 1, value: 0,

@@ -1,100 +1,39 @@
-import { editorExamples, mandelbrotSketchUrl, textureLayoutSketchUrl } from "../../site/playground-r3f/example-ports.js";
+import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 import { threejsExampleSource } from "../../site/playground-r3f/threejs-source.js";
 
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
 const repo = "https://github.com/kasparsj/triode";
-const presets = new Map(
-  editorExamples.map((preset) => [preset.id, preset]),
-);
 const techniques = ["Geometry", "Textures", "Feedback", "Lines", "Points"];
-const entries = [
-  ["textured-box-jsx", "Geometry", "Wrap a Hydra signal around a spinning JSX mesh.", "box-tex.js"],
-  ["feedback-kaleid", "Feedback", "Fold a kaleidoscopic signal back into its own output."],
-  ["mandelbrot", "Textures", "Explore the Mandelbrot set with live controls for iterations, zoom, and center."],
-  ["texture-layout", "Textures", "Wrap an atlas of mirrored pixel tiles around a spinning box. Change the seed or grid density to rearrange the mosaic."],
-  ["scene-texture-bridge-jsx", "Textures", "Use one scene's output as the texture for another scene."],
-  ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
-  ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
-  ["points-trail-jsx", "Points", "Draw a field of moving cyan-to-violet points with feedback trails."],
-  ["terrain-displacement-jsx", "Textures", "Use dots to color a plane and noise to shape its relief.", "tex-map.js"],
-  ["terrain-component-pilot-jsx", "Textures", "Wire two terrain surfaces to shared Hydra inputs and feed the scene back into Hydra."],
-  ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
-  ["instanced-columns-jsx", "Geometry", "Use two noise fields to create a landscape of shaded instanced columns.", "box-instanced-grid.js"],
-  ["column-field-rehearsal-jsx", "Geometry", "Compose two independently editable column fields, including a Hydra oscillator material."],
-  ["stack-circle-jsx", "Geometry", "Stack unequal shapes by height or place them around a circle.", "cmp-stack.js"],
-  ["bounded-noise-jsx", "Geometry", "Move 500 colored boxes through a bounded field of noise.", "cmp-noise.js"],
-  ["noise-lines-jsx", "Lines", "Animate colored lines through a noise field.", "lines/noise.js"],
-  ["kaleid-plane-jsx", "Textures", "Change a plane's kaleidoscope and modulation while the scene stays in view."],
-  ["world-fog-lattice-jsx", "Geometry", "Use fog and lighting to give a rotating lattice depth."],
-  ["dots-storm-jsx", "Points", "Animate a dense cloud of procedural dots."],
-  ["repeat-plane-jsx", "Textures", "Tile a byte texture and mix in an oscillator."],
-  ["squares-sky-jsx", "Points", "Scroll 500 squares positioned by independent X and Y textures.", "points/squares.js"],
-  ["dots-storm-scroll-jsx", "Points", "Scroll a field of dots with noise on X and a random texture on Y.", "points/dots.js"],
-  ["dots-noise-jsx", "Points", "Draw two axes of noise and fade the dots over time.", "points/noise.js"],
-  ["grid-jsx", "Points", "Place square points on a gradient grid.", "points/grid.js"],
-  ["noise-flow-jsx", "Points", "Orbit a translucent field of dots over green.", "points/noise-flow.js"],
-  ["polygon-rings-jsx", "Lines", "Change a polygon into a harmonic ring of lines or dots.", "lineloop/lineloop.js"],
-  ["shared-ring-jsx", "Lines", "Build a closed path and mark its corners from the same ordered samples."],
-  ["sphere-rings-jsx", "Lines", "Arrange two families of rings around a sphere.", "lineloop/sphere.js"],
-  ["drawing-mix-jsx", "Lines", "Add or layer a drawing over a triangle and noise.", "lines/lines.js"],
-  ["dots-smear-jsx", "Points", "Smear a field of color with a slow fade.", "points/dots.js"],
-  ["dots-dense-jsx", "Points", "Scroll one axis through a dense field of white dots.", "points/dots.js"],
-  ["single-dot-jsx", "Points", "Layer a single large dot over a white background.", "points/dots.js"],
-  ["afterimage-jsx", "Feedback", "Hold the bright edges of a rotating cube across frames."],
-  ["render-to-texture-jsx", "Textures", "Render two tori once and wrap the live image around a grid of spheres."],
-  ["geometry-colors-jsx", "Geometry", "Color geometry vertices from position and compare three ramps."],
-  ["morph-targets-jsx", "Geometry", "Blend a subdivided box toward a sphere and a twisted box."],
-  ["dashed-lines-jsx", "Lines", "Edit the dash and gap separately for a Hilbert curve and the cube edges."],
-  ["points-waves-jsx", "Points", "Drive the height and size of round points with two crossing waves."],
-  ["dynamic-instancing-jsx", "Geometry", "Animate a lattice of Suzanne heads with one shared geometry."],
-  ["dynamic-water-geometry-jsx", "Geometry", "Edit the wave and navigate the moving water surface."],
-  ["draw-range-jsx", "Lines", "Change link distance and neighbor limits while the particles move."],
-  ["spline-extrusion-jsx", "Geometry", "Orbit a tube or ride along an open pipe or a closed knot."],
-];
+const ids = new Set();
+const orders = new Set();
 
-const componentGuides = {
-  "draw-range-jsx": {
-    source: "particle-links.jsx",
-    section: "particlelinks",
-    step: "Set Link distance to zero in the Playground, then raise it again. The links disappear and return while the particles keep moving.",
-  },
-  "instanced-columns-jsx": {
-    source: "column-field.jsx",
-    section: "columnfield",
-    step: "Choose City as the Height rule in the Playground. Place the caret on renderScene and choose Run, or press Ctrl+Shift+Enter to run the full buffer.",
-  },
-  "column-field-rehearsal-jsx": {
-    source: "column-field.jsx",
-    section: "columnfield",
-    step: "Change Ridge → Count in the Playground. Place the caret in the Ridge cue and choose Run or press Alt+Enter. Towers keeps playing.",
-  },
-};
+for (const { id, label, gallery, code, params } of editorExamples) {
+  if (typeof id !== "string" || !id || ids.has(id)) throw new Error(`Invalid or duplicate Playground preset ID: ${id}`);
+  if (typeof label !== "string" || !label || typeof code !== "string" || !code.trim() || !Array.isArray(params)
+    || typeof gallery?.description !== "string" || !gallery.description || !techniques.includes(gallery.technique)
+    || !Number.isFinite(gallery.order) || gallery.order < 0 || orders.has(gallery.order)) {
+    throw new Error(`Invalid gallery metadata for Playground preset: ${id}`);
+  }
+  ids.add(id);
+  orders.add(gallery.order);
+}
 
-export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
-  const { label, reference, referenceCredit } = presets.get(id) ?? {};
-  if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
-  let source = reference
+const galleryPresets = [...editorExamples].sort((a, b) => a.gallery.order - b.gallery.order);
+
+export const exampleCatalog = galleryPresets.map(({ id, label, gallery, reference, referenceCredit }) => {
+  const { technique, description, archive, hosted, componentGuide, kind = "JSX" } = gallery;
+  const source = gallery.source ?? (reference
     ? `site/playground-r3f/threejs/${id.slice(0, -4)}.js`
-    : id === "feedback-kaleid"
-      ? "site/playground/examples.js"
-      : "site/playground-r3f/example-ports.js";
-  if (id === "terrain-component-pilot-jsx") source = "site/playground-r3f/components/terrain-surface.jsx";
-  const hosted = { mandelbrot: mandelbrotSketchUrl, "texture-layout": textureLayoutSketchUrl }[id];
+    : "site/playground-r3f/example-ports.js");
   return {
-    id, label, technique, description, archive, source, reference, referenceCredit, hosted,
-    componentGuide: componentGuides[id],
-    kind: ["feedback-kaleid", "mandelbrot"].includes(id) ? "Hydra" : "JSX",
+    id, label, technique, description, archive, source, reference, referenceCredit, hosted, componentGuide, kind,
     image: hosted ? `${hosted}preview.webp` : `assets/examples/${id}.webp`,
   };
 });
 
-if (new Set(exampleCatalog.map(({ id }) => id)).size !== presets.size) {
-  throw new Error("The gallery must cover every shipped Playground preset");
-}
-
-export const sketchSourceAssets = exampleCatalog.map(({ id }) => [
+export const sketchSourceAssets = galleryPresets.map(({ id, code }) => [
   `assets/sketch-source/${id}.txt`,
-  presets.get(id).code.trimStart(),
+  code.trimStart(),
 ]);
 
 function escapeHtml(value) {

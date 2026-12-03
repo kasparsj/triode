@@ -25,4 +25,9 @@ const warnDeprecation = (runtime, code, message) => {
   return true;
 };
 
-export { warnDeprecation };
+const warnTransformDeprecation = (runtime, method) => {
+  if (method === 'rotate') warnDeprecation(runtime, 'rotate-ambiguous',
+    '[triode] rotate(...) uses degrees. Use rotateDeg(...) or rotateRad(...) for explicit units.');
+};
+
+export { warnDeprecation, warnTransformDeprecation };

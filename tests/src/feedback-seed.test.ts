@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Color, Vector4 } from 'three';
-import Output from '../../src/output.js';
+import Output, { resolveTexture } from '../../src/output.js';
 import { planFeedbackSeeds, requireEarlierSeedSource } from '../../site/playground-r3f/feedback-seed.js';
 import { stageCandidateFrame, validateCandidateFrame } from '../../site/playground-r3f/output-frame.js';
 
@@ -62,7 +62,10 @@ function makeRuntime() {
   const feedbackDraw = vi.fn((_renderer, target) => { target.texture.value = 'decay'; });
   source.passes = [{ draw: (_renderer, target) => { target.texture.value = 'fresh source'; } }];
   feedback.passes = [{ draw: feedbackDraw }];
-  display.passes = [{ draw: (_renderer, target) => { target.texture.value = feedback.getTexture().value; } }];
+  display.passes = [{ draw: (_renderer, target, _frame, view) => {
+    expect(feedback.getTexture().value).toBe('prior feedback');
+    target.texture.value = resolveTexture(feedback, view).value;
+  } }];
   return { runtime, pixels, stageMedia, source, feedback, display, feedbackDraw };
 }
 

@@ -1,10 +1,7 @@
 import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
-import { compileCue, cueDestinations } from "./cue-source.js";
+import { runCue } from "./cue-runner.js";
 import { editorExamples } from "./example-ports.js";
-
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const evaluate = new AsyncFunction("scope", "source", "with (scope) { return eval(source); }");
 
 export function mountGalleryStage(frame, id, onError) {
   const example = editorExamples.find((preset) => preset.id === id);
@@ -75,10 +72,7 @@ export function mountGalleryStage(frame, id, onError) {
     const source = example.code.trimStart();
     const range = [0, source.length];
     const params = Object.freeze(Object.fromEntries(example.params.map(({ name, value }) => [name, value])));
-    const lease = host.admit(cueDestinations(source, range, "buffer"));
-    const compiled = compileCue(source, range, "buffer");
-    await host.run(lease, (scope) =>
-      evaluate(Object.assign(scope, { params }), "(async () => {\n" + compiled + "\n})()"));
+    await runCue(host, { source, range, gesture: "buffer", prepare: () => ({ bindings: { params } }) });
 
     if (!stopped) return runtime.isRenderingAll ? "" : runtime.output.label;
   });

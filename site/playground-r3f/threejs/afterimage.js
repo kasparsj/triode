@@ -1,6 +1,10 @@
 export const afterimage = {
   id: "afterimage-jsx",
   label: "Afterimage",
+  gallery: {
+    order: 30, technique: "Feedback",
+    description: "Hold the bright edges of a rotating cube across frames.",
+  },
   reference: "webgl_postprocessing_afterimage.html",
   params: [
     { name: "enabled", label: "Enable trails", min: 0, max: 1, step: 1, value: 1 },

@@ -1,5 +1,5 @@
 import { LinearMipmapLinearFilter } from 'three';
-import { withRendererState } from '../../src/output.js';
+import { resolveReadTarget, withRendererState } from '../../src/output.js';
 import { createBlit, createTarget } from '../../src/tsl/renderer.js';
 
 export class ScenePass {
@@ -13,14 +13,14 @@ export class ScenePass {
     this.enabled = true;
   }
 
-  draw(renderer, target, frame) {
+  draw(renderer, target, frame, view) {
     withRendererState(renderer, () => {
       if (this.staticScene) {
         const { width, height } = target;
         if (this.cache?.width !== width || this.cache?.height !== height) {
           const cache = createTarget(width, height);
           try {
-            this.render(renderer, cache, frame);
+            this.render(renderer, cache, frame, view);
           } catch (error) {
             cache.dispose();
             throw error;
@@ -31,12 +31,12 @@ export class ScenePass {
         renderer.copyTextureToTexture(this.cache.texture, target.texture);
         return;
       }
-      this.render(renderer, target, frame);
+      this.render(renderer, target, frame, view);
     });
   }
 
-  render(renderer, target, frame) {
-    for (const prepare of this.prepare) prepare(renderer, frame);
+  render(renderer, target, frame, view) {
+    for (const prepare of this.prepare) prepare(renderer, frame, view);
     this.scene.traverse(object => {
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       if (materials.some(material => material?.isShaderMaterial)) {
@@ -68,8 +68,8 @@ export function createMipmappedSampler(output) {
   const copy = createBlit();
   return {
     texture: target.texture,
-    update(renderer) {
-      const buffer = output.history.read;
+    update(renderer, view) {
+      const buffer = resolveReadTarget(output, view);
       target.setSize(buffer.width, buffer.height);
       copy.draw(renderer, buffer.texture, target);
     },
