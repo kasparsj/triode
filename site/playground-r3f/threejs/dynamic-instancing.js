@@ -16,10 +16,12 @@ const speed = liveParam("rotationSpeed", o0);
 const geometry = await suzanne();
 function SuzanneLattice() {
   const mesh = React.useRef(null);
-  useFrame(({ clock }) => {
-    const time = clock.elapsedTime * speed();
+  const phase = React.useRef(0);
+  useFrame((_, delta) => {
     const instances = mesh.current;
     if (!instances) return;
+    phase.current += delta * speed();
+    const time = phase.current;
     instances.rotation.x = Math.sin(time / 4);
     instances.rotation.y = Math.sin(time / 2);
     writeInstances(instances, count, (instance, i) => {

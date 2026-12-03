@@ -555,6 +555,119 @@ const runVisibilityChecks = async (browser, baseUrl) => {
   return failures;
 };
 
+const checkDynamicInstancing = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const status = page.locator("#status");
+  const speed = page.getByRole("slider", { name: "Rotation Speed" });
+  const step = 1000 / 60;
+  const indices = [0, 123, 999];
+  const position = i => [4.5 - Math.floor(i / 100), 4.5 - Math.floor(i / 10) % 10, 4.5 - i % 10];
+  const near = (actual, expected, label) => {
+    assert.ok(Math.abs(actual - expected) < 1e-6, `${label}: expected ${expected}, got ${actual}`);
+  };
+  const checkPose = ({ rotation, instances }, phase) => {
+    near(rotation[0], Math.sin(phase / 4), "Lattice X rotation");
+    near(rotation[1], Math.sin(phase / 2), "Lattice Y rotation");
+    for (const [j, matrix] of instances.entries()) {
+      const xyz = position(indices[j]).map(value => 4.5 - value);
+      const angle = xyz.reduce((sum, axis) => sum + Math.sin(axis / 4 + phase), 0);
+      // The Z basis vector measures Y rotation and the X basis vector measures Z rotation.
+      near(matrix[8], Math.sin(angle), `Instance ${indices[j]} Y rotation`);
+      near(matrix[5], Math.cos(2 * angle), `Instance ${indices[j]} Z rotation`);
+      near(matrix[1], Math.sin(2 * angle), `Instance ${indices[j]} Z rotation`);
+    }
+  };
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = runtime => {
+        const tick = runtime.tick.bind(runtime);
+        runtime.tick = () => {
+          if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
+        };
+        let initial;
+        window.sampleLattice = (milliseconds, frames, indices) => {
+          return Array.from({ length: frames }, () => {
+            tick(milliseconds);
+            const [pass] = runtime.o[0].passes;
+            const mesh = pass.scene.getObjectByProperty("isInstancedMesh", true);
+            const { geometry, count } = mesh;
+            const { camera } = pass;
+            initial ??= { pass, mesh, geometry, camera };
+            const matrices = mesh.instanceMatrix.array;
+            return {
+              rotation: mesh.rotation.toArray().slice(0, 3),
+              instances: indices.map(i => Array.from(matrices.subarray(i * 16, (i + 1) * 16))),
+              grid: Array.from({ length: count }, (_, i) =>
+                Array.from(matrices.subarray(i * 16 + 12, i * 16 + 15))),
+              count,
+              sameScene: pass === initial.pass && mesh === initial.mesh
+                && geometry === initial.geometry && camera === initial.camera,
+              camera: { position: camera.position.toArray(), fov: camera.fov, far: camera.far },
+              rendering: runtime.rendering,
+            };
+          });
+        };
+      };
+    });
+    const url = selectedBackend(new URL(`${baseUrl}/playground/index.html?example=dynamic-instancing-jsx`));
+    const suzanne = page.waitForResponse(response =>
+      response.url().endsWith("/models/json/suzanne_buffergeometry.json") && response.ok(),
+    { timeout: PAGE_TIMEOUT_MS });
+    await Promise.all([page.goto(url.href, { timeout: PAGE_TIMEOUT_MS }), suzanne]);
+    await status.filter({ hasText: /^Scene committed/ }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.equal(await speed.inputValue(), "1");
+    for (const [name, value] of Object.entries({ min: "0", max: "3", step: "0.05" })) {
+      assert.equal(await speed.getAttribute(name), value);
+    }
+    const sample = async (milliseconds = step, frames = 1) => {
+      const poses = await page.evaluate(
+        ({ milliseconds, frames, indices }) => window.sampleLattice(milliseconds, frames, indices),
+        { milliseconds, frames, indices });
+      for (const pose of poses) {
+        checkRenderer(pose.rendering);
+        assert.ok(pose.sameScene, "Slider changes retain the pass, mesh, Suzanne geometry and camera");
+        assert.equal(pose.count, 1000);
+        assert.deepEqual(pose.grid, Array.from({ length: 1000 }, (_, i) => position(i)));
+        assert.deepEqual(pose.camera, { position: [9, 9, 9], fov: 60, far: 100 });
+      }
+      return poses;
+    };
+    const setSpeed = async value => {
+      await speed.fill(String(value));
+      assert.equal(await speed.inputValue(), String(value));
+      assert.equal(await status.textContent(), "Parameters applied (live)");
+    };
+
+    const before = (await sample(step, 36)).at(-1);
+    checkPose(before, 36 / 60);
+    await setSpeed(0);
+    for (const paused of await sample(step, 6)) {
+      assert.deepEqual(paused.rotation, before.rotation, "Pausing must retain the lattice rotation");
+      assert.deepEqual(paused.instances, before.instances, "Pausing must retain the instance transforms");
+    }
+
+    let phase = 36 / 60;
+    const advancing = [];
+    for (const rate of [1, 2]) {
+      await setSpeed(rate);
+      const [transition] = await sample(0);
+      checkPose(transition, phase);
+      const poses = await sample(step, 3);
+      for (const pose of poses) {
+        phase += rate / 60;
+        checkPose(pose, phase);
+      }
+      advancing.push(poses.map(pose => pose.rotation[1]));
+    }
+    assert.equal(await page.locator("#error:not([hidden])").count(), 0);
+    console.log(JSON.stringify({ preset: "dynamic-instancing-jsx", rendering: before.rendering,
+      count: before.count, pausedFrames: 6, heldY: before.rotation[1], resumedY: advancing[0], doubledY: advancing[1] }));
+  } finally {
+    await page.close();
+  }
+};
+
 const checkTrailSwitch = async (browser, baseUrl) => {
   const page = await browser.newPage({ viewport: { width: 1260, height: 900 } });
   const status = page.locator("#status");
@@ -1354,6 +1467,8 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
+    await checkDynamicInstancing(browser, baseUrl);
+    if (process.argv.includes("--dynamic-instancing-only")) return;
     await checkTrailSwitch(browser, baseUrl);
     await checkDrawingCues(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
