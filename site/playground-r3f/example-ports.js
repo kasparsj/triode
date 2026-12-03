@@ -1,4 +1,5 @@
 import { playgroundExamples } from '../playground/examples.js';
+import { morphBubbles } from './presets/morph-bubbles.js';
 import { afterimage } from './threejs/afterimage.js';
 import { renderToTexture } from './threejs/render-to-texture.js';
 import { geometryColors } from './threejs/geometry-colors.js';
@@ -654,4 +655,5 @@ render(o0);`,
   dynamicWaterGeometry,
   drawRange,
   splineExtrusion,
+  morphBubbles,
 ];

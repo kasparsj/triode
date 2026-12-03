@@ -60,7 +60,8 @@ const resolvePath = (requestPath) => {
   return filePath;
 };
 
-const server = createServer(async (req, res) => {
+// Edited cues are encoded in the URL and can exceed Node’s default header limit.
+const server = createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) => {
   try {
     const urlPath = req.url || "/";
     const filePath = resolvePath(
@@ -308,12 +309,13 @@ const visibilityCases = {
   "dynamic-water-geometry-jsx": ["speed", 0.5, 10, 25],
   "draw-range-jsx":           ["distance", 0, 0.1, 15],
   "spline-extrusion-jsx":     ["segments", 200, 1, 10],
+  "morph-bubbles-jsx":        ["width", 1.4, 1, 20],
 };
 
 const liveVisibilityControls = new Set([
   "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
   "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
-  "dynamic-water-geometry-jsx", "draw-range-jsx",
+  "dynamic-water-geometry-jsx", "draw-range-jsx", "morph-bubbles-jsx",
 ]);
 
 function installPlaygroundCapture({ fixedTrail = false } = {}) {
@@ -748,15 +750,16 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     const links = await page.locator(".examples-grid a").evaluateAll((anchors) =>
       anchors.map((anchor) => [anchor.querySelector("h3").textContent, anchor.href]),
     );
+    const galleryPresets = editorExamples.filter(({ playgroundOnly }) => !playgroundOnly);
     assert.deepEqual(
       new Map(links),
-      new Map(editorExamples.map(({ id, label }) => {
+      new Map(galleryPresets.map(({ id, label }) => {
         const details = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
         details.searchParams.set("example", id);
         return [label, details.href];
       })),
     );
-    assert.equal(links.length, editorExamples.length);
+    assert.equal(links.length, galleryPresets.length);
     const images = await page.locator(".examples-grid img").evaluateAll(stills => stills.map(img => img.src));
     assert.equal(images.length, links.length);
     await Promise.all(images.map(async source => {

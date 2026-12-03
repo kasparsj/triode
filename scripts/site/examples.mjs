@@ -3,7 +3,7 @@ import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
 const repo = "https://github.com/kasparsj/triode";
 const presets = new Map(
-  editorExamples.map((preset) => [preset.id, preset]),
+  editorExamples.filter(({ playgroundOnly }) => !playgroundOnly).map((preset) => [preset.id, preset]),
 );
 const techniques = ["Geometry", "Textures", "Feedback", "Lines", "Points"];
 const entries = [

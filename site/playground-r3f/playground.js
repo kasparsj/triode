@@ -517,6 +517,7 @@ const loadExample = (exampleId, options = {}) => {
     : nextExample.code.trimStart();
   updateHighlight();
   els.exampleSelect.value = nextExample.id;
+  els.exampleDetails.hidden = nextExample.playgroundOnly === true;
   els.exampleDetails.href = editorExamples.includes(nextExample)
     ? "../examples/index.html?example=" + encodeURIComponent(nextExample.id)
     : "../legacy-playground/examples/index.html";
