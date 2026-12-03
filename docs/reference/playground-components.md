@@ -44,7 +44,7 @@ Each drawing takes a Hydra `position` signal and an optional `color` signal or T
 
 ### Path
 
-`<Path count={100} position={position} />` draws a single ordered path. `count` defaults to `10`. An open path samples both ends. With `closed` it samples a periodic interval and joins the last vertex to the first. An ordered `source` from `samples()` supplies the coordinates, position, and color. Try opening and closing the path in [Shared Ring](https://kasparsj.github.io/triode/playground/index.html?example=shared-ring-jsx).
+`<Path count={100} position={position} />` draws a single ordered path. `count` defaults to `10`. When you use `count`, an open path samples both ends and a closed path samples a periodic interval. An ordered `source` from `samples()` supplies the coordinates, position, and color and uses that source’s `endpoint` setting. With either input, `closed` joins the last vertex to the first. Try opening and closing the path in [Shared Ring](https://kasparsj.github.io/triode/playground/index.html?example=shared-ring-jsx).
 
 ### Segments
 
