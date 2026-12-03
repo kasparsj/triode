@@ -1,5 +1,7 @@
 # Playground Guide
 
+See the [Playground Component Reference](reference/playground-components.md) for JSX components, props, and runnable presets.
+
 The generated site serves the JSX Playground at `playground/index.html`. It uses WebGPU when available and falls back to WebGL 2. If initialization or the device fails, the draft and Copy Link stay available. Use Reload renderer to retry with the current draft. Run and Alt+Enter apply the selection or current block. Ctrl+Enter applies the selection or physical line, and Ctrl+Shift+Enter applies the entire buffer. A blank line separates top-level blocks. Use `// @cue` to mark a boundary near incomplete JSX and `// @cue writes=o2,display` to declare destinations that the editor cannot infer.
 
 Typing and changing parameters update the draft and share link. Code and setup values such as `params.grid` take effect when the cue that reads them runs. The parameter status names values that are waiting for Run. To read a live value, declare `const spin = liveParam("spin", o2)` in the cue for `o2`. Call `spin()` from a frame callback or pass `spin` as a dynamic signal input. The reader follows its published cue. Changing the slider updates its live readers immediately. If another output uses the same value during setup, run that output’s cue to apply the change there. A link with inline code opens an unevaluated draft. Select a shipped example to run its complete cue. When switching away from an edited sketch, confirm the switch or keep editing. Use Back to return to the previous draft. Opening a sketch from Examples keeps the original editor tab available.
@@ -93,7 +95,7 @@ Open **Terrain Component Pilot** in Examples or the Playground. Two `<TerrainSur
 />
 ```
 
-The instance name keys its controls within the draft and scene output. A geometry factory changes the mesh shape while keeping those controls and inputs. Use declarative Three.js geometry with positions, normals, and normalized local UVs. The component displaces along local normals with the height texture's red channel and uses paint RGB for its opaque material. It flips V for managed render targets through the existing sampler. The scene owns the geometry and material. The input textures remain owned by their outputs in the same Playground session. [Terrain surface source](../site/playground-r3f/terrain-surface.jsx)
+The instance name keys its controls within the draft and scene output. A geometry factory changes the mesh shape while keeping those controls and inputs. Use declarative Three.js geometry with positions, normals, and normalized local UVs. The component displaces along local normals with the height texture's red channel and uses paint RGB for its opaque material. It flips V for managed render targets through the existing sampler. The scene owns the geometry and material. The input textures remain owned by their outputs in the same Playground session. [Terrain surface source](../site/playground-r3f/components/terrain-surface.jsx)
 
 ## Instanced Columns
 
@@ -101,7 +103,7 @@ Open [Instanced Columns](https://kasparsj.github.io/triode/playground/index.html
 
 `<ColumnField>` builds on `<Instances>` and keys its controls by the field name and the scene output. The default `centered` layout centers rows and spaces each axis by its box size. `fractional` uses `sqrt(count)` as the index width, with 0.02-unit cubes and steps. City uses this layout with its fixed height rule. `spaced` steps by 1.4 times the larger box dimension and offsets both axes by half the index width. If camera framing depends on the field size, pass the same field configuration to `columnFieldLayout(field, o0)` and to the JSX element in that cue.
 
-The `sample(x, z, { heightMin, heightMax, noiseScale })` callback returns a height multiplier or `{ height, color }`. A material goes inside the element, and `geometry={layout => ...}` can supply geometry using the layout's `box` dimensions. [ColumnField source](../site/playground-r3f/column-field.jsx)
+The `sample(x, z, { heightMin, heightMax, noiseScale })` callback returns a height multiplier or `{ height, color }`. A material goes inside the element, and `geometry={layout => ...}` can supply geometry using the layout's `box` dimensions. [ColumnField source](../site/playground-r3f/components/column-field.jsx)
 
 In the [Column Field Rehearsal](https://kasparsj.github.io/triode/playground/index.html?example=column-field-rehearsal-jsx), two fields each have their own scene and controls. The Compose cue layers both outputs through Hydra.
 
@@ -117,7 +119,7 @@ In Examples, look for the **Three.js adaptation** label on a sketch card. Its vi
 
 Live controls take effect while the preset runs. Run the containing cue for path, geometry or other pending setup changes. In Dynamic Water Geometry, click the preview, move with WASD or the arrow keys, and drag to turn. In Spline Extrusion, choose the closed Granny Knot or the open Pipe, set the tube segments and sides, and use Ride camera to follow the path. Run the tube cue to publish these selections. The ride loops on the knot and stops at the end of the pipe.
 
-In BufferGeometry Draw Range, change Link distance and the connection limit while the scene runs. `ParticleLinks` reuses fixed-size vertex buffers and calls `geometry.setDrawRange(0, used / 3)` each frame to draw the vertices written for the current links. [ParticleLinks source](../site/playground-r3f/particle-links.jsx)
+In BufferGeometry Draw Range, change Link distance and the connection limit while the scene runs. `ParticleLinks` reuses fixed-size vertex buffers and calls `geometry.setDrawRange(0, used / 3)` each frame to draw the vertices written for the current links. [ParticleLinks source](../site/playground-r3f/components/particle-links.jsx)
 
 Dynamic Instancing and Dynamic Water Geometry load their geometry and texture from the pinned upstream revision. An internet connection is required to load those two examples. The adapted example code retains the Three.js r157 MIT notice.
 

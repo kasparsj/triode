@@ -52,6 +52,24 @@ const entries = [
   ["spline-extrusion-jsx", "Geometry", "Orbit a tube or ride along an open pipe or a closed knot."],
 ];
 
+const componentGuides = {
+  "draw-range-jsx": {
+    source: "particle-links.jsx",
+    section: "particlelinks",
+    step: "Set Link distance to zero in the Playground, then raise it again. The links disappear and return while the particles keep moving.",
+  },
+  "instanced-columns-jsx": {
+    source: "column-field.jsx",
+    section: "columnfield",
+    step: "Choose City as the Height rule in the Playground. Place the caret on renderScene and choose Run, or press Ctrl+Shift+Enter to run the full buffer.",
+  },
+  "column-field-rehearsal-jsx": {
+    source: "column-field.jsx",
+    section: "columnfield",
+    step: "Change Ridge → Count in the Playground. Place the caret in the Ridge cue and choose Run or press Alt+Enter. Towers keeps playing.",
+  },
+};
+
 export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
   const { label, reference, referenceCredit } = presets.get(id) ?? {};
   if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
@@ -60,13 +78,11 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
     : id === "feedback-kaleid"
       ? "site/playground/examples.js"
       : "site/playground-r3f/example-ports.js";
-  if (id === "terrain-component-pilot-jsx") source = "site/playground-r3f/terrain-surface.jsx";
-  if (id === "instanced-columns-jsx" || id === "column-field-rehearsal-jsx") {
-    source = "site/playground-r3f/column-field.jsx";
-  }
+  if (id === "terrain-component-pilot-jsx") source = "site/playground-r3f/components/terrain-surface.jsx";
   const hosted = { mandelbrot: mandelbrotSketchUrl, "texture-layout": textureLayoutSketchUrl }[id];
   return {
     id, label, technique, description, archive, source, reference, referenceCredit, hosted,
+    componentGuide: componentGuides[id],
     kind: ["feedback-kaleid", "mandelbrot"].includes(id) ? "Hydra" : "JSX",
     image: hosted ? `${hosted}preview.webp` : `assets/examples/${id}.webp`,
   };
@@ -97,7 +113,9 @@ export function renderExampleCards({ base = "", entries = exampleCatalog, source
   return entries.map((entry) => `
     <article class="sketch-card" data-sketch="${escapeHtml(entry.id)}" data-technique="${escapeHtml(entry.technique)}"${sourceTreeUrl
       ? ` data-source="${escapeHtml(sourceHref(sourceTreeUrl, entry.source))}"`
-      : ""}${entry.reference ? ` data-reference="${escapeHtml(threejsExampleSource(entry.reference))}"` : ""}${entry.referenceCredit ? ` data-reference-credit="${escapeHtml(entry.referenceCredit)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}${entry.hosted ? ` data-hosted="${escapeHtml(entry.hosted)}"` : ""}>
+      : ""}${entry.reference ? ` data-reference="${escapeHtml(threejsExampleSource(entry.reference))}"` : ""}${entry.referenceCredit ? ` data-reference-credit="${escapeHtml(entry.referenceCredit)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}${entry.hosted ? ` data-hosted="${escapeHtml(entry.hosted)}"` : ""}${sourceTreeUrl && entry.componentGuide
+      ? ` data-component-source="${escapeHtml(sourceHref(sourceTreeUrl, `site/playground-r3f/components/${entry.componentGuide.source}`))}" data-reproduction="${escapeHtml(entry.componentGuide.step)}" data-guide-section="${escapeHtml(entry.componentGuide.section)}"`
+      : ""}>
       <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}"${entry.reference ? ` aria-describedby="sketch-origin-${escapeHtml(entry.id)}"` : ""}>
         <img alt="" src="${escapeHtml(entry.hosted ? entry.image : base + entry.image)}" width="543" height="411" loading="lazy" decoding="async">
         <h3 id="sketch-title-${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</h3>
@@ -181,6 +199,9 @@ export function renderExamples({ sourceTreeUrl }) {
                    aria-describedby="sketch-editor-note">Open in Playground</a>
                 <span class="sketch-editor-note" id="sketch-editor-note">Opens in a new tab.</span>
                 <button class="gallery-quiet sketch-copy-short" type="button" data-copy-link>Copy link</button>
+                <button class="gallery-quiet" type="button" data-copy-cue hidden>Copy cue</button>
+                <a class="gallery-quiet" data-component-source-link hidden>View component source</a>
+                <span class="sketch-cue-status" data-copy-cue-status role="status"></span>
                 <div class="sketch-attribution" hidden>
                   <p>Adapted from Three.js r157 · © 2010–2023 three.js authors<span data-reference-credit></span></p>
                   <a class="gallery-quiet" data-reference-link>Original Three.js source</a>
@@ -195,8 +216,8 @@ export function renderExamples({ sourceTreeUrl }) {
             </section>
             <section class="gallery-panel sketch-learn">
               <h2>Learn how it works</h2>
-              <p>Start with a Hydra signal and route it onto a Three.js scene.</p>
-              <a class="gallery-quiet" href="../docs/getting-started/quickstart.html">Read the quickstart</a>
+              <p data-learning-step>Start with a Hydra signal and route it onto a Three.js scene.</p>
+              <a class="gallery-quiet" data-learning-link href="../docs/getting-started/quickstart.html">Read the quickstart</a>
             </section>
             <section class="gallery-panel sketch-original" hidden>
               <h2>Original demo</h2>

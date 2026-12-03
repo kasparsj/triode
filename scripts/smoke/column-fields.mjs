@@ -124,8 +124,10 @@ export async function checkColumnFields(browser, baseUrl, {
       const canvas = gallery.locator('.sketch-stage[data-preview-state="playing"] canvas');
       await canvas.waitFor();
       galleryBackends.push(await canvas.evaluate(element => window.columnCanvasBackend(element)));
-      assert.match(await gallery.getByRole("link", { name: "View source" }).getAttribute("href"),
-        /\/site\/playground-r3f\/column-field\.jsx$/);
+      assert.match(await gallery.getByRole("link", { name: "View source", exact: true }).getAttribute("href"),
+        /\/site\/playground-r3f\/example-ports\.js$/);
+      assert.match(await gallery.getByRole("link", { name: "View component source" }).getAttribute("href"),
+        /\/site\/playground-r3f\/components\/column-field\.jsx$/);
       assert.equal(new URL(await gallery.getByRole("link", { name: "Open in Playground" })
         .evaluate(link => link.href)).searchParams.get("example"), id);
     }
@@ -175,7 +177,13 @@ export async function checkColumnFields(browser, baseUrl, {
     await value("Columns", "count").fill("700");
     await look.selectOption("1");
     assert.equal((await snapshot()).fields.Columns.camera.ortho, true);
-    const city = (await run()).fields.Columns;
+    const previous = await status.textContent();
+    const sceneStart = (await editor.inputValue()).indexOf("renderScene(");
+    assert.ok(sceneStart >= 0);
+    await editor.evaluate((input, start) => input.setSelectionRange(start, start), sceneStart);
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await waitForCueStatus(page, previous);
+    const city = (await snapshot()).fields.Columns;
     assert.equal(city.count, 700);
     assert.equal(city.box.height, 0.02);
     assert.ok(Math.abs(city.first[12] + Math.sqrt(700) * 0.01) < 1e-6);

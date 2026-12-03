@@ -897,7 +897,29 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
   const source = viewer.getByRole("link", { name: "Original Three.js source" });
   const license = viewer.getByRole("link", { name: "MIT license" });
   const origin = "Three.js adaptation";
+  const copyCue = viewer.getByRole("button", { name: "Copy cue", exact: true });
+  const cueStatus = viewer.getByRole("status").and(viewer.locator("[data-copy-cue-status]"));
+  const componentSource = viewer.getByRole("link", { name: "View component source" });
+  const componentReference = viewer.getByRole("link", { name: "Read the Playground component reference" });
+
+  async function checkComponentGuide(id, componentPath, section, step) {
+    await copyCue.waitFor();
+    assert.match(await componentSource.getAttribute("href"), componentPath);
+    assert.equal(await componentReference.getAttribute("href"), `../docs/reference/playground-components.html#${section}`);
+    assert.ok(await viewer.getByText(step).isVisible());
+    assert.equal(await cueStatus.textContent(), "", "The empty clipboard status remains in the accessibility tree");
+    await copyCue.click();
+    await cueStatus.filter({ hasText: "select all the editor text, and paste to replace it" }).waitFor();
+    assert.equal(await page.evaluate(() => window.copiedGalleryCue),
+      editorExamples.find(example => example.id === id).code.trimStart());
+  }
+
   try {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { async writeText(text) { window.copiedGalleryCue = text; } },
+      });
+    });
     const url = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
     await page.goto(url.href);
     const entries = await cards.evaluateAll(elements => elements.map(card => ({
@@ -920,6 +942,16 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
     await viewer.locator(".sketch-origin").waitFor();
     assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_buffergeometry_drawrange.html");
     assert.match(await viewer.locator(".sketch-attribution").innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
+    await checkComponentGuide("draw-range-jsx", /\/components\/particle-links\.jsx$/, "particlelinks",
+      /Set Link distance to zero in the Playground/);
+    assert.match(await viewer.getByRole("link", { name: "View source", exact: true }).getAttribute("href"),
+      /\/threejs\/draw-range\.js$/);
+    const referencePage = await page.request.get(await componentReference.evaluate(link => link.href));
+    assert.equal(referencePage.status(), 200);
+    const referenceHtml = await referencePage.text();
+    assert.match(referenceHtml, /id="particlelinks"/);
+    const componentHref = await componentSource.getAttribute("href");
+    assert.ok(referenceHtml.includes(`href="${componentHref}"`), "Docs and gallery links use the same source revision");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goBack();
@@ -936,12 +968,26 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
     assert.match(await notice.text(), /Copyright © 2010-2023 three\.js authors/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
-    url.searchParams.set("example", texturedBoxId);
+    url.searchParams.set("example", "column-field-rehearsal-jsx");
     await page.goto(url.href);
+    await checkComponentGuide("column-field-rehearsal-jsx", /\/components\/column-field\.jsx$/, "columnfield",
+      /Change Ridge → Count in the Playground.*Ridge cue and choose Run.*Alt\+Enter/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+    await page.getByRole("link", { name: "Back to Examples" }).click();
+    await page.getByRole("link", { name: "Instanced Columns", exact: true }).click();
+    await checkComponentGuide("instanced-columns-jsx", /\/components\/column-field\.jsx$/, "columnfield",
+      /Choose City as the Height rule in the Playground.*renderScene and choose Run.*Ctrl\+Shift\+Enter/);
+
+    await page.getByRole("link", { name: "Back to Examples" }).click();
+    await page.getByRole("link", { name: "Textured Box", exact: true }).click();
     await viewer.getByRole("heading", { name: "Textured Box", exact: true }).waitFor();
     assert.equal(await viewer.locator(".sketch-origin").count(), 0);
     assert.equal(await viewer.locator(".sketch-attribution").isVisible(), false);
-    console.log("Examples gallery attribution passed (all cards, search, desktop and mobile viewers)");
+    assert.equal(await copyCue.isVisible(), false);
+    assert.equal(await componentSource.isVisible(), false);
+    assert.ok(await viewer.getByRole("link", { name: "Read the quickstart" }).isVisible());
+    console.log("Examples gallery attribution and component guides passed (desktop and mobile viewers)");
   } finally {
     await page.close();
   }
@@ -1525,6 +1571,7 @@ const checkParticleLinks = async (browser, baseUrl) => {
         };
         const output = runtime.o[0];
         const group = () => output.passes[0]?.scene?.getObjectByName("particle-links");
+        window.readParticleOutputPasses = () => runtime.o.map(output => output.passes.length);
         window.readParticleLinks = checkLimit => {
           tick(0);
           const scene = group();
@@ -1634,6 +1681,30 @@ const checkParticleLinks = async (browser, baseUrl) => {
     page.on("dialog", dialog => dialog.accept());
     const switched = await retire(() => page.locator("#example-select").selectOption("textured-box-jsx"));
     assert.equal(await read(), null);
+
+    const savedDrawRange = editorExamples.find(({ id }) => id === "draw-range-jsx").previousCode.trimStart();
+    const outputPasses = () => page.evaluate(() => window.readParticleOutputPasses());
+    const picker = page.locator("#example-select");
+    for (const [savedSource, expectedPasses] of [
+      [savedDrawRange, [1, 0, 0, 0]],
+      [savedDrawRange + "\n// My edited cue\n", [1, 1, 1, 0]],
+    ]) {
+      const url = selectedBackend(new URL(`${baseUrl}/playground/index.html?example=draw-range-jsx`));
+      url.searchParams.set("code", savedSource);
+      await page.goto(url.href);
+      await waitForCueStatus(page, "", "Shared sketch loaded");
+      await picker.selectOption("column-field-rehearsal-jsx");
+      await waitForCueStatus(page, "");
+      assert.deepEqual(await outputPasses(), [1, 1, 1, 0]);
+
+      await page.goBack();
+      await waitForCueStatus(page, "", "Shared sketch loaded");
+      assert.equal(await editor.inputValue(), savedSource);
+      await run();
+      await waitForCueStatus(page, "");
+      assert.deepEqual(await outputPasses(), expectedPasses);
+    }
+
     assert.deepEqual(errors, [], errors.join("\n"));
     console.log(JSON.stringify({ rendering: initial.rendering, score: "particle links", maxDegree: limited.maxDegree,
       counts: [initial.count, empty.result.count, full.result.count],

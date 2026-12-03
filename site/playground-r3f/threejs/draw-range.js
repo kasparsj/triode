@@ -1,17 +1,5 @@
-export const drawRange = {
-  id: "draw-range-jsx",
-  label: "BufferGeometry Draw Range",
-  reference: "webgl_buffergeometry_drawrange.html",
-  referenceCredit: "fernandojsg",
-  params: [
-    { name: "count", label: "Particles", min: 0, max: 1000, step: 1, value: 500 },
-    { name: "distance", label: "Link distance", min: 0, max: 3, step: 0.1, value: 1.5 },
-    { name: "limit", label: "Limit connections", min: 0, max: 1, step: 1, value: 0 },
-    { name: "maxConnections", label: "Connections per particle", min: 0, max: 30, step: 1, value: 20 },
-    { name: "dots", label: "Show dots", min: 0, max: 1, step: 1, value: 1 },
-    { name: "lines", label: "Show links", min: 0, max: 1, step: 1, value: 1 },
-  ],
-  code: `
+// Shared links can contain this exact stock cue from before the component moved.
+const previousCode = `
 // Three.js r157 · webgl_buffergeometry_drawrange
 const linkDistance = liveParam("distance", o0);
 const limitLinks = liveParam("limit", o0);
@@ -26,5 +14,24 @@ renderScene(
 );
 
 render(o0);
-`,
+`;
+
+export const drawRange = {
+  id: "draw-range-jsx",
+  label: "BufferGeometry Draw Range",
+  reference: "webgl_buffergeometry_drawrange.html",
+  referenceCredit: "fernandojsg",
+  params: [
+    { name: "count", label: "Particles", min: 0, max: 1000, step: 1, value: 500 },
+    { name: "distance", label: "Link distance", min: 0, max: 3, step: 0.1, value: 1.5 },
+    { name: "limit", label: "Limit connections", min: 0, max: 1, step: 1, value: 0 },
+    { name: "maxConnections", label: "Connections per particle", min: 0, max: 30, step: 1, value: 20 },
+    { name: "dots", label: "Show dots", min: 0, max: 1, step: 1, value: 1 },
+    { name: "lines", label: "Show links", min: 0, max: 1, step: 1, value: 1 },
+  ],
+  code: previousCode.replace(
+    "site/playground-r3f/particle-links.jsx",
+    "site/playground-r3f/components/particle-links.jsx",
+  ),
+  previousCode,
 };

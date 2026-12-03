@@ -52,7 +52,7 @@ Load the distribution in a browser and run a Hydra-style synth:
 
 For browser bundlers, import `Triode` from `triode` and call the same functions on `triode.synth`. Use `makeGlobal: false` when embedding in a host application.
 
-For JSX scenes and live texture routing, see the [Playground guide](./docs/playground.md) and [scene examples](./examples/README.md). Imperative 3D sketches run on the pinned d8a4d2c archive.
+For JSX scenes and live texture routing, see the [Playground guide](./docs/playground.md), [component reference](./docs/reference/playground-components.md), and [examples index](./docs/reference/examples-index.md).
 
 #### Vite note
 

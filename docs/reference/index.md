@@ -4,6 +4,8 @@
 
 - [API Reference Overview](../api/index.md)
 - [Generated API Reference](../api.md)
+- [Core Materials](../api/materials.md)
+- [Playground Component Reference](./playground-components.md)
 - [Parameter Reference Tables](./parameter-reference.md)
 - [Semantic Clarifications](./semantic-clarifications.md)
 
