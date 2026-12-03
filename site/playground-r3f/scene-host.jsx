@@ -22,6 +22,7 @@ import { createCueParameters } from './cue-parameters.js';
 import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
+import { createParticleLinks } from './particle-links.jsx';
 import { createSuzanneAsset } from './suzanne-asset.js';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 import { connectWalkCamera } from './walk-camera.js';
@@ -149,6 +150,7 @@ export async function createSceneHost(runtime, onError) {
   const liveParameters = createCueParameters();
   const pointer = createCuePointer(renderer.domElement);
   const writeInstances = createInstanceWriter();
+  const ParticleLinks = createParticleLinks(useCueFrame);
   const suzanneAsset = createSuzanneAsset();
   const waiting = new Set();
   const sourceOwners = new Map();
@@ -756,7 +758,7 @@ export async function createSceneHost(runtime, onError) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
       useOutputTexture, HeightShadows,
-      Spin, PointerFollow, Stack, Circle, Place, Instances, writeInstances, samples: createSamples,
+      Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
     function claim(destination) {
       lease.claim(destination);

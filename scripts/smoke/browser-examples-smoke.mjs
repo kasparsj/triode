@@ -1473,6 +1473,140 @@ const checkDrawingCues = async (browser, baseUrl) => {
   }
 };
 
+const checkParticleLinks = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  const status = page.locator("#status");
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const read = (checkLimit = false) => page.evaluate(checkLimit => window.readParticleLinks(checkLimit), checkLimit);
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        const tick = runtime.tick.bind(runtime);
+        runtime.tick = () => {
+          if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
+        };
+        const output = runtime.o[0];
+        const group = () => output.passes[0]?.scene?.getObjectByName("particle-links");
+        window.readParticleLinks = checkLimit => {
+          tick(0);
+          const scene = group();
+          if (!scene) return null;
+          const [, dots, links] = scene.children;
+          const { start, count: vertices } = links.geometry.drawRange;
+          let maxDegree;
+          if (checkLimit) {
+            const endpoints = links.geometry.getAttribute("position").array;
+            const degrees = new Map();
+            for (let i = 0; i < vertices; i++) {
+              const offset = (start + i) * 3;
+              const point = endpoints.subarray(offset, offset + 3).join(",");
+              degrees.set(point, (degrees.get(point) ?? 0) + 1);
+            }
+            maxDegree = Math.max(0, ...degrees.values());
+          }
+          return { rendering: runtime.rendering, commit: host.inspect(output).commit,
+            count: dots.count, capacity: dots.material.positionNode.value.count, start, vertices, maxDegree,
+            dotsVisible: dots.visible, linksVisible: links.visible };
+        };
+        window.watchParticleDisposals = () => {
+          const [box, dots, links] = group().children;
+          const resources = {
+            boxGeometry: box.geometry, boxMaterial: box.material,
+            dotPositions: dots.material.positionNode.value, dotMaterial: dots.material,
+            linkGeometry: links.geometry, linkMaterial: links.material,
+          };
+          const disposals = Object.fromEntries(Object.keys(resources).map(name => [name, 0]));
+          for (const [name, resource] of Object.entries(resources)) {
+            resource.addEventListener("dispose", () => { disposals[name]++; });
+          }
+          window.readParticleDisposals = () => disposals;
+        };
+      };
+    });
+    await page.goto(selectedBackend(new URL(`${baseUrl}/playground/index.html?example=draw-range-jsx`)).href);
+    await waitForCueStatus(page, "");
+    const initial = await read();
+    checkRenderer(initial.rendering);
+    assert.equal(initial.count, 500);
+    assert.equal(initial.capacity, 1000);
+    assert.equal(initial.start, 0);
+    assert.ok(initial.vertices > 0);
+    assert.ok(initial.dotsVisible && initial.linksVisible);
+
+    const setLive = async (name, value, checkLimit = false) => {
+      await page.getByRole("slider", { name, exact: true }).fill(String(value));
+      assert.equal(await status.textContent(), "Parameters applied (live)");
+      const current = await read(checkLimit);
+      assert.equal(current.commit, initial.commit, `${name} updates without replacing the scene`);
+      assert.equal(current.start, 0);
+      return current;
+    };
+    assert.equal((await setLive("Link distance", 0)).vertices, 0);
+    assert.equal((await setLive("Link distance", 1.5)).vertices, initial.vertices);
+    assert.equal((await setLive("Connections per particle", 0)).vertices, initial.vertices);
+    assert.equal((await setLive("Limit connections", 1)).vertices, 0);
+    const limited = await setLive("Connections per particle", 2, true);
+    assert.ok(limited.vertices > 0 && limited.vertices < initial.vertices);
+    assert.equal(limited.maxDegree, 2);
+    assert.equal((await setLive("Show dots", 0)).dotsVisible, false);
+    const hidden = await setLive("Show links", 0);
+    assert.equal(hidden.linksVisible, false);
+    assert.equal(hidden.vertices, 0);
+    const shown = await setLive("Show links", 1);
+    assert.equal(shown.linksVisible, true);
+    assert.equal(shown.vertices, limited.vertices);
+    assert.equal((await setLive("Show dots", 1)).dotsVisible, true);
+
+    const retire = async (action) => {
+      const previous = await status.textContent();
+      await page.evaluate(() => window.watchParticleDisposals());
+      await action();
+      await waitForCueStatus(page, previous);
+      await page.waitForFunction(() => Object.values(window.readParticleDisposals()).every(count => count > 0),
+        null, { timeout: 5000 }).catch(async error => {
+        const disposals = await page.evaluate(() => window.readParticleDisposals());
+        throw new Error(`Particle retirement failed: ${JSON.stringify(disposals)}`, { cause: error });
+      });
+      const disposals = await page.evaluate(() => window.readParticleDisposals());
+      assert.ok(Object.values(disposals).every(count => count === 1), JSON.stringify(disposals));
+      return disposals;
+    };
+    const run = () => editor.press("Control+Shift+Enter");
+    const runCount = async (before, count) => {
+      await page.getByRole("slider", { name: "Particles", exact: true }).fill(String(count));
+      assert.equal(await page.locator('[data-parameter="count"]').getAttribute("data-parameter-state"), "pending");
+      assert.equal((await read()).count, before);
+      const disposals = await retire(run);
+      const result = await read();
+      assert.equal(result.count, count);
+      assert.equal(result.capacity, 1000);
+      return { result, disposals };
+    };
+    const empty = await runCount(initial.count, 0);
+    assert.equal(empty.result.dotsVisible, false);
+    assert.equal(empty.result.vertices, 0);
+    const full = await runCount(0, 1000);
+    assert.equal(full.result.dotsVisible, true);
+    assert.ok(full.result.vertices > 0);
+    const rerun = await retire(run);
+    const repeated = await read();
+    assert.notEqual(repeated.commit, full.result.commit);
+    assert.equal(repeated.vertices, full.result.vertices, "A rerun starts with the same seeded links");
+
+    page.on("dialog", dialog => dialog.accept());
+    const switched = await retire(() => page.locator("#example-select").selectOption("textured-box-jsx"));
+    assert.equal(await read(), null);
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(JSON.stringify({ rendering: initial.rendering, score: "particle links", maxDegree: limited.maxDegree,
+      counts: [initial.count, empty.result.count, full.result.count],
+      disposals: [empty.disposals, full.disposals, rerun, switched] }));
+  } finally {
+    await page.close();
+  }
+};
+
 const checkTextureCues = async (browser, baseUrl) => {
   const page = await browser.newPage();
   const errors = attachErrorCollectors(page, baseUrl);
@@ -1781,6 +1915,10 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
+    if (process.argv.includes("--particle-links-only")) {
+      await checkParticleLinks(browser, baseUrl);
+      return;
+    }
     if (process.argv.includes("--texture-cues-only")) {
       await checkTextureCues(browser, baseUrl);
       await checkFinalCues(browser, baseUrl);
@@ -1807,6 +1945,7 @@ const main = async () => {
     if (rehearsalOnly) return;
     await checkTrailSwitch(browser, baseUrl);
     await checkDrawingCues(browser, baseUrl);
+    await checkParticleLinks(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
     await checkFinalCues(browser, baseUrl);
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);

@@ -77,6 +77,8 @@ In Examples, look for the **Three.js adaptation** label on a sketch card. Its vi
 
 Live controls take effect while the preset runs. Run the containing cue for path, geometry or other pending setup changes. In Dynamic Water Geometry, click the preview, move with WASD or the arrow keys, and drag to turn. In Spline Extrusion, choose the closed Granny Knot or the open Pipe, set the tube segments and sides, and use Ride camera to follow the path. Run the tube cue to publish these selections. The ride loops on the knot and stops at the end of the pipe.
 
+In BufferGeometry Draw Range, change Link distance and the connection limit while the scene runs. `ParticleLinks` reuses fixed-size vertex buffers and calls `geometry.setDrawRange(0, used / 3)` each frame to draw the vertices written for the current links. [ParticleLinks source](../site/playground-r3f/particle-links.jsx)
+
 Dynamic Instancing and Dynamic Water Geometry load their geometry and texture from the pinned upstream revision. An internet connection is required to load those two examples. The adapted example code retains the Three.js r157 MIT notice.
 
 ## Locally pinned GLSL Playground
