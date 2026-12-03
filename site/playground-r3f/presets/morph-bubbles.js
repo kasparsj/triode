@@ -15,7 +15,7 @@ export const morphBubbles = {
 const count = Math.floor(params.count);
 const speed = liveParam("speed", o0);
 const width = liveParam("width", o0);
-const composite = liveParam("composite", o2);
+const composite = liveParam("composite", o3);
 const step = 1 / 60;
 const historySize = 40;
 const historyStride = 2;
@@ -32,7 +32,7 @@ const profiles = [
 const up = new THREE.Vector3(0, 1, 0);
 const across = new THREE.Vector3(1, 0, 0);
 const clamp = THREE.MathUtils.clamp;
-const stage = 0xfaf9f4;
+const stage = 0xfdfdfd;
 function growth(age) {
   return Math.min(1, age / 0.19) * Math.min(1, (1 - age) / 0.23);
 }
@@ -266,116 +266,142 @@ function makeSkinWriter(geometry) {
     accents.needsUpdate = true;
   };
 }
-function Bubbles() {
+// Both scene outputs read one simulation and the same orbit. Only the bead
+// scene advances time; the membrane scene reads the resulting geometry.
+const geometry = createSkin();
+const particles = makeParticles();
+const turbulence = new THREE.Vector3();
+const writeSkins = makeSkinWriter(geometry);
+let orbitCamera;
+let time = 0;
+let pending = 0;
+let lastWidth = null;
+particles.forEach((particle) => {
+  spawn(particle);
+  const steps = Math.floor(particle.lifetime * particle.stagger / step);
+  for (let i = 0; i < steps; i++) advance(particle, turbulence, (i - steps) * step);
+});
+function Beads() {
   const heads = React.useRef(null);
-  const state = React.useMemo(() => {
-    const geometry = createSkin();
-    const particles = makeParticles();
-    const turbulence = new THREE.Vector3();
-    // Stagger the initial lives on the grid with deterministic pre-roll.
-    particles.forEach((particle) => {
-      spawn(particle);
-      const steps = Math.floor(particle.lifetime * particle.stagger / step);
-      for (let i = 0; i < steps; i++) advance(particle, turbulence, (i - steps) * step);
-    });
-    return { geometry, particles, turbulence, writeSkins: makeSkinWriter(geometry), time: 0, pending: 0, lastWidth: null };
-  }, []);
-  React.useLayoutEffect(() => () => state.geometry.dispose(), [state]);
-  useFrame((_, delta) => {
-    state.pending += clamp(delta, 0, 0.1) * speed();
-    const moving = state.pending >= step;
-    while (state.pending >= step) {
-      state.pending -= step;
-      state.time += step;
-      for (const particle of state.particles) advance(particle, state.turbulence, state.time);
+  useFrame(({ camera }, delta) => {
+    orbitCamera = camera;
+    pending += clamp(delta, 0, 0.1) * speed();
+    const moving = pending >= step;
+    while (pending >= step) {
+      pending -= step;
+      time += step;
+      for (const particle of particles) advance(particle, turbulence, time);
     }
-    if (moving || state.lastWidth === null) {
+    if (moving || lastWidth === null) {
       writeInstances(heads.current, count, (instance, i) => {
-        const particle = state.particles[i];
+        const particle = particles[i];
         instance.position.copy(particle.position);
         instance.scale.setScalar(0.012 + particle.radius * growth(particle.age / particle.lifetime));
       });
     }
     const skinWidth = width();
-    if (moving || skinWidth !== state.lastWidth) {
-      state.writeSkins(state.particles, skinWidth);
-      state.lastWidth = skinWidth;
+    if (moving || skinWidth !== lastWidth) {
+      writeSkins(particles, skinWidth);
+      lastWidth = skinWidth;
     }
   });
-  const grazing = TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.positionViewDirection)));
-  const accents = TSL.attribute("skinAccents", "vec2");
-  const rim = grazing.pow(5.5).mul(0.53);
-  const emerald = TSL.smoothstep(0.20, 0.62, accents.x);
-  const crest = TSL.mix(TSL.vec3(0.02, 0.65, 0.74), TSL.vec3(0.035, 0.26, 0.85), accents.y);
-  const pigment = TSL.mix(crest, TSL.vec3(0.005, 0.47, 0.055), emerald);
-  const opacity = TSL.max(rim, emerald.mul(0.90)).add(0.006);
-  return <>
-    <instancedMesh ref={heads} args={[undefined, undefined, count]}>
-      <sphereGeometry args={[1, 20, 12]} />
-      <meshStandardNodeMaterial color={0x090d0d} roughness={0.23} metalness={0.08} />
-    </instancedMesh>
-    <mesh frustumCulled={false}>
-      <primitive attach="geometry" object={state.geometry} />
-      <nodeMaterial side={THREE.DoubleSide} transparent depthWrite={false}
-        fragmentNode={TSL.vec4(pigment, opacity)} />
-    </mesh>
-  </>;
+  return <instancedMesh ref={heads} args={[undefined, undefined, count]}>
+    <sphereGeometry args={[1, 20, 12]} />
+    <meshBasicNodeMaterial color={0xffffff} />
+  </instancedMesh>;
 }
-// o0 holds the orbitable scene, o1 the edge and highlight masks, o2 the composite.
-renderScene(<>
-  <color attach="background" args={[stage]} />
-  <ambientLight intensity={0.46} />
-  <directionalLight position={[4, 6, 3]} color={0xeaffff} intensity={3.1} />
-  <directionalLight position={[-5, 2, -3]} color={0x99f4d0} intensity={1.6} />
-  <Bubbles />
-</>, o0, { cameraPosition: [4.9, 3.2, 7.0], fov: 39, controls: true, clearAlpha: 1 });
+function Membranes() {
+  React.useLayoutEffect(() => () => geometry.dispose(), []);
+  useFrame(({ camera }) => {
+    if (!orbitCamera) return;
+    camera.position.copy(orbitCamera.position);
+    camera.quaternion.copy(orbitCamera.quaternion);
+    camera.projectionMatrix.copy(orbitCamera.projectionMatrix);
+    camera.projectionMatrixInverse.copy(orbitCamera.projectionMatrixInverse);
+  });
+  const facing = TSL.abs(TSL.dot(TSL.normalView, TSL.positionViewDirection));
+  const grazing = TSL.oneMinus(facing);
+  const accents = TSL.attribute("skinAccents", "vec2");
+  const pool = TSL.smoothstep(0.13, 0.52, accents.x);
+  const contour = grazing.pow(4.5);
+  const key = TSL.abs(TSL.dot(TSL.normalView, TSL.normalize(TSL.vec3(-0.4, 0.7, 0.6))));
+  // This is the light on the transparent surface input. Inversion turns
+  // its magenta and warm highlights into green and blue-green pools.
+  const rim = TSL.mix(TSL.vec3(0.76, 0.40, 0.27), TSL.vec3(0.73, 0.58, 0.22), accents.y);
+  const lit = TSL.mix(rim, TSL.vec3(0.96, 0.30, 0.88), pool).mul(key.mul(0.38).add(0.62));
+  const alpha = contour.mul(0.46).add(pool.mul(0.58)).add(0.012).clamp();
+  return <mesh frustumCulled={false}>
+    <primitive attach="geometry" object={geometry} />
+    <nodeMaterial side={THREE.DoubleSide} transparent depthWrite={false}
+      fragmentNode={TSL.vec4(lit, alpha)} />
+  </mesh>;
+}
+const view = { cameraPosition: [4.9, 3.2, 7.0], fov: 39, clearAlpha: 0 };
+renderScene(<Beads />, o0, { ...view, controls: true });
+renderScene(<Membranes />, o1, view);
+
+const blurOffsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+function blur(sample, uv, radius) {
+  let sum = sample(uv).mul(0.24);
+  for (const [x, y] of blurOffsets) {
+    sum = sum.add(sample(uv.add(radius.mul(TSL.vec2(x, y)))).mul(x && y ? 0.07 : 0.12));
+  }
+  return sum;
+}
+const luminance = (rgb) => TSL.dot(rgb, TSL.vec3(0.2126, 0.7152, 0.0722));
 setFunction({
-  name: "morphBubbleMasks",
+  name: "morphBubbleJoin",
   type: "src",
-  inputs: [{ name: "scene", type: "sampler2D" }],
-  node: (uv, scene, { resolution }) => {
-    const pixel = TSL.vec2(1).div(resolution);
-    const dx = TSL.vec2(pixel.x, 0);
-    const dy = TSL.vec2(0, pixel.y);
-    const base = scene(uv).rgb;
-    const left = scene(uv.sub(dx)).rgb;
-    const right = scene(uv.add(dx)).rgb;
-    const down = scene(uv.sub(dy)).rgb;
-    const up = scene(uv.add(dy)).rgb;
-    const edge = TSL.length(TSL.abs(right.sub(left)).add(TSL.abs(up.sub(down))));
-    const luma = TSL.vec3(0.2126, 0.7152, 0.0722);
-    const brightness = TSL.dot(base, luma);
-    const chroma = TSL.max(base.g, base.b).sub(base.r);
-    const offStage = TSL.smoothstep(0.08, 0.28, TSL.distance(base, TSL.color(stage)));
-    const highlight = TSL.smoothstep(0.10, 0.42, chroma)
-      .mul(TSL.smoothstep(0.10, 0.40, brightness), offStage);
-    return TSL.vec4(TSL.smoothstep(0.08, 0.62, edge).mul(offStage), highlight, 0, 1);
+  inputs: [
+    { name: "beads", type: "sampler2D" },
+    { name: "surface", type: "sampler2D" },
+  ],
+  node: (uv, beads, surface, { resolution }) => {
+    const beadLight = beads(uv).r.mul(0.86)
+      .add(blur((p) => beads(p).r, uv, TSL.vec2(3.2).div(resolution)).mul(0.72));
+    return TSL.vec4(surface(uv).rgb.mul(1.2).add(beadLight), 1);
   },
 });
-morphBubbleMasks(o0).out(o1);
+morphBubbleJoin(o0, o1).out(o2);
 setFunction({
   name: "morphBubbleComposite",
   type: "src",
   inputs: [
-    { name: "scene", type: "sampler2D" },
-    { name: "masks", type: "sampler2D" },
+    { name: "beads", type: "sampler2D" },
+    { name: "surface", type: "sampler2D" },
+    { name: "joined", type: "sampler2D" },
+    { name: "amount", type: "float" },
   ],
-  node: (uv, scene, masks, { resolution }) => {
-    const base = scene(uv).rgb;
-    const mask = masks(uv);
-    // Keep fine contours local and bloom the colored pools independently.
-    const grade = base.mul(TSL.mix(TSL.vec3(1), TSL.vec3(0.75, 0.94, 0.96), mask.r));
-    const pixel = TSL.vec2(2.5).div(resolution);
-    let bloom = mask.g.mul(0.20);
-    for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
-      const weight = x && y ? 0.075 : 0.125;
-      bloom = bloom.add(masks(uv.add(pixel.mul(TSL.vec2(x, y)))).g.mul(weight));
-    }
-    const color = grade.add(TSL.vec3(0.09, 0.47, 0.32).mul(bloom, 0.24));
-    return TSL.vec4(TSL.clamp(color, 0, 1), 1);
+  node: (uv, beads, surface, joined, amount, { resolution }) => {
+    const pixel = TSL.vec2(1).div(resolution);
+    const dx = TSL.vec2(pixel.x, 0);
+    const dy = TSL.vec2(0, pixel.y);
+    const white = TSL.color(stage);
+    const grade = (density) => TSL.oneMinus(density.clamp()).pow(1.38).mul(white);
+    const edge = (p) => {
+      const horizontal = surface(p.add(dx)).rgb.sub(surface(p.sub(dx)).rgb);
+      const vertical = surface(p.add(dy)).rgb.sub(surface(p.sub(dy)).rgb);
+      return TSL.length(TSL.abs(horizontal).add(TSL.abs(vertical)));
+    };
+    const lighter = (p) => {
+      const density = joined(p).rgb;
+      const base = grade(density);
+      const contour = base.add(TSL.vec3(0.45, 0.76, 0.73).mul(
+        edge(p).mul(0.40), TSL.oneMinus(beads(p).r), TSL.oneMinus(base),
+      )).min(white);
+      return luminance(contour).greaterThan(luminance(base)).select(contour, base);
+    };
+    const base = lighter(uv);
+    const soft = blur((p) => grade(joined(p).rgb), uv, pixel.mul(2.4));
+    const multiply = base.mul(soft, 2);
+    const screen = TSL.oneMinus(TSL.oneMinus(base).mul(TSL.oneMinus(soft), 2));
+    const hardLight = TSL.mix(multiply, screen, TSL.step(TSL.vec3(0.5), soft));
+    const color = TSL.mix(base, hardLight.min(white), 0.34);
+    const raw = surface(uv).rgb.add(beads(uv).r).add(TSL.vec3(0.024, 0.033, 0.039)).clamp();
+    return TSL.vec4(TSL.mix(raw, color, amount), 1);
   },
 });
-src(o0).blend(morphBubbleComposite(o0, o1), composite).out(o2);
-render(o2);
+morphBubbleComposite(o0, o1, o2, composite).out(o3);
+render(o3);
 `,
 };
