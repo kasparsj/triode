@@ -164,6 +164,7 @@ function makeSkinWriter(geometry) {
   const radii = new Float32Array(rings);
   const sampledAges = new Float32Array(rings);
   const distances = new Float32Array(historySize + 1);
+  const mapping = { segments: new Uint16Array(rings), fractions: new Float64Array(rings) };
   const head = { x: 0, y: 0, z: 0, scale: 0, age: 0 };
   const circle = Array.from({ length: sides }, (_, i) => {
     const angle = 2 * Math.PI * i / sides;
@@ -175,7 +176,7 @@ function makeSkinWriter(geometry) {
     saveSample(head, particle);
     const history = (i) => i === 0 ? head
       : particle.history[(particle.newest - i + 1 + historySize) % historySize];
-    const { length } = resamplePolyline(particle.size + 1, history, points, distances);
+    const { length } = resamplePolyline(particle.size + 1, history, points, distances, mapping);
     const start = id * verticesPerSkin;
     if (length < 0.001) {
       // No previous life contributes vertices or attributes to this slot.
@@ -189,17 +190,14 @@ function makeSkinWriter(geometry) {
     }
     const lastRing = rings - 1;
     const maturity = Math.min(1, length / 0.45);
-    let segment = 1;
     for (let ring = 0; ring < rings; ring++) {
       const u = ring / lastRing;
-      const target = length * ring / lastRing;
-      while (segment < particle.size && distances[segment] < target) segment++;
-      const span = distances[segment] - distances[segment - 1];
-      const t = span > 0 ? (target - distances[segment - 1]) / span : 0;
-      const a = history(segment - 1);
-      const b = history(segment);
+      const segment = mapping.segments[ring];
+      const t = mapping.fractions[ring];
+      const a = history(segment);
+      const b = history(segment + 1);
       const scale = THREE.MathUtils.lerp(a.scale, b.scale, t);
-      sampledAges[ring] = ring === lastRing ? history(particle.size).age : THREE.MathUtils.lerp(a.age, b.age, t);
+      sampledAges[ring] = THREE.MathUtils.lerp(a.age, b.age, t);
       // The product of normalized distances closes both ends of a YZ section sweep.
       radii[ring] = 9 * u * (1 - u) * scale * skinWidth * maturity;
     }
