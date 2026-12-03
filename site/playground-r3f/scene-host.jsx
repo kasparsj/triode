@@ -140,6 +140,7 @@ export async function createSceneHost(runtime, onError) {
   const cameras = new Map();
   let store;
   let generation = 0;
+  let pointsWaveRetiredThrough = 0;
   let publication = 0;
   let historyVersion = 0;
   let deferredControlsDelta = 0;
@@ -306,7 +307,7 @@ export async function createSceneHost(runtime, onError) {
         || !Number.isInteger(side) || side <= 0) {
         throw new TypeError('Expected a new Points Waves phase uniform and a positive integer grid side');
       }
-      candidate.pointsWave = { phase, side, scope: job.pointsWaveScope };
+      candidate.pointsWave = { phase, side, scope: job.pointsWaveScope, order: job.order };
     }
     const previous = published?.options;
     const previousPosition = previous?.cameraPosition;
@@ -976,11 +977,20 @@ export async function createSceneHost(runtime, onError) {
     job.reject(cueError(error, 'Draw'));
   }
 
-  function canRetire({ output, owner, passes, pointsWaveScope }) {
-    // A marked Points Waves continuation remains owned after replacing its scene pass.
-    const sameWave = pointsWaveScope && committed.get(output)?.pointsWave?.scope === pointsWaveScope;
+  function canRetire({ output, owner, passes }) {
     return presetOwners.get(output) === owner &&
-      (output.passes === passes || owner.retireOnPresetSwitch || sameWave);
+      (output.passes === passes || owner.retireOnPresetSwitch);
+  }
+
+  function* retiringOutputs(job) {
+    for (const retirement of job.retiredOutputs ?? []) {
+      if (canRetire(retirement)) yield retirement.output;
+    }
+    if (!job.disjointPointsWaveSwitch) return;
+    const output = runtime.o[0];
+    const wave = committed.get(output)?.pointsWave;
+    // A pending first wave can become the owner after switch preparation.
+    if (wave && wave.order < job.order && presetOwners.get(output) === pointsWaves) yield output;
   }
 
   function validate(job, delta) {
@@ -992,7 +1002,7 @@ export async function createSceneHost(runtime, onError) {
     const trail = job.resetTrailHistory && job.display?.output;
     // This is the last draft that actually wrote the output, including late cues after navigation.
     job.resetHistory = historyEntries.has(trail) && historyEntries.get(trail) !== job.draftEntry ? trail : undefined;
-    const retiring = new Set((job.retiredOutputs ?? []).filter(canRetire).map(({ output }) => output));
+    const retiring = new Set(retiringOutputs(job));
     job.feedback = planFeedbackSeeds(feedbackSources, job.graphs, retiring);
     let validation;
     drawingJob = job;
@@ -1041,10 +1051,8 @@ export async function createSceneHost(runtime, onError) {
       }
     }
     const pointsWaveScope = preset === pointsWaves ? paramScope : undefined;
-    const waveOutput = runtime.o[0];
-    const continuesPointsWave = pointsWaveScope && presetOwners.get(waveOutput) === preset
-      && committed.get(waveOutput)?.pointsWave?.scope === pointsWaveScope;
     const job = {
+      order: ++generation,
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(), heightRules: new Map(),
       targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
       liveReaders: new Map(), params, paramScope, pointsWaveScope,
@@ -1109,7 +1117,6 @@ export async function createSceneHost(runtime, onError) {
           // A Points Waves scene block owns its output even when run without the display cue.
           if (!ownsOutput && !candidate?.pointsWave) continue;
           graph.preset = preset;
-          if (candidate?.pointsWave && continuesPointsWave) graph.continuingPreset = preset;
           const previousPreset = candidate && getCamera(output).preset;
           if (candidate && previousPreset !== undefined && preset !== previousPreset
             && (previousPreset === null || preset.reference || previousPreset.reference)) {
@@ -1122,12 +1129,12 @@ export async function createSceneHost(runtime, onError) {
           }
         }
         if (publishesPreset && replacePreset) {
+          job.disjointPointsWaveSwitch = preset !== pointsWaves && !job.graphs.has(runtime.o[0]);
           job.retiredOutputs = [...presetOwners].filter(([output, owner]) =>
             !job.graphs.has(output) && owner !== preset &&
+            !committed.get(output)?.pointsWave &&
             (owner.reference || preset.reference || owner.retireOnPresetSwitch))
-            .map(([output, owner]) => ({
-              output, owner, passes: output.passes, pointsWaveScope: committed.get(output)?.pointsWave?.scope,
-            }));
+            .map(([output, owner]) => ({ output, owner, passes: output.passes }));
         }
         const candidates = [...job.graphs.values()].flatMap(({ candidate }) => candidate ? [candidate] : []);
         for (const candidate of candidates) mounted.set(candidate.id, candidate);
@@ -1204,16 +1211,18 @@ export async function createSceneHost(runtime, onError) {
       if (!candidate) continue;
       if (candidate.error) throw candidate.error;
       if (continuingPreset && presetOwners.get(output) !== continuingPreset) {
-        const label = candidate.pointsWave ? 'Points Waves' : 'motion';
-        throw new Error('The previous ' + label + ' preset was replaced');
+        throw new Error('The previous motion preset was replaced');
       }
       const previous = committed.get(output);
       const wave = candidate.pointsWave;
-      if (wave && !job.frame) {
-        const prior = previous?.pointsWave;
-        // Match the latest live phase before drawing scratch. An eligible frame keeps this sample.
-        job.retainsWavePhase = prior?.scope === wave.scope && prior.side === wave.side;
-        wave.phase.value = job.retainsWavePhase ? prior.phase.value : 0;
+      if (wave) {
+        if (wave.order < pointsWaveRetiredThrough) throw new Error('The previous Points Waves preset was replaced');
+        if (!job.frame) {
+          const prior = previous?.pointsWave;
+          // Match the latest live phase before drawing scratch. An eligible frame keeps this sample.
+          const compatible = prior?.scope === wave.scope && prior.side === wave.side;
+          wave.phase.value = compatible ? prior.phase.value : 0;
+        }
       }
       const motion = candidate.motion;
       if (motion) {
@@ -1238,9 +1247,10 @@ export async function createSceneHost(runtime, onError) {
   };
   runtime._drawOutputs = (delta) => {
     const staged = [...waiting].find(job => job.frame);
+    const stagedWave = staged?.graphs.get(runtime.o[0])?.candidate?.pointsWave;
     // Keep an eligible scratch frame and the live scene at the same pose and phase.
     // R3F catches up against the absolute synth time when advancement resumes.
-    const holdsStagedPose = (staged?.heightEdits.length || staged?.retainsWavePhase)
+    const holdsStagedPose = (staged?.heightEdits.length || stagedWave)
       && staged.historyVersion === historyVersion && (!staged.checkingFrame || staged.reserveFrame);
     deferredControlsDelta += delta;
     if (!holdsStagedPose) {
@@ -1357,10 +1367,7 @@ export async function createSceneHost(runtime, onError) {
       }
       if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
-    for (const retirement of job.retiredOutputs ?? []) {
-      // Leave independent outputs in place if they were republished during the switch.
-      if (!canRetire(retirement)) continue;
-      const { output } = retirement;
+    for (const output of retiringOutputs(job)) {
       const previous = committed.get(output);
       if (previous) remove(previous);
       committed.delete(output);
@@ -1401,6 +1408,7 @@ export async function createSceneHost(runtime, onError) {
       }
     }
     if (job.display) runtime.synth.render(job.display.output);
+    if (job.disjointPointsWaveSwitch) pointsWaveRetiredThrough = Math.max(pointsWaveRetiredThrough, job.order);
     job.finished = true;
     job.resolve(id);
     return true;

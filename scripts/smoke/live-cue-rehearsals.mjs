@@ -231,39 +231,49 @@ function logRehearsal(rehearsal, renderer, results) {
   console.log(JSON.stringify({ rehearsal, ...renderer, ...results }));
 }
 
-async function checkDelayedWaveValidation(
-  { page, probe, tick, playCue, waitForCommit, waitForError },
-  source,
-  resumed,
-) {
-  const arm = () => probe("startWaitingForWave");
-  const disarm = () => probe("stopWaitingForWave");
-  const release = (message) => probe("releaseWave", message);
-  const pending = async (attempt) => {
-    await page.waitForFunction(
-      (count) => window.liveCueProbe.pendingWave()?.attempt === count,
-      attempt,
-    );
-    return probe("pendingWave");
+function waveValidation({ page, probe }) {
+  return {
+    arm: () => probe("startWaitingForWave"),
+    disarm: () => probe("stopWaitingForWave"),
+    release: (message) => probe("releaseWave", message),
+    async pending(attempt) {
+      await page.waitForFunction(
+        (count) => window.liveCueProbe.pendingWave()?.attempt === count,
+        attempt,
+      );
+      return probe("pendingWave");
+    },
   };
-  const draft = source.replace("mul(0.37).sin()", "mul(0.43).sin()");
-  const latest = source.replace("mul(0.37).sin()", "mul(0.41).sin()");
+}
 
+async function checkReservedWaveFrame(
+  context,
+  validation,
+  start,
+  retainsPhase,
+) {
+  const { probe, tick, waitForCommit } = context;
+  const { arm, disarm, release, pending } = validation;
+  const before = await probe("wave");
   await arm();
-  await playCue(source, "const wave", { pending: true });
+  await start();
   const first = await pending(2);
-  checkPhase(first.phase, resumed.phase, "First staged phase");
+  checkPhase(
+    first.phase,
+    retainsPhase ? before.phase : 0,
+    "First staged phase",
+  );
   await tick(3);
   const advanced = await probe("wave");
-  assert.equal(advanced.pass, resumed.pass);
+  assert.equal(advanced.pass, before.pass);
   assert.notDeepEqual(
     advanced.camera,
-    resumed.camera,
+    before.camera,
     "The retained viewpoint keeps moving",
   );
   checkPhase(
     advanced.phase,
-    resumed.phase + 0.3,
+    before.phase + 0.3,
     "Playback during unreserved validation",
   );
 
@@ -271,24 +281,25 @@ async function checkDelayedWaveValidation(
   const reserved = await pending(3);
   checkPhase(
     reserved.phase,
-    advanced.phase,
-    "Reserved scratch inherits current phase",
+    retainsPhase ? advanced.phase : 0,
+    "Reserved scratch phase",
   );
   assert.deepEqual(reserved.camera, advanced.camera);
   await tick(3);
   const held = await probe("wave");
   assert.equal(held.pass, advanced.pass);
-  assert.deepEqual(held.camera, advanced.camera);
-  checkPhase(
-    held.phase,
-    advanced.phase,
-    "Reserved scratch and retained wave hold the same phase",
+  assert.deepEqual(
+    held.camera,
+    advanced.camera,
+    "Reserve holds the scratch viewpoint",
   );
+  checkPhase(held.phase, advanced.phase, "Reserve holds the published wave");
+
   await release();
   await waitForCommit("Preparing cue");
   await disarm();
   const published = await probe("wave");
-  assert.notEqual(published.pass, resumed.pass);
+  assert.notEqual(published.pass, before.pass);
   assert.deepEqual(
     published.camera,
     reserved.camera,
@@ -301,11 +312,32 @@ async function checkDelayedWaveValidation(
   );
   await tick(3);
   const continued = await probe("wave");
+  assert.notDeepEqual(
+    continued.camera,
+    published.camera,
+    "View resumes after release",
+  );
   checkPhase(
     continued.phase,
     published.phase + 0.6,
     "Playback catches up after release",
   );
+
+  return { first, advanced, reserved, published, continued };
+}
+
+async function checkDelayedWaveValidation(context, validation, source) {
+  const { probe, tick, playCue, waitForError } = context;
+  const { arm, disarm, release, pending } = validation;
+  const draft = source.replace("mul(0.37).sin()", "mul(0.43).sin()");
+  const latest = source.replace("mul(0.37).sin()", "mul(0.41).sin()");
+  const { first, advanced, reserved, published, continued } =
+    await checkReservedWaveFrame(
+      context,
+      validation,
+      () => playCue(source, "const wave", { pending: true }),
+      true,
+    );
 
   await arm();
   await playCue(draft, "const wave", { pending: true });
@@ -424,10 +456,16 @@ async function checkPointsWaves(context) {
     "Resume from retained phase at the same rate",
   );
   const playEdit = editFormula(pauseEdit, "mul(0.5).sin()", "mul(0.58).sin()");
+  const validation =
+    renderer.actual.backend === "webgpu" ? waveValidation(context) : undefined;
   let asyncStage;
   let playing;
-  if (renderer.actual.backend === "webgpu") {
-    asyncStage = await checkDelayedWaveValidation(context, playEdit, resumed);
+  if (validation) {
+    asyncStage = await checkDelayedWaveValidation(
+      context,
+      validation,
+      playEdit,
+    );
     playing = await probe("wave");
   } else {
     await probe("setPreparingDelta", frameMs);
@@ -479,19 +517,34 @@ async function checkPointsWaves(context) {
     "View height still controls the camera",
   );
   await side.fill("40");
-  await playCue(playEdit, "const wave");
-  const resized = await probe("wave");
+  let gridStage;
+  let resized;
+  if (validation) {
+    await speed.fill("1");
+    gridStage = await checkReservedWaveFrame(
+      context,
+      validation,
+      () => playCue(playEdit, "const wave", { pending: true }),
+      false,
+    );
+    resized = gridStage.published;
+    await speed.fill("0");
+  } else {
+    await playCue(playEdit, "const wave");
+    resized = await probe("wave");
+    assert.deepEqual(
+      resized.camera,
+      view.camera,
+      "Grid change retains the current view",
+    );
+  }
   assert.equal(resized.count, 1600);
   checkPhase(resized.phase, 0, "A different grid side starts at zero phase");
-  assert.deepEqual(
-    resized.camera,
-    view.camera,
-    "Grid change retains the current view",
-  );
+  const gridView = (await probe("wave")).camera;
   await playCue(pauseEdit);
   assert.deepEqual(
     (await probe("wave")).camera,
-    resized.camera,
+    gridView,
     "Full edit after a partial grid change retains the view",
   );
 
@@ -513,16 +566,30 @@ async function checkPointsWaves(context) {
   );
   await height.fill("4");
   await tick(8);
-  const beforeReset = await probe("wave");
-  await page.getByRole("button", { name: "Reset sketch" }).click();
-  await waitForCommit("Parameters applied (live)");
-  const reset = await probe("wave");
+  const resetSketch = () =>
+    page.getByRole("button", { name: "Reset sketch" }).click();
+  let resetStage;
+  let reset;
+  if (validation) {
+    resetStage = await checkReservedWaveFrame(
+      context,
+      validation,
+      resetSketch,
+      false,
+    );
+    reset = resetStage.published;
+  } else {
+    const beforeReset = await probe("wave");
+    await resetSketch();
+    await waitForCommit("Parameters applied (live)");
+    reset = await probe("wave");
+    assert.deepEqual(
+      reset.camera,
+      beforeReset.camera,
+      "Reset preserves the existing view policy",
+    );
+  }
   checkPhase(reset.phase, 0, "Resetting the same preset starts a new wave");
-  assert.deepEqual(
-    reset.camera,
-    beforeReset.camera,
-    "Reset preserves the existing view policy",
-  );
 
   const share = url(pointsWavesId);
   share.searchParams.set("code", pauseEdit);
@@ -555,6 +622,10 @@ async function checkPointsWaves(context) {
     playingEdit: playing.phase,
     changedPixels,
     asyncStage,
+    asyncResets: validation && {
+      gridResumes: gridStage.continued.phase,
+      resetResumes: resetStage.continued.phase,
+    },
     resized: resized.phase,
     reactivated: reactivated.phase,
     reset: reset.phase,

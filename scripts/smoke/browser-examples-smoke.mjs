@@ -735,7 +735,10 @@ const checkGalleryIndex = async (browser, baseUrl) => {
   const page = await browser.newPage();
   try {
     await page.context().addInitScript(() => {
-      window.observeTriodePlayground = runtime => { window.triodeRendering = runtime.rendering; };
+      window.observeTriodePlayground = (runtime, host) => {
+        window.triodeRendering = runtime.rendering;
+        window.inspectGalleryBox = () => host.inspect(runtime.o[0]);
+      };
       const getContext = window.HTMLCanvasElement.prototype.getContext;
       window.galleryCanvasContexts = new WeakMap();
       window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
@@ -797,22 +800,30 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     await editor.getByRole("spinbutton", { name: "Spin Y value" }).fill("0.025");
     await status.filter({ hasText: "Parameters applied (live)" }).waitFor();
     await editor.getByRole("spinbutton", { name: "Frequency value" }).fill("12");
-    await editor.locator("#parameter-status").filter({ hasText: /Parameters pending.*Frequency/ }).waitFor();
+    const liveBox = await editor.evaluate(() => window.inspectGalleryBox());
+    assert.equal(liveBox.liveParams.frequency, 12);
+    assert.equal(liveBox.commit, 1);
+    const parameterStatus = editor.locator("#parameter-status");
+    assert.equal(await parameterStatus.textContent(), "");
+    await editor.getByRole("spinbutton", { name: "Noise Scale value" }).fill("3");
+    await parameterStatus.filter({ hasText: /Parameters pending.*Noise Scale/ }).waitFor();
     await field.fill(draft);
     await field.selectText();
     await editor.getByRole("button", { name: "Run", exact: true }).click();
     await status.filter({ hasText: "Scene committed (2)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.equal(await parameterStatus.textContent(), "");
     await editor.getByRole("button", { name: "Copy Link" }).click();
     const shared = new URL(editor.url());
     assert.equal(shared.searchParams.get("example"), texturedBoxId);
     assert.equal(shared.searchParams.get("code"), draft);
-    assert.deepEqual(JSON.parse(shared.searchParams.get("params")), { frequency: 12, spinY: 0.025 });
+    assert.deepEqual(JSON.parse(shared.searchParams.get("params")), { frequency: 12, noiseScale: 3, spinY: 0.025 });
 
     await editor.goto(shared.href);
     await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
     assert.equal(await field.inputValue(), draft);
     assert.equal(await editor.getByRole("spinbutton", { name: "Spin Y value" }).inputValue(), "0.025");
     assert.equal(await editor.getByRole("spinbutton", { name: "Frequency value" }).inputValue(), "12");
+    assert.equal(await editor.getByRole("spinbutton", { name: "Noise Scale value" }).inputValue(), "3");
     await field.press("Control+Shift+Enter");
     await status.filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
     assert.equal(await editor.locator("#stage-output-label").textContent(), "Output o0");
