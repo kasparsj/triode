@@ -40,19 +40,17 @@ function lobe(u, center, width) {
   const falloff = Math.max(0, 1 - ((u - center) / width) ** 2);
   return falloff * falloff;
 }
-function makeParticle(i, group, { origin, drift, radius, skinScale, stagger }) {
+function makeParticle() {
   return {
-    origin,
+    active: false,
     position: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
     age: 0,
-    lifetime: group.lifetime,
-    seed: (i + 1) * 7243,
-    phase: group.phase,
-    drift,
-    stagger,
-    radius,
-    skinScale,
+    lifetime: 1,
+    radius: 0,
+    skinScale: 0,
+    spread: 0,
+    lift: 0,
     history: Array.from({ length: historySize }, () => ({
       x: 0, y: 0, z: 0, scale: 0, age: 0,
     })),
@@ -61,48 +59,10 @@ function makeParticle(i, group, { origin, drift, radius, skinScale, stagger }) {
     stride: 0,
   };
 }
-function random(particle) {
-  particle.seed = (Math.imul(particle.seed, 1664525) + 1013904223) >>> 0;
-  return particle.seed / 4294967296;
-}
-function makeParticles() {
-  const layout = { seed: 0x4d6f7270 };
-  const groups = [];
-  for (let remaining = count; remaining > 0;) {
-    // Alternate singles with two kinds of knot and seed their membership.
-    const kind = groups.length % 3;
-    const size = Math.min(remaining, kind === 1 ? 1 : 3 + Math.floor(random(layout) * 2));
-    groups.push({ size, lifetime: 3.15 + random(layout) * 1.4, phase: random(layout) * Math.PI * 2 });
-    remaining -= size;
-  }
-  const columns = Math.ceil(Math.sqrt(groups.length));
-  const rows = Math.ceil(groups.length / columns);
-  const particles = [];
-  groups.forEach((group, id) => {
-    const row = Math.floor(id / columns);
-    const rowSize = Math.min(columns, groups.length - row * columns);
-    const center = new THREE.Vector3(
-      (id % columns - (rowSize - 1) / 2) * 1.30 - 2.15 + (random(layout) - 0.5) * 0.46,
-      -1.8 + (random(layout) - 0.5) * 0.40,
-      (row - (rows - 1) / 2) * 1.17 + 0.26 + (random(layout) - 0.5) * 0.38,
-    );
-    const anchor = 0.22 + random(layout) * 0.10;
-    const heading = random(layout) * Math.PI * 2;
-    for (let member = 0; member < group.size; member++) {
-      const satellite = member === group.size - 1 && member > 0 && (group.size === 4 || id % 2 === 0);
-      const radius = member === 0 ? anchor : satellite ? 0.012 + random(layout) * 0.052
-        : 0.095 + random(layout) * 0.12;
-      const angle = heading + member * 2.39996;
-      const direction = new THREE.Vector3(Math.cos(angle), (random(layout) - 0.5) * 0.85, Math.sin(angle));
-      const spacing = member === 0 ? 0 : (anchor + radius) * (satellite ? 1.25 : 0.88);
-      const origin = center.clone().addScaledVector(direction, spacing);
-      const drift = direction.multiplyScalar(member === 0 ? 0.17 : 0.58 + random(layout) * 0.23);
-      const stagger = (id + 0.28 + 0.44 * random(layout)) / groups.length;
-      const skinScale = satellite ? radius * 2.5 : 0.76 + radius * 0.83;
-      particles.push(makeParticle(particles.length, group, { origin, drift, radius, skinScale, stagger }));
-    }
-  });
-  return particles;
+const emitter = { seed: 0x4d6f7270, credit: 0 };
+function random() {
+  emitter.seed = (Math.imul(emitter.seed, 1664525) + 1013904223) >>> 0;
+  return emitter.seed / 4294967296;
 }
 function saveSample(sample, particle) {
   const { x, y, z } = particle.position;
@@ -112,40 +72,55 @@ function saveSample(sample, particle) {
   sample.age = particle.age / particle.lifetime;
   sample.scale = beadScale(particle, sample.age);
 }
-function spawn(particle) {
-  particle.position.copy(particle.origin);
-  particle.velocity.set(0, 0.8, 0);
+function spawn(particle, time) {
+  const angle = random() * Math.PI * 2;
+  const radius = Math.sqrt(random());
+  particle.position.set(
+    -2.95 + 0.19 * (random() - 0.5),
+    -1.68 + 0.21 * Math.sin(time * 0.83) + 0.32 * radius * Math.cos(angle),
+    0.24 * Math.cos(time * 0.65) + 0.56 * radius * Math.sin(angle),
+  );
+  particle.active = true;
+  particle.velocity.set(0.7, 0.25, 0);
   particle.age = 0;
-  random(particle);
-  particle.profile = profiles[(particle.seed >>> 24) % profiles.length];
-  particle.pigment = 0.48 + 0.52 * ((particle.seed >>> 12) & 255) / 255;
-  particle.blueCrest = (particle.seed & 7) < 2;
+  particle.lifetime = 3.2 + 1.8 * random();
+  particle.radius = 0.028 + 0.29 * random() ** 1.75;
+  particle.skinScale = Math.min(1, particle.radius * 5);
+  particle.spread = 2 * random() - 1;
+  particle.profile = profiles[Math.floor(random() * profiles.length)];
+  particle.pigment = 0.53 + 0.47 * random();
+  particle.blueCrest = random() < 0.27;
+  particle.lift = 2 * random() - 1;
   particle.newest = 0;
   particle.size = 1;
   particle.stride = 0;
   saveSample(particle.history[0], particle);
 }
-function advance(particle, turbulence, time) {
+function advance(particle, current, time) {
   particle.age += step;
   if (particle.age >= particle.lifetime) {
-    spawn(particle);
+    particle.active = false;
+    particle.size = 0;
     return;
   }
-  const { position: p, velocity: v, phase, drift } = particle;
+  const { position: p, velocity: v, spread, lift } = particle;
   const age = particle.age / particle.lifetime;
   const sweep = Math.sin(Math.PI * age);
-  // Each knot shares a current through the sweep. The smaller beads peel
-  // away as that pull subsides, before all members return to their origins.
-  const heading = (age - 0.5) * 2.4 + 0.55 * Math.cos(time * 0.64 + p.y * 0.65)
-    + 0.28 * Math.sin(p.z * 0.8);
-  const pull = 0.38 + 2.12 * sweep;
-  turbulence.set(
-    pull * Math.cos(heading) + 0.42 * Math.sin(phase + p.y * 1.4 + time * 0.65),
-    0.96 + 0.52 * sweep + 0.25 * Math.sin(phase + p.x + time * 0.48),
-    pull * Math.sin(heading) + 0.42 * Math.cos(phase + p.x * 1.25 - time * 0.65),
+  const dispersal = THREE.MathUtils.smoothstep(age, 0.34, 0.88);
+  // A moving stream bends continuously in space and time. The middle of
+  // each life is drawn into it; downstream shear opens the stream again.
+  const wave = time * 0.82 - 0.75 * p.x;
+  const centerY = -0.74 + 0.46 * p.x + 0.48 * Math.sin(wave);
+  const centerZ = 0.87 * Math.cos(wave * 0.85);
+  const focus = 0.78 * sweep;
+  current.set(
+    0.83 + sweep * (1.25 + 0.42 * Math.sin(wave + p.z * 0.7)),
+    0.58 + 0.31 * Math.cos(wave + p.z) + focus * (centerY - p.y)
+      + dispersal * (0.68 * Math.sin(p.z * 2.1 + wave) + 1.16 * lift),
+    0.47 * Math.sin(wave + p.y * 0.8) + focus * (centerZ - p.z)
+      + dispersal * (0.72 * Math.cos(p.y * 1.7 - wave) + 1.46 * spread),
   );
-  turbulence.addScaledVector(drift, THREE.MathUtils.smoothstep(age, 0.36, 0.86));
-  v.lerp(turbulence, 0.055);
+  v.lerp(current, 0.062);
   p.addScaledVector(v, step);
   if (++particle.stride === historyStride) {
     particle.stride = 0;
@@ -266,18 +241,27 @@ function makeSkinWriter(geometry) {
 // Both scene outputs read one simulation and the same orbit. Only the bead
 // scene advances time; the membrane scene reads the resulting geometry.
 const geometry = createSkin();
-const particles = makeParticles();
-const turbulence = new THREE.Vector3();
+const particles = Array.from({ length: count }, makeParticle);
+const current = new THREE.Vector3();
 const writeSkins = makeSkinWriter(geometry);
 let orbitCamera;
 let time = 0;
 let pending = 0;
 let lastWidth = null;
-particles.forEach((particle) => {
-  spawn(particle);
-  const steps = Math.floor(particle.lifetime * particle.stagger / step);
-  for (let i = 0; i < steps; i++) advance(particle, turbulence, (i - steps) * step);
-});
+function advanceEmitter(at) {
+  for (const particle of particles) {
+    if (particle.active) advance(particle, current, at);
+  }
+  // Pulse the emission interval, letting neighboring births share a current.
+  const pulse = 1 + 0.47 * Math.sin(at * 1.42) + 0.23 * Math.sin(at * 3.57 + 0.5);
+  emitter.credit += step * (count / 5.1) * pulse;
+  if (emitter.credit >= 1) {
+    emitter.credit -= 1;
+    const available = particles.find((particle) => !particle.active);
+    if (available) spawn(available, at);
+  }
+}
+for (let frame = -300; frame <= 0; frame++) advanceEmitter(frame * step);
 function Beads() {
   const heads = React.useRef(null);
   useFrame(({ camera }, delta) => {
@@ -287,13 +271,13 @@ function Beads() {
     while (pending >= step) {
       pending -= step;
       time += step;
-      for (const particle of particles) advance(particle, turbulence, time);
+      advanceEmitter(time);
     }
     if (moving || lastWidth === null) {
       writeInstances(heads.current, count, (instance, i) => {
         const particle = particles[i];
         instance.position.copy(particle.position);
-        instance.scale.setScalar(beadScale(particle, particle.age / particle.lifetime));
+        instance.scale.setScalar(particle.active ? beadScale(particle, particle.age / particle.lifetime) : 0);
       });
     }
     const skinWidth = width();
