@@ -17,6 +17,7 @@ const PAGE_TIMEOUT_MS = 45000;
 const RENDER_SETTLE_MS = 450;
 const PLAYGROUND_SETTLE_MS = 300;
 const texturedBoxId = "textured-box-jsx";
+const upstreamExamples = "https://github.com/mrdoob/three.js/blob/181e04eea8b569dc09048f9dc644310ed6b745a6/examples/";
 const forcedWebgl2 = process.argv.includes("--force-webgl2");
 const expectedBackend = forcedWebgl2 ? "webgl2"
   : process.argv.includes("--require-webgpu") ? "webgpu" : undefined;
@@ -725,6 +726,82 @@ const checkTrailSwitch = async (browser, baseUrl) => {
     assert.ok(points.visible, "Points Trail draws immediately after the switch");
     console.log(JSON.stringify({ browser: browser.browserType().name(), version: browser.version(),
       rendering, terrainCorner, seededCorner, rejected, points }));
+  } finally {
+    await page.close();
+  }
+};
+
+const checkPlaygroundAttribution = async (browser, baseUrl) => {
+  const adapted = editorExamples.filter(({ reference }) => reference);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const picker = page.getByRole("combobox", { name: "Example", exact: true });
+  const credit = page.locator("#example-attribution");
+  const source = credit.getByRole("link", { name: "Original Three.js source" });
+  const license = credit.getByRole("link", { name: "MIT license" });
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const drawRange = "draw-range-jsx";
+  const drawRangeSource = upstreamExamples + "webgl_buffergeometry_drawrange.html";
+  const namedCredits = new Map([
+    [drawRange, "fernandojsg"],
+    ["morph-targets-jsx", "Discover three.js"],
+  ]);
+  try {
+    const url = selectedBackend(new URL(`${baseUrl}/playground/index.html`));
+    url.searchParams.set("example", drawRange);
+    await page.goto(url.href);
+    await credit.waitFor();
+    assert.equal(await picker.inputValue(), drawRange);
+    assert.equal(await source.getAttribute("href"), drawRangeSource);
+    assert.match(await credit.innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
+
+    const group = picker.locator('optgroup[label="Three.js adaptations"] option');
+    assert.deepEqual(await group.evaluateAll(options => options.map(option => option.value)),
+      adapted.map(({ id }) => id));
+    for (const { id, reference } of adapted) {
+      await picker.selectOption(id);
+      assert.equal(await source.getAttribute("href"), upstreamExamples + reference, id);
+      const author = namedCredits.get(id);
+      assert.equal(await credit.locator("#example-credit").textContent(),
+        author ? " · Original example by " + author : "", id);
+    }
+
+    await picker.selectOption(drawRange);
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    const copyLink = page.getByRole("button", { name: "Copy link", exact: true });
+    await copyLink.focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await source.evaluate(link => link === document.activeElement));
+    await page.keyboard.press("Tab");
+    assert.ok(await license.evaluate(link => link === document.activeElement));
+    const bounds = await credit.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.height > 28);
+    const response = await page.request.get(await license.evaluate(link => link.href));
+    assert.equal(response.status(), 200);
+    assert.match(await response.text(), /Copyright © 2010-2023 three\.js authors/);
+
+    await page.getByRole("button", { name: "Code", exact: true }).click();
+    const preset = await editor.inputValue();
+    const edited = preset + "\n// Attribution smoke draft\n";
+    await editor.fill(edited);
+    page.once("dialog", dialog => dialog.accept());
+    await picker.selectOption(texturedBoxId);
+    assert.equal(await credit.isVisible(), false);
+    assert.equal(await page.locator("#example-upstream").getAttribute("href"), null);
+    await page.goBack();
+    await credit.waitFor();
+    assert.equal(await editor.inputValue(), edited);
+    assert.equal(await source.getAttribute("href"), drawRangeSource);
+    await page.getByRole("button", { name: "Reset sketch", exact: true }).click();
+    assert.equal(await editor.inputValue(), preset);
+    assert.equal(await source.getAttribute("href"), drawRangeSource);
+
+    await page.goto(`${baseUrl}/examples/index.html`);
+    for (const { id, reference } of editorExamples) {
+      const card = page.locator(`[data-sketch="${id}"]`);
+      assert.equal(await card.getAttribute("data-reference"),
+        reference ? upstreamExamples + reference : null, id);
+    }
+    console.log(`Playground attribution passed (${adapted.length} adaptations, mobile keyboard, draft history)`);
   } finally {
     await page.close();
   }
@@ -1467,8 +1544,13 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
+    if (process.argv.includes("--attribution-only")) {
+      await checkPlaygroundAttribution(browser, baseUrl);
+      return;
+    }
     await checkDynamicInstancing(browser, baseUrl);
     if (process.argv.includes("--dynamic-instancing-only")) return;
+    await checkPlaygroundAttribution(browser, baseUrl);
     await checkTrailSwitch(browser, baseUrl);
     await checkDrawingCues(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
