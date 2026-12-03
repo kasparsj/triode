@@ -36,12 +36,33 @@
 }
 
 .playground-toolbar {
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 4px 18px;
   margin-bottom: 27px;
 }
 
 .playground-selection {
   flex: 1;
+}
+
+.playground-attribution {
+  flex: 0 0 100%;
+  margin: 0;
+  color: var(--ink-muted);
+  font: 0.875rem/1.5 var(--sans);
+}
+
+.playground-attribution:not([hidden]) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.playground-attribution a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
 }
 
 .playground-page select,
@@ -535,7 +556,7 @@
 }
 
 .playground-page[data-presentation] :is(
-  .playground-heading, .playground-selection, .playground-panels, .editor-footer,
+  .playground-heading, .playground-selection, .playground-attribution, .playground-panels, .editor-footer,
   .playground-parameters, .playground-tools, #copy-link-btn, #share-status,
   [data-enter-presentation], #stage-output-label
 ) {

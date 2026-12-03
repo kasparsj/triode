@@ -2,6 +2,7 @@ export const drawRange = {
   id: "draw-range-jsx",
   label: "BufferGeometry Draw Range",
   reference: "webgl_buffergeometry_drawrange.html",
+  referenceCredit: "fernandojsg",
   params: [
     { name: "count", label: "Particles", min: 0, max: 1000, step: 1, value: 500 },
     { name: "distance", label: "Link distance", min: 0, max: 3, step: 0.1, value: 1.5 },

@@ -7,6 +7,7 @@
 - JavaScript and JSX syntax coloring and fullscreen live coding in the Playground, with a fullscreen source overlay in the Examples viewer.
 - Output-scoped live scalar controls and a pending state for setup values that need a cue Run.
 - Ten editable Three.js r157 examples in the JSX Playground and Examples gallery.
+- The Playground groups Three.js adaptations and shows upstream credits, original source, and the MIT license for the selected preset.
 - One TSL rendering pipeline through Three.js WebGPURenderer, with automatic WebGL 2 fallback and a renderer-independent `triode/graph` entry point.
 - A checked local build route for the pinned final GLSL JSX Playground, including original shader source and share parameters.
 - GitHub Pages site build pipeline (`npm run site:build`) that generates docs and runnable example pages from repository sources.
