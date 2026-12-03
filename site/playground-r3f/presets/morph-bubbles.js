@@ -40,26 +40,19 @@ function lobe(u, center, width) {
   const falloff = Math.max(0, 1 - ((u - center) / width) ** 2);
   return falloff * falloff;
 }
-function makeParticle(i) {
-  const group = Math.floor(i / 2);
-  const groups = Math.ceil(count / 2);
-  const columns = Math.ceil(Math.sqrt(groups));
-  const rows = Math.ceil(groups / columns);
-  const pairOffset = i % 2 - 0.5;
-  const position = new THREE.Vector3();
+function makeParticle(i, group, { origin, drift, radius, skinScale, stagger }) {
   return {
-    origin: new THREE.Vector3(
-      (group % columns - (columns - 1) / 2) * 1.15 - 1.8 + pairOffset * 0.44,
-      -1.8 + pairOffset * 0.11,
-      (Math.floor(group / columns) - (rows - 1) / 2) * 1.0 + pairOffset * 0.29,
-    ),
-    position,
+    origin,
+    position: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
     age: 0,
-    lifetime: 0,
+    lifetime: group.lifetime,
     seed: (i + 1) * 7243,
-    phase: 0,
-    radius: 0,
+    phase: group.phase,
+    drift,
+    stagger,
+    radius,
+    skinScale,
     history: Array.from({ length: historySize }, () => new THREE.Vector3()),
     newest: 0,
     size: 0,
@@ -72,13 +65,50 @@ function random(particle) {
   particle.seed = (Math.imul(particle.seed, 1664525) + 1013904223) >>> 0;
   return particle.seed / 4294967296;
 }
+function makeParticles() {
+  const layout = { seed: 0x4d6f7270 };
+  const groups = [];
+  for (let remaining = count; remaining > 0;) {
+    // Alternate singles with two kinds of knot and seed their membership.
+    const kind = groups.length % 3;
+    const size = Math.min(remaining, kind === 1 ? 1 : 3 + Math.floor(random(layout) * 2));
+    groups.push({ size, lifetime: 3.15 + random(layout) * 1.4, phase: random(layout) * Math.PI * 2 });
+    remaining -= size;
+  }
+  const columns = Math.ceil(Math.sqrt(groups.length));
+  const rows = Math.ceil(groups.length / columns);
+  const particles = [];
+  groups.forEach((group, id) => {
+    const row = Math.floor(id / columns);
+    const rowSize = Math.min(columns, groups.length - row * columns);
+    const center = new THREE.Vector3(
+      (id % columns - (rowSize - 1) / 2) * 1.30 - 2.15 + (random(layout) - 0.5) * 0.46,
+      -1.8 + (random(layout) - 0.5) * 0.40,
+      (row - (rows - 1) / 2) * 1.17 + 0.26 + (random(layout) - 0.5) * 0.38,
+    );
+    const anchor = 0.22 + random(layout) * 0.10;
+    const heading = random(layout) * Math.PI * 2;
+    for (let member = 0; member < group.size; member++) {
+      const satellite = member === group.size - 1 && member > 0 && (group.size === 4 || id % 2 === 0);
+      const radius = member === 0 ? anchor : satellite ? 0.012 + random(layout) * 0.052
+        : 0.095 + random(layout) * 0.12;
+      const angle = heading + member * 2.39996;
+      const direction = new THREE.Vector3(Math.cos(angle), (random(layout) - 0.5) * 0.85, Math.sin(angle));
+      const spacing = member === 0 ? 0 : (anchor + radius) * (satellite ? 1.25 : 0.88);
+      const origin = center.clone().addScaledVector(direction, spacing);
+      const drift = direction.multiplyScalar(member === 0 ? 0.17 : 0.58 + random(layout) * 0.23);
+      const stagger = (id + 0.28 + 0.44 * random(layout)) / groups.length;
+      const skinScale = satellite ? radius * 2.5 : 0.76 + radius * 0.83;
+      particles.push(makeParticle(particles.length, group, { origin, drift, radius, skinScale, stagger }));
+    }
+  });
+  return particles;
+}
 function spawn(particle) {
   particle.position.copy(particle.origin);
   particle.velocity.set(0, 0.8, 0);
   particle.age = 0;
-  particle.lifetime = 2.8 + random(particle) * 1.7;
-  particle.phase = random(particle) * Math.PI * 2;
-  particle.radius = 0.18 + random(particle) * 0.11;
+  random(particle);
   particle.profile = profiles[(particle.seed >>> 24) % profiles.length];
   particle.pigment = 0.48 + 0.52 * ((particle.seed >>> 12) & 255) / 255;
   particle.blueCrest = (particle.seed & 7) < 2;
@@ -94,11 +124,11 @@ function advance(particle, turbulence, time) {
     spawn(particle);
     return;
   }
-  const { position: p, velocity: v, phase } = particle;
+  const { position: p, velocity: v, phase, drift } = particle;
   const age = particle.age / particle.lifetime;
   const sweep = Math.sin(Math.PI * age);
-  // Nearby beads sample the same turning current. The lift and lateral pull
-  // open up through midlife, while each bead keeps its own smaller drift.
+  // Each knot shares a current through the sweep. The smaller beads peel
+  // away as that pull subsides, before all members return to their origins.
   const heading = (age - 0.5) * 2.4 + 0.55 * Math.cos(time * 0.64 + p.y * 0.65)
     + 0.28 * Math.sin(p.z * 0.8);
   const pull = 0.38 + 2.12 * sweep;
@@ -107,6 +137,7 @@ function advance(particle, turbulence, time) {
     0.96 + 0.52 * sweep + 0.25 * Math.sin(phase + p.x + time * 0.48),
     pull * Math.sin(heading) + 0.42 * Math.cos(phase + p.x * 1.25 - time * 0.65),
   );
+  turbulence.addScaledVector(drift, THREE.MathUtils.smoothstep(age, 0.36, 0.86));
   v.lerp(turbulence, 0.055);
   p.addScaledVector(v, step);
   if (++particle.stride === historyStride) {
@@ -173,7 +204,7 @@ function makeSkinWriter(geometry) {
       return;
     }
     const life = growth(particle.age / particle.lifetime);
-    const maturity = Math.min(1, length / 0.45);
+    const maturity = Math.min(1, length / 0.45) * particle.skinScale;
     const profile = particle.profile;
     for (let ring = 0; ring < rings; ring++) {
       const u = ring / (rings - 1);
@@ -239,13 +270,12 @@ function Bubbles() {
   const heads = React.useRef(null);
   const state = React.useMemo(() => {
     const geometry = createSkin();
-    const particles = Array.from({ length: count }, (_, i) => makeParticle(i));
+    const particles = makeParticles();
     const turbulence = new THREE.Vector3();
     // Stagger the initial lives on the grid with deterministic pre-roll.
-    particles.forEach((particle, id) => {
+    particles.forEach((particle) => {
       spawn(particle);
-      const stagger = (Math.floor(id / 2) + (id % 2 ? 0.72 : 0.28)) / Math.ceil(count / 2);
-      const steps = Math.floor(particle.lifetime * stagger / step);
+      const steps = Math.floor(particle.lifetime * particle.stagger / step);
       for (let i = 0; i < steps; i++) advance(particle, turbulence, (i - steps) * step);
     });
     return { geometry, particles, turbulence, writeSkins: makeSkinWriter(geometry), time: 0, pending: 0, lastWidth: null };
@@ -263,7 +293,7 @@ function Bubbles() {
       writeInstances(heads.current, count, (instance, i) => {
         const particle = state.particles[i];
         instance.position.copy(particle.position);
-        instance.scale.setScalar(0.015 + particle.radius * growth(particle.age / particle.lifetime));
+        instance.scale.setScalar(0.012 + particle.radius * growth(particle.age / particle.lifetime));
       });
     }
     const skinWidth = width();
@@ -315,11 +345,11 @@ setFunction({
     const edge = TSL.length(TSL.abs(right.sub(left)).add(TSL.abs(up.sub(down))));
     const luma = TSL.vec3(0.2126, 0.7152, 0.0722);
     const brightness = TSL.dot(base, luma);
-    const ridge = brightness.sub(TSL.dot(left.add(right).add(down).add(up).mul(0.25), luma));
+    const chroma = TSL.max(base.g, base.b).sub(base.r);
     const offStage = TSL.smoothstep(0.08, 0.28, TSL.distance(base, TSL.color(stage)));
-    const highlight = TSL.smoothstep(0.20, 0.50, brightness)
-      .mul(TSL.smoothstep(0.045, 0.22, ridge), offStage);
-    return TSL.vec4(TSL.smoothstep(0.06, 0.68, edge).mul(offStage), highlight, 0, 1);
+    const highlight = TSL.smoothstep(0.10, 0.42, chroma)
+      .mul(TSL.smoothstep(0.10, 0.40, brightness), offStage);
+    return TSL.vec4(TSL.smoothstep(0.08, 0.62, edge).mul(offStage), highlight, 0, 1);
   },
 });
 morphBubbleMasks(o0).out(o1);
@@ -333,20 +363,15 @@ setFunction({
   node: (uv, scene, masks, { resolution }) => {
     const base = scene(uv).rgb;
     const mask = masks(uv);
-    const light = TSL.vec3(0.29, 0.57, 0.52);
-    const dark = base.mul(light).mul(2);
-    const bright = TSL.vec3(1).sub(TSL.vec3(1).sub(base).mul(TSL.vec3(1).sub(light)).mul(2));
-    const hardLight = TSL.mix(dark, bright, TSL.step(0.5, light));
-    const grade = TSL.mix(base, hardLight, mask.r.mul(0.62));
-
-    // Blur only the highlight channel. The contour treatment stays one pixel wide.
+    // Keep fine contours local and bloom the colored pools independently.
+    const grade = base.mul(TSL.mix(TSL.vec3(1), TSL.vec3(0.75, 0.94, 0.96), mask.r));
     const pixel = TSL.vec2(2.5).div(resolution);
     let bloom = mask.g.mul(0.20);
     for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
       const weight = x && y ? 0.075 : 0.125;
       bloom = bloom.add(masks(uv.add(pixel.mul(TSL.vec2(x, y)))).g.mul(weight));
     }
-    const color = grade.add(TSL.vec3(0.21, 0.70, 0.63).mul(bloom, 0.56));
+    const color = grade.add(TSL.vec3(0.09, 0.47, 0.32).mul(bloom, 0.24));
     return TSL.vec4(TSL.clamp(color, 0, 1), 1);
   },
 });
