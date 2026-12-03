@@ -33,7 +33,10 @@ function WaveGrid() {
 renderScene(<>
   <WaveGrid />
   <PointerFollow height={liveParam("cameraHeight", o0)} />
-</>, o0, { cameraPosition: [0, 0, 10], fov: 75, near: 0.01, far: 100, clearAlpha: 1 });
+</>, o0, {
+  cameraPosition: [0, 0, 10], fov: 75, near: 0.01, far: 100, clearAlpha: 1,
+  pointsWave: { phase, side },
+});
 
 render(o0);
 `,

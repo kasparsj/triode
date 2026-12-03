@@ -7,6 +7,7 @@ import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
+import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1467,8 +1468,18 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
-    await checkDynamicInstancing(browser, baseUrl);
-    if (process.argv.includes("--dynamic-instancing-only")) return;
+    const rehearsalOnly = process.argv.includes("--live-cue-rehearsals-only");
+    if (!rehearsalOnly) {
+      await checkDynamicInstancing(browser, baseUrl);
+      if (process.argv.includes("--dynamic-instancing-only")) return;
+    }
+    await checkLiveCueRehearsals(browser, baseUrl, {
+      selectedBackend,
+      checkRenderer,
+      waitForCueStatus,
+      runCueBlock,
+    });
+    if (rehearsalOnly) return;
     await checkTrailSwitch(browser, baseUrl);
     await checkDrawingCues(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
