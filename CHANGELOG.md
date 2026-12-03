@@ -38,6 +38,7 @@
 - Runtime docs now explicitly define browser-only package execution and non-global mode usage.
 
 ### Fixed
+- Textured Box updates its oscillator as you drag Frequency while the scene keeps playing.
 - Dynamic Instancing now holds the current Suzanne lattice pose at zero rotation speed and resumes from that pose when the speed increases.
 - Restore the Playground trails in Line Loop Thread and Dots Storm, and restore the standalone gallery compositions for Terrain Displacement and Instanced Columns.
 - Restored the sketch color, vector, matrix and coordinate helpers.

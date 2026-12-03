@@ -4,7 +4,7 @@ In the [Playground](../playground.md), select a preset and change its sliders. S
 
 | Preset                                                                                                           | Starting point                                                                                                                         |
 | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| [Textured Box](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx)                 | Adjust Spin X or Spin Y while the cube keeps rotating. Edit the oscillator and run its scene cue.                                      |
+| [Textured Box](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx)                 | Adjust Frequency, Spin X or Spin Y while the cube keeps rotating. Run the scene cue after editing the oscillator code.                 |
 | [Points Trail](https://kasparsj.github.io/triode/playground/index.html?example=points-trail-jsx)                 | Run the point field after changing Grid. Raise Trail to keep longer traces while the field keeps playing. |
 | [Points Waves](https://kasparsj.github.io/triode/playground/index.html?example=points-waves-jsx)                 | Edit a sine wave and run the scene cue. Pause or resume it with Wave speed. Run after changing Grid side.                              |
 | [Torus Pulse](https://kasparsj.github.io/triode/playground/index.html?example=torus-pulse-jsx)                   | Change the spin and pulse as the torus moves. Run after changing its geometry.                                                         |
@@ -43,7 +43,7 @@ H.render(H.o0);
 
 ## Layer the Textured Box over yellow noise
 
-Replace the Textured Box cue with this version and run the full buffer. Both spin controls now target the transparent scene in `o1`. The Hydra cue layers that scene over yellow noise in `o0`.
+Replace the Textured Box cue with this version and run the full buffer. Frequency and both spin controls target the transparent scene in `o1`. The Hydra cue layers that scene over yellow noise in `o0`.
 
 ```jsx
 const box = React.createRef();
@@ -53,7 +53,7 @@ renderScene(
   <>
     <mesh ref={box}>
       <boxGeometry />
-      <TriodeMaterial signal={osc(params.frequency, params.sync, params.offset)
+      <TriodeMaterial signal={osc(liveParam("frequency", o1), params.sync, params.offset)
         .rotateDeg(noise(params.noiseScale).mult(45))} />
     </mesh>
     <Spin target={box} x={() => spinX() * 60} y={() => spinY() * 60} />
