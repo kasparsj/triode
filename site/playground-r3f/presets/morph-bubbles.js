@@ -21,6 +21,7 @@ const historySize = 40;
 const historyStride = 2;
 const rings = 23;
 const sides = 10;
+const skinAspect = 0.40;
 const verticesPerSkin = rings * sides;
 const up = new THREE.Vector3(0, 1, 0);
 const across = new THREE.Vector3(1, 0, 0);
@@ -142,7 +143,7 @@ function makeSkinWriter(geometry) {
     const maturity = Math.min(1, length / 0.45);
     for (let ring = 0; ring < rings; ring++) {
       const u = ring / (rings - 1);
-      const profile = (0.12 + 0.34 * Math.sin(Math.PI * u) ** 1.15) * (1 - u) ** 0.8;
+      const profile = (0.16 + 0.84 * Math.sin(Math.PI * u) ** 1.15) * (1 - u) ** 1.15;
       radii[ring] = Math.max(0.001, skinWidth * life * maturity * profile);
     }
     previous.copy(particle.headTangent);
@@ -169,11 +170,13 @@ function makeSkinWriter(geometry) {
       const center = points[ring];
       for (let side = 0; side < sides; side++) {
         const [x, y] = circle[side];
-        radial.copy(normal).multiplyScalar(x).addScaledVector(binormal, y);
+        radial.copy(normal).multiplyScalar(x).addScaledVector(binormal, y * skinAspect);
         const vertex = id * verticesPerSkin + ring * sides + side;
         const r = radii[ring];
         positions.setXYZ(vertex, center.x + r * radial.x, center.y + r * radial.y, center.z + r * radial.z);
-        radial.addScaledVector(tangent, -slope).normalize();
+        // The gradient of an ellipse scales inversely with its semi-axes.
+        radial.copy(normal).multiplyScalar(x).addScaledVector(binormal, y / skinAspect)
+          .addScaledVector(tangent, -slope).normalize();
         normals.setXYZ(vertex, radial.x, radial.y, radial.z);
       }
     }
@@ -220,28 +223,30 @@ function Bubbles() {
       state.lastWidth = skinWidth;
     }
   });
-  const grazing = TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.positionViewDirection))).pow(2);
-  const pigment = TSL.mix(TSL.vec3(0.045, 0.32, 0.35), TSL.vec3(0.35, 0.96, 0.83), grazing);
+  const grazing = TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.positionViewDirection)));
+  const rim = grazing.pow(2.4);
+  const tint = TSL.smoothstep(-0.4, 0.65, TSL.normalWorld.y);
+  const pigment = TSL.mix(TSL.vec3(0.035, 0.65, 0.58), TSL.vec3(0.20, 0.77, 0.25), tint);
   return <>
     <instancedMesh ref={heads} args={[undefined, undefined, count]}>
       <sphereGeometry args={[1, 20, 12]} />
-      <meshStandardNodeMaterial color={0x263957} roughness={0.38} metalness={0.1} />
+      <meshStandardNodeMaterial color={0x090d0d} roughness={0.23} metalness={0.08} />
     </instancedMesh>
     <mesh frustumCulled={false}>
       <primitive attach="geometry" object={state.geometry} />
       <nodeMaterial side={THREE.DoubleSide} transparent depthWrite={false}
-        fragmentNode={TSL.vec4(pigment, grazing.mul(0.48).add(0.20))} />
+        fragmentNode={TSL.vec4(pigment, rim.mul(0.47).add(0.035))} />
     </mesh>
   </>;
 }
 // o0 holds the orbitable raw scene, o1 its edges, and o2 the composite.
 renderScene(<>
-  <color attach="background" args={["#11192a"]} />
-  <ambientLight intensity={0.85} />
-  <directionalLight position={[4, 6, 3]} color={0xb3ffff} intensity={3} />
-  <directionalLight position={[-5, 2, -3]} color={0x8c74ff} intensity={4} />
+  <color attach="background" args={["#faf9f4"]} />
+  <ambientLight intensity={0.46} />
+  <directionalLight position={[4, 6, 3]} color={0xeaffff} intensity={3.1} />
+  <directionalLight position={[-5, 2, -3]} color={0x99f4d0} intensity={1.6} />
   <Bubbles />
-</>, o0, { cameraPosition: [7.6, 5.4, 10.6], fov: 40, controls: true, clearAlpha: 1 });
+</>, o0, { cameraPosition: [4.9, 3.2, 7.0], fov: 39, controls: true, clearAlpha: 1 });
 setFunction({
   name: "morphBubbleEdges",
   type: "src",
