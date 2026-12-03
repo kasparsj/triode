@@ -872,7 +872,7 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
       origin: card.querySelector(".sketch-origin")?.textContent ?? null,
     })));
     assert.deepEqual(new Map(entries.map(({ id, ...entry }) => [id, entry])),
-      new Map(editorExamples.map(({ id, reference }) => [id, {
+      new Map(editorExamples.filter(({ playgroundOnly }) => !playgroundOnly).map(({ id, reference }) => [id, {
         source: reference ? upstreamExamples + reference : null,
         origin: reference ? origin : null,
       }])));
