@@ -26,22 +26,30 @@ const verticesPerSkin = rings * sides;
 const up = new THREE.Vector3(0, 1, 0);
 const across = new THREE.Vector3(1, 0, 0);
 const clamp = THREE.MathUtils.clamp;
+const stage = 0xfaf9f4;
 function growth(age) {
   return Math.min(1, age / 0.19) * Math.min(1, (1 - age) / 0.23);
 }
 function makeParticle(i) {
-  const columns = Math.ceil(Math.sqrt(count));
-  const rows = Math.ceil(count / columns);
+  const group = Math.floor(i / 2);
+  const groups = Math.ceil(count / 2);
+  const columns = Math.ceil(Math.sqrt(groups));
+  const rows = Math.ceil(groups / columns);
+  const pairOffset = i % 2 - 0.5;
   const position = new THREE.Vector3();
   return {
-    origin: new THREE.Vector3((i % columns - (columns - 1) / 2) * 0.93, -1.65,
-      (Math.floor(i / columns) - (rows - 1) / 2) * 0.93),
+    origin: new THREE.Vector3(
+      (group % columns - (columns - 1) / 2) * 1.15 - 1.8 + pairOffset * 0.44,
+      -1.8 + pairOffset * 0.11,
+      (Math.floor(group / columns) - (rows - 1) / 2) * 1.0 + pairOffset * 0.29,
+    ),
     position,
     velocity: new THREE.Vector3(),
-    age: i / count,
+    age: 0,
     lifetime: 0,
     seed: (i + 1) * 7243,
     phase: 0,
+    radius: 0,
     history: Array.from({ length: historySize }, () => new THREE.Vector3()),
     newest: 0,
     size: 0,
@@ -60,6 +68,7 @@ function spawn(particle) {
   particle.age = 0;
   particle.lifetime = 2.8 + random(particle) * 1.7;
   particle.phase = random(particle) * Math.PI * 2;
+  particle.radius = 0.18 + random(particle) * 0.11;
   particle.newest = 0;
   particle.size = 1;
   particle.stride = 0;
@@ -73,11 +82,17 @@ function advance(particle, turbulence, time) {
     return;
   }
   const { position: p, velocity: v, phase } = particle;
-  // Two spatial scales of smooth, time-varying trigonometric noise.
+  const age = particle.age / particle.lifetime;
+  const sweep = Math.sin(Math.PI * age);
+  // Nearby beads sample the same turning current. The lift and lateral pull
+  // open up through midlife, while each bead keeps its own smaller drift.
+  const heading = (age - 0.5) * 2.4 + 0.55 * Math.cos(time * 0.64 + p.y * 0.65)
+    + 0.28 * Math.sin(p.z * 0.8);
+  const pull = 0.38 + 2.12 * sweep;
   turbulence.set(
-    1.3 * Math.sin(1.7 * p.z + 0.8 * p.y + phase + time * 0.8) + 0.38 * Math.sin(3.2 * p.y - time),
-    1.05 + 0.4 * Math.sin(1.5 * p.x - p.z + phase + time * 0.6),
-    1.3 * Math.cos(1.6 * p.x - 0.9 * p.y + phase - time * 0.7) + 0.38 * Math.cos(3.1 * p.y + time),
+    pull * Math.cos(heading) + 0.42 * Math.sin(phase + p.y * 1.4 + time * 0.65),
+    0.96 + 0.52 * sweep + 0.25 * Math.sin(phase + p.x + time * 0.48),
+    pull * Math.sin(heading) + 0.42 * Math.cos(phase + p.x * 1.25 - time * 0.65),
   );
   v.lerp(turbulence, 0.055);
   p.addScaledVector(v, step);
@@ -196,7 +211,8 @@ function Bubbles() {
     // Stagger the initial lives on the grid with deterministic pre-roll.
     particles.forEach((particle, id) => {
       spawn(particle);
-      const steps = Math.floor(particle.lifetime * (id + 0.5) / count / step);
+      const stagger = (Math.floor(id / 2) + (id % 2 ? 0.72 : 0.28)) / Math.ceil(count / 2);
+      const steps = Math.floor(particle.lifetime * stagger / step);
       for (let i = 0; i < steps; i++) advance(particle, turbulence, (i - steps) * step);
     });
     return { geometry, particles, turbulence, writeSkins: makeSkinWriter(geometry), time: 0, pending: 0, lastWidth: null };
@@ -214,7 +230,7 @@ function Bubbles() {
       writeInstances(heads.current, count, (instance, i) => {
         const particle = state.particles[i];
         instance.position.copy(particle.position);
-        instance.scale.setScalar(0.015 + 0.25 * growth(particle.age / particle.lifetime));
+        instance.scale.setScalar(0.015 + particle.radius * growth(particle.age / particle.lifetime));
       });
     }
     const skinWidth = width();
@@ -239,50 +255,62 @@ function Bubbles() {
     </mesh>
   </>;
 }
-// o0 holds the orbitable raw scene, o1 its edges, and o2 the composite.
+// o0 holds the orbitable scene, o1 the edge and highlight masks, o2 the composite.
 renderScene(<>
-  <color attach="background" args={["#faf9f4"]} />
+  <color attach="background" args={[stage]} />
   <ambientLight intensity={0.46} />
   <directionalLight position={[4, 6, 3]} color={0xeaffff} intensity={3.1} />
   <directionalLight position={[-5, 2, -3]} color={0x99f4d0} intensity={1.6} />
   <Bubbles />
 </>, o0, { cameraPosition: [4.9, 3.2, 7.0], fov: 39, controls: true, clearAlpha: 1 });
 setFunction({
-  name: "morphBubbleEdges",
+  name: "morphBubbleMasks",
   type: "src",
   inputs: [{ name: "scene", type: "sampler2D" }],
   node: (uv, scene, { resolution }) => {
-    const pixel = TSL.vec2(1.5).div(resolution);
+    const pixel = TSL.vec2(1).div(resolution);
     const dx = TSL.vec2(pixel.x, 0);
     const dy = TSL.vec2(0, pixel.y);
-    const horizontal = scene(uv.add(dx)).rgb.sub(scene(uv.sub(dx)).rgb);
-    const vertical = scene(uv.add(dy)).rgb.sub(scene(uv.sub(dy)).rgb);
-    const edge = TSL.length(TSL.abs(horizontal).add(TSL.abs(vertical)));
-    return TSL.vec4(TSL.vec3(TSL.smoothstep(0.05, 0.83, edge)), 1);
+    const base = scene(uv).rgb;
+    const left = scene(uv.sub(dx)).rgb;
+    const right = scene(uv.add(dx)).rgb;
+    const down = scene(uv.sub(dy)).rgb;
+    const up = scene(uv.add(dy)).rgb;
+    const edge = TSL.length(TSL.abs(right.sub(left)).add(TSL.abs(up.sub(down))));
+    const luma = TSL.vec3(0.2126, 0.7152, 0.0722);
+    const brightness = TSL.dot(base, luma);
+    const ridge = brightness.sub(TSL.dot(left.add(right).add(down).add(up).mul(0.25), luma));
+    const offStage = TSL.smoothstep(0.08, 0.28, TSL.distance(base, TSL.color(stage)));
+    const highlight = TSL.smoothstep(0.20, 0.50, brightness)
+      .mul(TSL.smoothstep(0.045, 0.22, ridge), offStage);
+    return TSL.vec4(TSL.smoothstep(0.06, 0.68, edge).mul(offStage), highlight, 0, 1);
   },
 });
-morphBubbleEdges(o0).out(o1);
+morphBubbleMasks(o0).out(o1);
 setFunction({
   name: "morphBubbleComposite",
   type: "src",
   inputs: [
     { name: "scene", type: "sampler2D" },
-    { name: "edges", type: "sampler2D" },
+    { name: "masks", type: "sampler2D" },
   ],
-  node: (uv, scene, edges, { resolution }) => {
+  node: (uv, scene, masks, { resolution }) => {
     const base = scene(uv).rgb;
-    const pixel = TSL.vec2(1.75).div(resolution);
-    const edge = edges(uv).r;
-    let blur = edge.mul(0.25);
-    for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
-      const weight = x && y ? 0.0625 : 0.125;
-      blur = blur.add(edges(uv.add(pixel.mul(TSL.vec2(x, y)))).r.mul(weight));
-    }
-    const light = TSL.vec3(0.46, 0.47, 0.52).add(TSL.vec3(0.19, 0.4, 0.42).mul(edge));
+    const mask = masks(uv);
+    const light = TSL.vec3(0.29, 0.57, 0.52);
     const dark = base.mul(light).mul(2);
     const bright = TSL.vec3(1).sub(TSL.vec3(1).sub(base).mul(TSL.vec3(1).sub(light)).mul(2));
     const hardLight = TSL.mix(dark, bright, TSL.step(0.5, light));
-    const color = hardLight.add(TSL.vec3(0.13, 0.67, 0.63).mul(blur, 0.8));
+    const grade = TSL.mix(base, hardLight, mask.r.mul(0.62));
+
+    // Blur only the highlight channel. The contour treatment stays one pixel wide.
+    const pixel = TSL.vec2(2.5).div(resolution);
+    let bloom = mask.g.mul(0.20);
+    for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      const weight = x && y ? 0.075 : 0.125;
+      bloom = bloom.add(masks(uv.add(pixel.mul(TSL.vec2(x, y)))).g.mul(weight));
+    }
+    const color = grade.add(TSL.vec3(0.21, 0.70, 0.63).mul(bloom, 0.56));
     return TSL.vec4(TSL.clamp(color, 0, 1), 1);
   },
 });
