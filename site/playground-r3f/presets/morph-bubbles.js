@@ -51,15 +51,12 @@ function makeParticle() {
     skinScale: 0,
     spread: 0,
     lift: 0,
-    history: Array.from({ length: historySize }, () => ({
-      x: 0, y: 0, z: 0, scale: 0, age: 0,
-    })),
-    newest: 0,
-    size: 0,
+    history: createTrailHistory(historySize),
     stride: 0,
   };
 }
 const emitter = { seed: 0x4d6f7270, credit: 0 };
+const trailSample = { x: 0, y: 0, z: 0, scale: 0, age: 0 };
 function random() {
   emitter.seed = (Math.imul(emitter.seed, 1664525) + 1013904223) >>> 0;
   return emitter.seed / 4294967296;
@@ -71,6 +68,7 @@ function saveSample(sample, particle) {
   sample.z = z;
   sample.age = particle.age / particle.lifetime;
   sample.scale = beadScale(particle, sample.age);
+  return sample;
 }
 function spawn(particle, time) {
   const angle = random() * Math.PI * 2;
@@ -91,16 +89,13 @@ function spawn(particle, time) {
   particle.pigment = 0.53 + 0.47 * random();
   particle.blueCrest = random() < 0.27;
   particle.lift = 2 * random() - 1;
-  particle.newest = 0;
-  particle.size = 1;
   particle.stride = 0;
-  saveSample(particle.history[0], particle);
+  particle.history.reset(saveSample(trailSample, particle));
 }
 function advance(particle, current, time) {
   particle.age += step;
   if (particle.age >= particle.lifetime) {
     particle.active = false;
-    particle.size = 0;
     return;
   }
   const { position: p, velocity: v, spread, lift } = particle;
@@ -124,9 +119,7 @@ function advance(particle, current, time) {
   p.addScaledVector(v, step);
   if (++particle.stride === historyStride) {
     particle.stride = 0;
-    particle.newest = (particle.newest + 1) % historySize;
-    saveSample(particle.history[particle.newest], particle);
-    particle.size = Math.min(historySize, particle.size + 1);
+    particle.history.append(saveSample(trailSample, particle));
   }
 }
 function createSkin() {
@@ -159,9 +152,9 @@ function makeSkinWriter(geometry) {
   const head = { x: 0, y: 0, z: 0, scale: 0, age: 0 };
   function write(particle, id, skinWidth) {
     saveSample(head, particle);
-    const history = (i) => i === 0 ? head
-      : particle.history[(particle.newest - i + 1 + historySize) % historySize];
-    const { length } = resamplePolyline(particle.size + 1, history, points, distances, mapping);
+    const history = (i) => i === 0 ? head : particle.history.newestAt(i - 1);
+    const historyCount = particle.active ? particle.history.size : 0;
+    const { length } = resamplePolyline(historyCount + 1, history, points, distances, mapping);
     const start = id * verticesPerSkin;
     if (length < 0.001) {
       // No previous life contributes vertices or attributes to this slot.
