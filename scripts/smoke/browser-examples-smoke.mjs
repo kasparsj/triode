@@ -971,13 +971,13 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
     url.searchParams.set("example", "column-field-rehearsal-jsx");
     await page.goto(url.href);
     await checkComponentGuide("column-field-rehearsal-jsx", /\/components\/column-field\.jsx$/, "columnfield",
-      /Change Ridge → Count in the Playground/);
+      /Change Ridge → Count in the Playground.*Ridge cue and choose Run.*Alt\+Enter/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
     await page.getByRole("link", { name: "Back to Examples" }).click();
     await page.getByRole("link", { name: "Instanced Columns", exact: true }).click();
     await checkComponentGuide("instanced-columns-jsx", /\/components\/column-field\.jsx$/, "columnfield",
-      /Choose City as the Height rule in the Playground.*Ctrl\+Shift\+Enter/);
+      /Choose City as the Height rule in the Playground.*renderScene and choose Run.*Ctrl\+Shift\+Enter/);
 
     await page.getByRole("link", { name: "Back to Examples" }).click();
     await page.getByRole("link", { name: "Textured Box", exact: true }).click();

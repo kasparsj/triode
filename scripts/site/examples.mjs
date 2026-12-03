@@ -61,12 +61,12 @@ const componentGuides = {
   "instanced-columns-jsx": {
     source: "column-field.jsx",
     section: "columnfield",
-    step: "Choose City as the Height rule in the Playground. Focus the editor and press Ctrl+Shift+Enter to run the full buffer and see the towers.",
+    step: "Choose City as the Height rule in the Playground. Place the caret on renderScene and choose Run, or press Ctrl+Shift+Enter to run the full buffer.",
   },
   "column-field-rehearsal-jsx": {
     source: "column-field.jsx",
     section: "columnfield",
-    step: "Change Ridge → Count in the Playground. Place the caret in the Ridge cue and press Alt+Enter to update that field while Towers keeps playing.",
+    step: "Change Ridge → Count in the Playground. Place the caret in the Ridge cue and choose Run or press Alt+Enter. Towers keeps playing.",
   },
 };
 
