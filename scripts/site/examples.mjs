@@ -1,4 +1,4 @@
-import { editorExamples, mandelbrotSketchUrl, textureLayoutSketchUrl } from "../../site/playground-r3f/example-ports.js";
+import { editorExamples, mandelbrotSketchUrl, textureLayoutSketchUrl, waveformScopeSketchUrl } from "../../site/playground-r3f/example-ports.js";
 import { threejsExampleSource } from "../../site/playground-r3f/threejs-source.js";
 
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
@@ -12,6 +12,7 @@ const entries = [
   ["feedback-kaleid", "Feedback", "Fold a kaleidoscopic signal back into its own output."],
   ["mandelbrot", "Textures", "Explore the Mandelbrot set with live controls for iterations, zoom, and center."],
   ["texture-layout", "Textures", "Wrap an atlas of mirrored pixel tiles around a spinning box. Change the seed or grid density to rearrange the mosaic."],
+  ["waveform-scope", "Feedback", "Blend two sine waves into a texture and let previous traces fade into a moving trail."],
   ["scene-texture-bridge-jsx", "Textures", "Use one scene's output as the texture for another scene."],
   ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
@@ -64,10 +65,14 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
   if (id === "instanced-columns-jsx" || id === "column-field-rehearsal-jsx") {
     source = "site/playground-r3f/column-field.jsx";
   }
-  const hosted = { mandelbrot: mandelbrotSketchUrl, "texture-layout": textureLayoutSketchUrl }[id];
+  const hosted = {
+    mandelbrot: mandelbrotSketchUrl,
+    "texture-layout": textureLayoutSketchUrl,
+    "waveform-scope": waveformScopeSketchUrl,
+  }[id];
   return {
     id, label, technique, description, archive, source, reference, referenceCredit, hosted,
-    kind: ["feedback-kaleid", "mandelbrot"].includes(id) ? "Hydra" : "JSX",
+    kind: ["feedback-kaleid", "mandelbrot", "waveform-scope"].includes(id) ? "Hydra" : "JSX",
     image: hosted ? `${hosted}preview.webp` : `assets/examples/${id}.webp`,
   };
 });

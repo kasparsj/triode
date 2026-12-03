@@ -28,6 +28,7 @@ const lighting = `
 
 export const mandelbrotSketchUrl = 'https://kasparsj.github.io/triode-extensions/mandelbrot/';
 export const textureLayoutSketchUrl = 'https://kasparsj.github.io/triode-extensions/texture-layout/';
+export const waveformScopeSketchUrl = 'https://kasparsj.github.io/triode-extensions/waveform-scope/';
 
 export const editorExamples = [
   {
@@ -79,6 +80,28 @@ renderScene(
   o0,
   { cameraPosition: [2, 1.6, 2.6], controls: true },
 );
+render(o0);`,
+  },
+  {
+    id: 'waveform-scope',
+    label: 'Waveform Scope',
+    params: [
+      { name: 'frequencyRatio', label: 'Frequency ratio', min: 0.5, max: 8, step: 0.01, value: 2 },
+      { name: 'mix', label: 'Amplitude mix', min: 0, max: 1, step: 0.01, value: 0.5 },
+      { name: 'phase', label: 'Phase (degrees)', min: 0, max: 360, step: 1, value: 0 },
+    ],
+    code: `// Waveform Scope by Triode Extensions · CC BY-NC-SA 4.0
+const frequencyRatio = liveParam("frequencyRatio", o0);
+const mix = liveParam("mix", o0);
+const phase = liveParam("phase", o0);
+await s0.initExtension("${waveformScopeSketchUrl}", () => ({
+  frequencyRatio: frequencyRatio(), mix: mix(), phase: phase(),
+}));
+
+const trace = src(s0).scrollY(({ time }) => 0.08 * Math.sin(time * 1.4));
+// Expand and fade the previous frame behind the moving trace.
+src(o0).scale(1.025).rotate(1.25).mult(solid(0.77, 0.84, 0.9, 0))
+  .add(trace).out(o0);
 render(o0);`,
   },
   port('scene-texture-bridge', `
