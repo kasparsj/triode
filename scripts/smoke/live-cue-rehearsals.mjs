@@ -79,8 +79,9 @@ function installRehearsalProbe() {
 
     const tick = runtime.tick.bind(runtime);
     let preparingDelta = 0;
+    let sharedSwitch;
     runtime.tick = () => {
-      if (pending && watched) return;
+      if (sharedSwitch?.paused || (pending && watched)) return;
       if (
         document.getElementById("status").textContent.startsWith("Preparing")
       ) {
@@ -124,6 +125,51 @@ function installRehearsalProbe() {
       },
       setPreparingDelta(duration) {
         preparingDelta = duration;
+      },
+      watchSharedSwitch() {
+        const race = { paused: true, mounted: [], published: [] };
+        sharedSwitch = race;
+        const run = host.run.bind(host);
+        host.run = (lease, evaluate, settings) => {
+          const preset = settings.preset.id;
+          return run(
+            lease,
+            (scope) => {
+              const render = scope.renderScene;
+              scope.renderScene = (tree, output, options) => {
+                const { createElement, Fragment, useLayoutEffect } =
+                  scope.React;
+                function Mounted() {
+                  useLayoutEffect(() => {
+                    race.mounted.push(`${preset}:${output.label}`);
+                  }, []);
+                  return null;
+                }
+                const measured = createElement(
+                  Fragment,
+                  null,
+                  tree,
+                  createElement(Mounted),
+                );
+                return render(measured, output, options);
+              };
+              return evaluate(scope);
+            },
+            settings,
+          ).then((commit) => {
+            race.published.push({
+              preset,
+              commit,
+              display: runtime.output.label,
+              wavePasses: o[0].passes.length,
+            });
+            return commit;
+          });
+        };
+      },
+      sharedSwitch: () => sharedSwitch,
+      resumeSharedSwitch() {
+        sharedSwitch.paused = false;
       },
       wave() {
         const [pass] = o[0].passes;
@@ -387,6 +433,56 @@ async function checkDelayedWaveValidation(context, validation, source) {
   };
 }
 
+async function loadWaveShare({ page, url }, source) {
+  const share = url(pointsWavesId);
+  share.searchParams.set("code", source);
+  await page.goto(share.href);
+  await page
+    .getByText("Shared sketch loaded. Run to apply it.", { exact: true })
+    .waitFor();
+}
+
+async function checkFirstSharedWaveSwitch(context, source) {
+  const { page, probe, tick, playCue, waitForCommit } = context;
+  const bridge = "scene-texture-bridge-jsx";
+  const mounted = (key) =>
+    page.waitForFunction(
+      (scene) => window.liveCueProbe.sharedSwitch().mounted.includes(scene),
+      key,
+    );
+  await loadWaveShare(context, source);
+  await probe("watchSharedSwitch");
+  await playCue(source, "const wave", { pending: true });
+  await mounted(`${pointsWavesId}:o0`);
+  // Give the wave the first validation step while leaving publication paused.
+  await tick(1, 0);
+  await page.locator("#example-select").selectOption(bridge);
+  await mounted(`${bridge}:o2`);
+  const before = await probe("sharedSwitch");
+  assert.deepEqual(
+    before.published,
+    [],
+    "Both candidates mount before publication",
+  );
+  assert.deepEqual(
+    (await probe("graph")).passes[0],
+    [],
+    "The fresh shared output is empty",
+  );
+  await probe("resumeSharedSwitch");
+  await waitForCommit("Preparing cue");
+  const { published } = await probe("sharedSwitch");
+  assert.deepEqual(
+    published,
+    [
+      { preset: pointsWavesId, commit: 1, display: "o0", wavePasses: 1 },
+      { preset: bridge, commit: 2, display: "o2", wavePasses: 0 },
+    ],
+    "The disjoint preset must retire the first published shared wave",
+  );
+  return published;
+}
+
 async function checkPointsWaves(context) {
   const {
     page,
@@ -404,6 +500,13 @@ async function checkPointsWaves(context) {
   const height = slider("View height");
   const side = slider("Grid side");
   const stockCode = await editor.inputValue();
+  const pauseEdit = editFormula(stockCode, "mul(0.3).sin()", "mul(0.37).sin()");
+  const firstSharedSwitch = await checkFirstSharedWaveSwitch(
+    context,
+    pauseEdit,
+  );
+  await page.goto(url(pointsWavesId).href);
+  await waitForCommit("");
   const stock = await probe("wave");
   assert.equal(stock.count, 2500);
   assert.ok(stock.gpuSizing, "Points keep GPU sizing");
@@ -423,7 +526,6 @@ async function checkPointsWaves(context) {
   assert.notDeepEqual(paused.camera.position, stock.camera.position);
   await probe("capture");
 
-  const pauseEdit = editFormula(stockCode, "mul(0.3).sin()", "mul(0.37).sin()");
   await playCue(pauseEdit, "const wave");
   const pausedEdit = await probe("wave");
   checkPhase(
@@ -591,12 +693,7 @@ async function checkPointsWaves(context) {
   }
   checkPhase(reset.phase, 0, "Resetting the same preset starts a new wave");
 
-  const share = url(pointsWavesId);
-  share.searchParams.set("code", pauseEdit);
-  await page.goto(share.href);
-  await page
-    .getByText("Shared sketch loaded. Run to apply it.", { exact: true })
-    .waitFor();
+  await loadWaveShare(context, pauseEdit);
   await playCue(pauseEdit, "const wave");
   await height.fill("4");
   await tick(12);
@@ -622,6 +719,7 @@ async function checkPointsWaves(context) {
     playingEdit: playing.phase,
     changedPixels,
     asyncStage,
+    firstSharedSwitch,
     asyncResets: validation && {
       gridResumes: gridStage.continued.phase,
       resetResumes: resetStage.continued.phase,
