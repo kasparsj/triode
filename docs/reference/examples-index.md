@@ -7,7 +7,11 @@ Use this page to discover runnable examples and recipe-oriented entry points.
 - Local build output path: `site-dist/examples/index.html` (after `npm run site:build`)
 - Published examples gallery: <https://kasparsj.github.io/triode/examples/index.html>
 
-## Source index
+## Reproduce a Playground example
+
+Select a sketch in the gallery and choose **Open in Playground** to run its preset and see the editable cue. Where **Copy cue** is available, paste into the open preset to use its controls. The [Playground component reference](./playground-components.md) describes the JSX components you can use in your own cues.
+
+## Archived imperative examples
 
 - Source list: [`examples/README.md`](../../examples/README.md)
 - Example scripts root: [`examples/`](../../examples)

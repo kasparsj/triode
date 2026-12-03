@@ -358,7 +358,8 @@
   text-align: right;
 }
 
-.sketch-copy-status:empty {
+.sketch-copy-status:empty,
+.sketch-cue-status:empty {
   display: none;
 }
 
@@ -372,6 +373,10 @@
   flex-wrap: wrap;
   gap: 8px;
   margin: 11px 0 12px;
+}
+
+.sketch-cue-status {
+  flex: 0 0 100%;
 }
 
 .sketch-attribution {
@@ -587,6 +592,13 @@
 
   .sketch-learn > a {
     grid-column: 2;
+  }
+
+  .has-component-guide .sketch-learn p {
+    display: block;
+    grid-column: 1 / -1;
+    grid-row: 5;
+    margin: 0;
   }
 }
 

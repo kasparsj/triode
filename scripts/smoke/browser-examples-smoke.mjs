@@ -868,7 +868,27 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
   const source = viewer.getByRole("link", { name: "Original Three.js source" });
   const license = viewer.getByRole("link", { name: "MIT license" });
   const origin = "Three.js adaptation";
+  const copyCue = viewer.getByRole("button", { name: "Copy cue", exact: true });
+  const componentSource = viewer.getByRole("link", { name: "View component source" });
+  const componentReference = viewer.getByRole("link", { name: "Read the Playground component reference" });
+
+  async function checkComponentGuide(id, componentPath, section, step) {
+    await copyCue.waitFor();
+    assert.match(await componentSource.getAttribute("href"), componentPath);
+    assert.equal(await componentReference.getAttribute("href"), `../docs/reference/playground-components.html#${section}`);
+    assert.ok(await viewer.getByText(step).isVisible());
+    await copyCue.click();
+    await viewer.getByText("Cue copied. Open this example in the Playground before pasting.").waitFor();
+    assert.equal(await page.evaluate(() => window.copiedGalleryCue),
+      editorExamples.find(example => example.id === id).code.trimStart());
+  }
+
   try {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { async writeText(text) { window.copiedGalleryCue = text; } },
+      });
+    });
     const url = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
     await page.goto(url.href);
     const entries = await cards.evaluateAll(elements => elements.map(card => ({
@@ -891,6 +911,13 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
     await viewer.locator(".sketch-origin").waitFor();
     assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_buffergeometry_drawrange.html");
     assert.match(await viewer.locator(".sketch-attribution").innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
+    await checkComponentGuide("draw-range-jsx", /\/components\/particle-links\.jsx$/, "particlelinks",
+      /Set Link distance to zero in the Playground/);
+    assert.match(await viewer.getByRole("link", { name: "View source", exact: true }).getAttribute("href"),
+      /\/threejs\/draw-range\.js$/);
+    const referencePage = await page.request.get(await componentReference.evaluate(link => link.href));
+    assert.equal(referencePage.status(), 200);
+    assert.match(await referencePage.text(), /id="particlelinks"/);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goBack();
@@ -907,12 +934,26 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
     assert.match(await notice.text(), /Copyright © 2010-2023 three\.js authors/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
-    url.searchParams.set("example", texturedBoxId);
+    url.searchParams.set("example", "column-field-rehearsal-jsx");
     await page.goto(url.href);
+    await checkComponentGuide("column-field-rehearsal-jsx", /\/components\/column-field\.jsx$/, "columnfield",
+      /Change Ridge → Count in the Playground/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+    await page.getByRole("link", { name: "Back to Examples" }).click();
+    await page.getByRole("link", { name: "Instanced Columns", exact: true }).click();
+    await checkComponentGuide("instanced-columns-jsx", /\/components\/column-field\.jsx$/, "columnfield",
+      /Choose City as the Height rule in the Playground/);
+
+    await page.getByRole("link", { name: "Back to Examples" }).click();
+    await page.getByRole("link", { name: "Textured Box", exact: true }).click();
     await viewer.getByRole("heading", { name: "Textured Box", exact: true }).waitFor();
     assert.equal(await viewer.locator(".sketch-origin").count(), 0);
     assert.equal(await viewer.locator(".sketch-attribution").isVisible(), false);
-    console.log("Examples gallery attribution passed (all cards, search, desktop and mobile viewers)");
+    assert.equal(await copyCue.isVisible(), false);
+    assert.equal(await componentSource.isVisible(), false);
+    assert.ok(await viewer.getByRole("link", { name: "Read the quickstart" }).isVisible());
+    console.log("Examples gallery attribution and component guides passed (desktop and mobile viewers)");
   } finally {
     await page.close();
   }

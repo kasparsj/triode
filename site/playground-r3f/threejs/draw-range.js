@@ -18,7 +18,7 @@ const limitLinks = liveParam("limit", o0);
 const neighborLimit = liveParam("maxConnections", o0);
 const showDots = liveParam("dots", o0);
 const showLines = liveParam("lines", o0);
-// See site/playground-r3f/particle-links.jsx for the setDrawRange() update.
+// See site/playground-r3f/components/particle-links.jsx for the setDrawRange() update.
 renderScene(
   <ParticleLinks count={Math.floor(params.count)} linkDistance={linkDistance}
     limitLinks={limitLinks} neighborLimit={neighborLimit} showDots={showDots} showLines={showLines} />,

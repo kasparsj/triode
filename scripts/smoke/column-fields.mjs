@@ -124,8 +124,10 @@ export async function checkColumnFields(browser, baseUrl, {
       const canvas = gallery.locator('.sketch-stage[data-preview-state="playing"] canvas');
       await canvas.waitFor();
       galleryBackends.push(await canvas.evaluate(element => window.columnCanvasBackend(element)));
-      assert.match(await gallery.getByRole("link", { name: "View source" }).getAttribute("href"),
-        /\/site\/playground-r3f\/column-field\.jsx$/);
+      assert.match(await gallery.getByRole("link", { name: "View source", exact: true }).getAttribute("href"),
+        /\/site\/playground-r3f\/example-ports\.js$/);
+      assert.match(await gallery.getByRole("link", { name: "View component source" }).getAttribute("href"),
+        /\/site\/playground-r3f\/components\/column-field\.jsx$/);
       assert.equal(new URL(await gallery.getByRole("link", { name: "Open in Playground" })
         .evaluate(link => link.href)).searchParams.get("example"), id);
     }

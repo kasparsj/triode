@@ -20,6 +20,12 @@ const enterPresentation = viewer.querySelector("[data-enter-presentation]");
 const sourceToggle = stage.querySelector("[data-toggle-source]");
 const source = stage.querySelector("#sketch-source");
 const copyStatus = viewer.querySelector(".sketch-copy-status");
+const copyCue = viewer.querySelector("[data-copy-cue]");
+const copyCueStatus = viewer.querySelector("[data-copy-cue-status]");
+const learningStep = viewer.querySelector("[data-learning-step]");
+const learningLink = viewer.querySelector("[data-learning-link]");
+const quickstartStep = learningStep.textContent;
+const quickstartLink = { href: learningLink.getAttribute("href"), text: learningLink.textContent };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const moduleUrl = new URL("../playground/gallery-stage.js", location.href);
 
@@ -38,6 +44,8 @@ let moduleFailures = 0;
 let onScreen = false;
 let allowMotion = !reducedMotion.matches;
 let sourceRequest;
+let cueRequest;
+let cueText;
 
 const presentation = mountPresentation(stage, enterPresentation, (active) => {
   sourceRequest?.abort();
@@ -55,15 +63,19 @@ sourceToggle.addEventListener("click", () => {
   sourceToggle.setAttribute("aria-pressed", String(!source.hidden));
 });
 
+async function fetchCue(id, signal) {
+  const url = new URL(`./sketch-source/${encodeURIComponent(id)}.txt`, import.meta.url);
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("Source unavailable");
+  return response.text();
+}
+
 async function loadSource(id) {
   const request = new AbortController();
   sourceRequest = request;
   source.textContent = "Loading sketch source…";
   try {
-    const url = new URL(`./sketch-source/${encodeURIComponent(id)}.txt`, import.meta.url);
-    const response = await fetch(url, { signal: request.signal });
-    if (!response.ok) throw new Error("Source unavailable");
-    const text = await response.text();
+    const text = await fetchCue(id, request.signal);
     if (!request.signal.aborted) colorCode(source, text);
   } catch {
     if (!request.signal.aborted) source.textContent = "Source unavailable. Use View source after exiting fullscreen.";
@@ -202,6 +214,21 @@ const visibility = new IntersectionObserver(([entry]) => {
   syncPreview();
 });
 
+async function prepareCueCopy(id) {
+  const request = new AbortController();
+  cueRequest = request;
+  try {
+    const text = await fetchCue(id, request.signal);
+    if (request.signal.aborted) return;
+    cueText = text;
+    copyCue.disabled = false;
+  } catch {
+    if (!request.signal.aborted) {
+      copyCueStatus.textContent = "Cue unavailable. Open the Playground to copy it from the editor.";
+    }
+  }
+}
+
 function openViewer(card) {
   const title = card.querySelector("h3").textContent;
   const id = card.dataset.sketch;
@@ -219,7 +246,23 @@ function openViewer(card) {
   viewer.querySelector("[data-editor-link]").href = editor.href;
   viewer.querySelector("[data-source-link]").href = card.dataset.source;
   const attribution = viewer.querySelector(".sketch-attribution");
-  const { reference, referenceCredit, hosted } = card.dataset;
+  const { reference, referenceCredit, hosted, componentSource, reproduction, guideSection } = card.dataset;
+  const componentSourceLink = viewer.querySelector("[data-component-source-link]");
+  const hasComponentGuide = Boolean(componentSource);
+  viewer.classList.toggle("has-component-guide", hasComponentGuide);
+  copyCue.hidden = !hasComponentGuide;
+  componentSourceLink.hidden = !hasComponentGuide;
+  learningStep.textContent = reproduction ?? quickstartStep;
+  if (hasComponentGuide) {
+    componentSourceLink.href = componentSource;
+    learningLink.href = `../docs/reference/playground-components.html#${guideSection}`;
+    learningLink.textContent = "Read the Playground component reference";
+    void prepareCueCopy(id);
+  } else {
+    componentSourceLink.removeAttribute("href");
+    learningLink.href = quickstartLink.href;
+    learningLink.textContent = quickstartLink.text;
+  }
   const referenceLink = attribution.querySelector("[data-reference-link]");
   attribution.hidden = !reference;
   if (reference) referenceLink.href = reference;
@@ -250,6 +293,11 @@ function openViewer(card) {
 
 function showRoute({ focus = false } = {}) {
   clearTimeout(writeSearch);
+  cueRequest?.abort();
+  cueRequest = undefined;
+  cueText = undefined;
+  copyCue.disabled = true;
+  copyCueStatus.textContent = "";
   presentation.close(false);
   visibility.unobserve(stage);
   onScreen = false;
@@ -339,6 +387,20 @@ for (const button of viewer.querySelectorAll("[data-copy-link]")) {
     }
   });
 }
+copyCue.addEventListener("click", async () => {
+  const request = cueRequest;
+  if (!request || request.signal.aborted || cueText === undefined) return;
+  try {
+    await navigator.clipboard.writeText(cueText);
+    if (!request.signal.aborted) {
+      copyCueStatus.textContent = "Cue copied. Open this example in the Playground before pasting.";
+    }
+  } catch {
+    if (!request.signal.aborted) {
+      copyCueStatus.textContent = "Open the Playground to copy the cue from the editor.";
+    }
+  }
+});
 previewAction.addEventListener("click", () => {
   if (cleanupFailed) {
     location.reload();
