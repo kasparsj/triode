@@ -11,7 +11,7 @@ import { createSamples, fieldCoordinates, pathCoordinates, readSamples, segmentC
 import { resolveTexture } from '../../src/output.js';
 import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
-import { createDisplacedMaterial, createHydraMaterial, createSignalDrawing } from '../../src/tsl/scene-material.js';
+import { createDisplacedMaterial, createHydraMaterial, createMaterialTexture, createSignalDrawing } from '../../src/tsl/scene-material.js';
 import { observeSignalNodes } from '../../src/tsl/signal-node.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
@@ -616,6 +616,31 @@ export async function createSceneHost(runtime, onError) {
     return <primitive object={resource.material} attach="material" />;
   }
 
+  function useOutputTexture(source, { flipY } = {}) {
+    if (!runtime.o.includes(source)) throw new TypeError('Expected a Triode texture output');
+    const { pass } = React.useContext(SceneCandidate);
+    const { node, update } = useMemo(() => createMaterialTexture(source, { flipY }), [source, flipY]);
+    useLayoutEffect(() => {
+      // Resolve the texture just before drawing, when the pass can see trial history.
+      pass.prepare.add(update);
+      return () => { pass.prepare.delete(update); };
+    }, [pass, update]);
+    return node;
+  }
+
+  function HeightShadows({ source, light }) {
+    const previous = React.useRef();
+    useCueFrame(() => {
+      const shadow = light.current?.shadow;
+      const passes = source.passes;
+      if (!shadow || passes === previous.current) return;
+      previous.current = passes;
+      shadow.autoUpdate = !(passes.length === 1 && passes[0].staticTexture);
+      if (!shadow.autoUpdate) shadow.needsUpdate = true;
+    });
+    return null;
+  }
+
   function discardGraph(graph) {
     if (graph.candidate && mounted.has(graph.candidate.id)) remove(graph.candidate);
     for (const pass of graph.passes) pass.dispose();
@@ -730,6 +755,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
+      useOutputTexture, HeightShadows,
       Spin, PointerFollow, Stack, Circle, Place, Instances, writeInstances, samples: createSamples,
     });
     function claim(destination) {

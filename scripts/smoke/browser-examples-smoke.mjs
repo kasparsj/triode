@@ -1480,10 +1480,16 @@ const checkTextureCues = async (browser, baseUrl) => {
   const editor = page.getByRole("textbox", { name: "Scene cue" });
   const snapshots = () => page.evaluate(() => window.textureCueSnapshot());
   const disposals = () => page.evaluate(() => window.smokeTextureDisposals);
+  const shadowFrames = () => page.evaluate(() => window.terrainShadowFrames());
 
   try {
     await page.addInitScript(() => {
       window.observeTriodePlayground = (runtime, host) => {
+        const tick = runtime.tick.bind(runtime);
+        window.resumeTerrainTicks = () => { runtime.tick = tick; };
+        runtime.tick = () => {
+          if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
+        };
         const ids = new WeakMap();
         let next = 0;
         window.textureCueSnapshot = () => ({
@@ -1494,6 +1500,30 @@ const checkTextureCues = async (browser, baseUrl) => {
             return ids.get(pass);
           })),
         });
+        window.terrainShadowFrames = async () => {
+          const scene = runtime.o[0].passes[0].scene;
+          const shadowCamera = scene.getObjectByProperty("isDirectionalLight", true).shadow.camera;
+          const { renderer } = runtime;
+          const draw = renderer.render;
+          let shadowDraws = 0;
+          renderer.render = function (scene, camera) {
+            if (camera === shadowCamera) shadowDraws++;
+            return draw.call(this, scene, camera);
+          };
+          try {
+            const frames = [];
+            for (let frame = 0; frame < 3; frame++) {
+              // Three.js renders each shadow camera at most once per animation frame.
+              await new Promise(requestAnimationFrame);
+              shadowDraws = 0;
+              tick(1000 / 60);
+              frames.push(shadowDraws);
+            }
+            return frames;
+          } finally {
+            renderer.render = draw;
+          }
+        };
       };
     });
     const url = new URL(`${baseUrl}/playground/index.html?example=terrain-displacement-jsx`);
@@ -1518,6 +1548,38 @@ const checkTextureCues = async (browser, baseUrl) => {
     assert.deepEqual(painted.passes[2], terrain.passes[2]);
     assert.equal(painted.planeCommit, terrain.planeCommit);
 
+    const [staticHeight, ...displayCues] = otherCues;
+    const animatedHeight = "osc(2, 0.2, 0).out(o2);";
+    const runHeight = async (source) => {
+      const previous = await status.textContent();
+      await runCueBlock(editor, [stripes, source, ...displayCues].join("\n\n"), source);
+      await waitForCueStatus(page, previous);
+      const result = await snapshots();
+      assert.deepEqual(result.passes.slice(0, 2), painted.passes.slice(0, 2));
+      assert.equal(result.planeCommit, terrain.planeCommit);
+      return result.passes[2];
+    };
+    assert.deepEqual((await shadowFrames()).slice(1), [0, 0], "Static height caches the shadow map");
+    const animated = await runHeight(animatedHeight);
+    assert.notDeepEqual(animated, painted.passes[2]);
+    const animatedShadows = await shadowFrames();
+    assert.deepEqual(animatedShadows, [1, 1, 1], "Animated height renders the shadow map each frame");
+    const restored = await runHeight(staticHeight);
+    assert.notDeepEqual(restored, animated);
+    const restoredShadows = await shadowFrames();
+    assert.deepEqual(restoredShadows, [1, 0, 0], "Restoring static height refreshes and then caches the shadow map");
+    await page.evaluate(() => window.resumeTerrainTicks());
+
+    previous = await status.textContent();
+    const displacement = "params.displacement * 0.9";
+    const display = [stripes, staticHeight, ...displayCues].join("\n\n")
+      .replace("params.displacement", displacement);
+    await runCueBlock(editor, display, displacement);
+    await waitForCueStatus(page, previous);
+    const redisplayed = await snapshots();
+    assert.notEqual(redisplayed.planeCommit, terrain.planeCommit);
+    assert.deepEqual(redisplayed.passes.slice(1), [painted.passes[1], restored]);
+
     previous = await status.textContent();
     await editor.fill(`const shared = dataTexture(new Uint8Array([0, 60, 180, 255]), { width: 2, height: 2 });
 window.smokeTextureDisposals = 0;
@@ -1528,7 +1590,7 @@ src(shared).out(o2);`);
     await waitForCueStatus(page, previous);
     const shared = await snapshots();
     assert.notDeepEqual(shared.passes[1], painted.passes[1]);
-    assert.notDeepEqual(shared.passes[2], painted.passes[2]);
+    assert.notDeepEqual(shared.passes[2], restored);
     assert.equal(await disposals(), 0);
 
     previous = await status.textContent();
@@ -1546,7 +1608,8 @@ src(shared).out(o2);`);
     await waitForCueStatus(page, previous, "Scene cleared");
     assert.equal(await disposals(), 1);
     assert.deepEqual(errors, [], errors.join("\n"));
-    console.log(JSON.stringify({ rendering: terrain.rendering, score: "texture cues", disposals: await disposals() }));
+    console.log(JSON.stringify({ rendering: terrain.rendering, score: "texture cues", disposals: await disposals(),
+      animatedShadows, restoredShadows }));
   } finally {
     await page.close();
   }
@@ -1583,6 +1646,11 @@ const checkFinalCues = async (browser, baseUrl) => {
         const { o, renderer, presentation } = runtime;
         let old;
         let first;
+        let captureBackdrop = false;
+        let backdrop;
+        const pixel = document.createElement("canvas");
+        pixel.width = pixel.height = 1;
+        const pixels = pixel.getContext("2d", { willReadFrequently: true });
         const sample = (output, x, y) => {
           const target = output.history.read;
           return renderer.readRenderTargetPixelsAsync(target, Math.floor(target.width * x),
@@ -1591,6 +1659,14 @@ const checkFinalCues = async (browser, baseUrl) => {
         const draw = presentation.draw.bind(presentation);
         presentation.draw = (...args) => {
           draw(...args);
+          if (captureBackdrop) {
+            const { canvas } = runtime;
+            backdrop = [0.1, 0.9].flatMap(y => [0.1, 0.9].map(x => {
+              pixels.drawImage(canvas, Math.floor(canvas.width * x), Math.floor(canvas.height * y), 1, 1, 0, 0, 1, 1);
+              return Array.from(pixels.getImageData(0, 0, 1, 1).data);
+            }));
+            captureBackdrop = false;
+          }
           if (!old || o[1].passes[0] === old) return;
           old = null;
           first = Promise.all([o[0], o[1]].map(output => sample(output, 0.1, 0.1)))
@@ -1601,6 +1677,9 @@ const checkFinalCues = async (browser, baseUrl) => {
           watchSeed() { old = o[1].passes[0]; first = null; },
           hasSeed: () => Boolean(first),
           seed: () => first,
+          watchBackdrop() { backdrop = undefined; captureBackdrop = true; },
+          backdrop: () => backdrop,
+          size: () => [runtime.canvas.width, runtime.canvas.height],
           scenes: () => o.map(output => host.inspect(output).commit),
           display: () => runtime.output.label,
         };
@@ -1629,6 +1708,49 @@ const checkFinalCues = async (browser, baseUrl) => {
     assert.notEqual(after[1], before[1], "The torus source publishes");
     assert.equal(after[2], before[2], "The shared sphere and backdrop scene stays published");
     assert.equal(await page.evaluate(() => window.finalCueProbe.display()), "o2");
+
+    // At 3:1 the corner samples are outside the sphere grid.
+    const resizeBackdrop = async (size) => {
+      await page.locator("#stage-frame").evaluate((frame, [width, height]) => {
+        Object.assign(frame.style, { width: `${width}px`, height: `${height}px` });
+      }, size);
+      await page.waitForFunction(([width, height]) => {
+        const [w, h] = window.finalCueProbe.size();
+        return w === width * window.devicePixelRatio && h === height * window.devicePixelRatio;
+      }, size, { timeout: PAGE_TIMEOUT_MS });
+    };
+    const paintBackdrop = async (blue) => {
+      const source = `renderScene(<mesh><planeGeometry args={[2, 2]} /><nodeMaterial
+        vertexNode={TSL.vec4(TSL.positionLocal.xy, 0, 1)}
+        fragmentNode={TSL.vec4(TSL.step(0.5, TSL.uv().y).mul(0.75).add(0.0625),
+          TSL.step(0.5, TSL.uv().x).mul(0.75).add(0.0625), ${blue}, 1)} /></mesh>, o1);`;
+      const previous = await page.evaluate(() => window.finalCueProbe.scenes());
+      await run(source, "renderScene");
+      const current = await page.evaluate(() => window.finalCueProbe.scenes());
+      assert.notEqual(current[1], previous[1]);
+      assert.equal(current[2], after[2], "Replacing the producer keeps the backdrop scene published");
+    };
+    const checkBackdrop = async (blue) => {
+      await page.evaluate(() => window.finalCueProbe.watchBackdrop());
+      const capture = await page.waitForFunction(() => window.finalCueProbe.backdrop(), null, { timeout: PAGE_TIMEOUT_MS });
+      const actual = await capture.jsonValue();
+      const expected = [[232, 71], [232, 232], [71, 71], [71, 232]];
+      for (const [index, color] of actual.entries()) {
+        const target = [...expected[index], blue, 255];
+        assert.ok(color.every((value, channel) => Math.abs(value - target[channel]) <= 2),
+          `Backdrop corner ${index}: ${color} should match ${target}`);
+      }
+      return actual;
+    };
+    await resizeBackdrop([540, 180]);
+    await paintBackdrop(0.25);
+    const corners = await checkBackdrop(137);
+    await resizeBackdrop([672, 224]);
+    await checkBackdrop(137);
+    await paintBackdrop(0.0625);
+    const resizedCorners = await checkBackdrop(71);
+    console.log(JSON.stringify({ rendering: await page.evaluate(() => window.finalCueProbe.rendering),
+      score: "output texture corners", corners, resizedCorners }));
     assert.deepEqual(errors, [], errors.join("\n"));
   } finally {
     await page.close();
@@ -1659,6 +1781,11 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
+    if (process.argv.includes("--texture-cues-only")) {
+      await checkTextureCues(browser, baseUrl);
+      await checkFinalCues(browser, baseUrl);
+      return;
+    }
     if (process.argv.includes("--attribution-only")) {
       await checkPlaygroundAttribution(browser, baseUrl);
       await checkGalleryAttribution(browser, baseUrl);
