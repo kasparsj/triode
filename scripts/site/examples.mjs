@@ -1,4 +1,4 @@
-import { editorExamples, mandelbrotSketchUrl } from "../../site/playground-r3f/example-ports.js";
+import { editorExamples, mandelbrotSketchUrl, textureLayoutSketchUrl } from "../../site/playground-r3f/example-ports.js";
 import { threejsExampleSource } from "../../site/playground-r3f/threejs-source.js";
 
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
@@ -11,6 +11,7 @@ const entries = [
   ["textured-box-jsx", "Geometry", "Wrap a Hydra signal around a spinning JSX mesh.", "box-tex.js"],
   ["feedback-kaleid", "Feedback", "Fold a kaleidoscopic signal back into its own output."],
   ["mandelbrot", "Textures", "Explore the Mandelbrot set with live controls for iterations, zoom, and center."],
+  ["texture-layout", "Textures", "Wrap an atlas of mirrored pixel tiles around a spinning box. Change the seed or grid density to rearrange the mosaic."],
   ["scene-texture-bridge-jsx", "Textures", "Use one scene's output as the texture for another scene."],
   ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
@@ -78,7 +79,7 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
       ? "site/playground/examples.js"
       : "site/playground-r3f/example-ports.js";
   if (id === "terrain-component-pilot-jsx") source = "site/playground-r3f/components/terrain-surface.jsx";
-  const hosted = id === "mandelbrot" ? mandelbrotSketchUrl : undefined;
+  const hosted = { mandelbrot: mandelbrotSketchUrl, "texture-layout": textureLayoutSketchUrl }[id];
   return {
     id, label, technique, description, archive, source, reference, referenceCredit, hosted,
     componentGuide: componentGuides[id],
