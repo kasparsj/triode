@@ -1,6 +1,10 @@
 export const morphTargets = {
   id: "morph-targets-jsx",
   label: "Morph Targets",
+  gallery: {
+    order: 33, technique: "Geometry",
+    description: "Blend a subdivided box toward a sphere and a twisted box.",
+  },
   reference: "webgl_morphtargets.html",
   referenceCredit: "Discover three.js",
   params: [

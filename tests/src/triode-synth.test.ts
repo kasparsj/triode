@@ -67,6 +67,68 @@ describe('triode-synth live coding behavior', () => {
 })
 
 describe('triode-synth deterministic tick and non-fatal errors', () => {
+  it('scopes output hooks to a runtime and presents installed or published frames once', () => {
+    const makeRuntime = () => Object.assign(Object.create(TriodeRenderer.prototype), {
+      _disposed: false,
+      detectAudio: false,
+      sandbox: { tick: vi.fn(), set: vi.fn() },
+      synth: { time: 0, speed: 1, stats: {} },
+      timeSinceLastUpdate: 0,
+      width: 8,
+      height: 6,
+      clock: { step: () => 1 },
+      s: [{ tick: vi.fn() }],
+      o: [{ tick: vi.fn() }, { tick: vi.fn() }],
+      renderer: {},
+      output: {},
+      isRenderingAll: false,
+      presentation: { draw: vi.fn() },
+      _handleRuntimeError: vi.fn(),
+    })
+    const runtime = makeRuntime()
+    const other = makeRuntime()
+    const skipped = vi.fn(() => false)
+    const old = runtime.setOutputFrameHook(skipped)
+    runtime.tick(16)
+    expect(skipped).toHaveBeenCalledWith({ delta: 16, drawRetained: expect.any(Function) })
+    expect(runtime.o[0].tick).not.toHaveBeenCalled()
+    expect(runtime.presentation.draw).not.toHaveBeenCalled()
+    other.tick(16)
+    expect(other.o[0].tick).toHaveBeenCalledTimes(1)
+    expect(other.presentation.draw).toHaveBeenCalledTimes(1)
+
+    let lateDraw
+    const replacement = vi.fn(({ drawRetained }) => {
+      lateDraw = drawRetained
+      drawRetained()
+      expect(() => drawRetained()).toThrow('once inside')
+    })
+    const remove = runtime.setOutputFrameHook(replacement)
+    old()
+    runtime.tick(20)
+    expect(replacement).toHaveBeenCalledWith({ delta: 20, drawRetained: expect.any(Function) })
+    expect(runtime.o[0].tick).toHaveBeenCalledTimes(1)
+    expect(runtime.o[1].tick).toHaveBeenCalledTimes(1)
+    expect(runtime.presentation.draw).toHaveBeenCalledTimes(1)
+    expect(() => lateDraw()).toThrow('inside the current frame')
+
+    const selected = {}
+    const removePublished = runtime.setOutputFrameHook(() => {
+      runtime.output = selected
+      return true
+    })
+    remove()
+    runtime.tick(20)
+    expect(runtime.o[0].tick).toHaveBeenCalledTimes(1)
+    expect(runtime.presentation.draw).toHaveBeenCalledTimes(2)
+    expect(runtime.presentation.draw).toHaveBeenLastCalledWith(runtime.renderer, selected, runtime.o, false)
+    removePublished()
+    runtime.tick(20)
+    expect(runtime.o[0].tick).toHaveBeenCalledTimes(2)
+    expect(runtime.presentation.draw).toHaveBeenCalledTimes(3)
+    expect(runtime._handleRuntimeError).not.toHaveBeenCalled()
+  })
+
   it('tick() advances synth time from injected clock and reports callback failures', () => {
     const updateError = new Error('update-failed')
     const afterUpdateError = new Error('after-update-failed')

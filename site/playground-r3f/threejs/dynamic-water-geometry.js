@@ -1,6 +1,10 @@
 export const dynamicWaterGeometry = {
   id: "dynamic-water-geometry-jsx",
   label: "Dynamic Water Geometry",
+  gallery: {
+    order: 37, technique: "Geometry",
+    description: "Edit the wave and navigate the moving water surface.",
+  },
   reference: "webgl_geometry_dynamic.html",
   params: [
     { name: "speed", label: "Wave speed", min: 0, max: 2, step: 0.1, value: 1 },

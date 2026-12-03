@@ -68,7 +68,7 @@ export function compileSignal(graph, registry, {
     if (!textureNodes.has(reference)) {
       const base = texture(resolveTexture(reference)).setUpdateMatrix(false);
       textureNodes.set(reference, base);
-      updates.push(() => { base.value = resolveTexture(reference); });
+      updates.push((_, view) => { base.value = resolveTexture(reference, view); });
     }
     const base = textureNodes.get(reference);
     const { format, isRenderTargetTexture, isFramebufferTexture } = base.value;
@@ -185,5 +185,5 @@ export function compileSignal(graph, registry, {
   let previousSampler;
   const previous = st => (previousSampler ??= sample(previousOutput))(st);
   const node = expression.expression(coordinates, { ...frame, previous });
-  return { node, type: expression.type, update: frame => updates.forEach(update => update(frame)) };
+  return { node, type: expression.type, update: (frame, view) => updates.forEach(update => update(frame, view)) };
 }

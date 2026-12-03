@@ -6,9 +6,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createMipmappedSampler, ScenePass } from './scene-pass.js';
 import { stageCandidateFrame, validateCandidateFrame } from './output-frame.js';
 import { createSignalFactory } from '../../src/graph/index.js';
-import { normalizeOutput } from '../../src/graph/signal.js';
 import { createSamples, fieldCoordinates, pathCoordinates, readSamples, segmentCoordinates } from '../../src/lib/drawing-samples.js';
-import { resolveTexture } from '../../src/output.js';
+import { warnTransformDeprecation } from '../../src/lib/deprecations.js';
+import { prepareOutputGraph, resolveTexture } from '../../src/output.js';
 import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
 import { createDisplacedMaterial, createHydraMaterial, createMaterialTexture, createSignalDrawing } from '../../src/tsl/scene-material.js';
@@ -18,21 +18,31 @@ import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { bindDrawing, bindTrail } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
 import { createHeightSurface } from './cue-deformation.js';
-import { createCueParameters, prepareComponentParameters, readComponentParameters } from './cue-parameters.js';
+import {
+  componentIdentity, createCueParameters, initializeComponentStates, prepareComponentParameters, readComponentParameters,
+} from './cue-parameters.js';
 import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
 import { createParticleLinks } from './components/particle-links.jsx';
 import { createSuzanneAsset } from './suzanne-asset.js';
 import { createTerrainSurface } from './components/terrain-surface.jsx';
+import { bindNumericUniform } from './numeric-uniform.js';
 import { columnFieldControls, createColumnField, measureColumnField, requireColumnFieldName } from './components/column-field.jsx';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 import { connectWalkCamera } from './walk-camera.js';
-import { pointsWaves } from './threejs/points-waves.js';
+import { createWaves } from './waves.jsx';
 
 extend(THREE);
 
 const SceneCandidate = React.createContext(null);
+
+function hasComponentPolicy(candidate, policy) {
+  for (const { state } of candidate?.components.values() ?? []) {
+    if (state?.[policy]) return true;
+  }
+  return false;
+}
 
 function ManualDraw() {
   useFrame(() => {}, 1);
@@ -139,19 +149,21 @@ export async function createSceneHost(runtime, onError) {
   const mounted = new Map();
   const committed = new Map();
   const presetOwners = new Map();
+  const disjointPresetSwitches = new Map(runtime.o.map(output => [output, new Map()]));
   const historyEntries = new Map();
   const cameras = new Map();
   let store;
   let generation = 0;
-  let pointsWaveRetiredThrough = 0;
   let publication = 0;
   let historyVersion = 0;
+  let stageSizeVersion = 0;
   let deferredControlsDelta = 0;
   let feedbackSources = new Map();
   const admissions = createCueAdmission();
   const liveParameters = createCueParameters();
   const TerrainSurface = createTerrainSurface({ useComponentParameters, useFrame: useCueFrame, DisplacedMaterial });
   const ColumnField = createColumnField({ Instances, useComponentParameters });
+  const Waves = createWaves({ useComponentBinding, useFrame: useCueFrame });
   const pointer = createCuePointer(renderer.domElement);
   const writeInstances = createInstanceWriter();
   const ParticleLinks = createParticleLinks(useCueFrame);
@@ -162,7 +174,6 @@ export async function createSceneHost(runtime, onError) {
   const scopedDataTextures = new WeakMap();
   const cueTargets = new WeakSet();
   const functionTextures = new WeakMap();
-  const functions = new Map();
   let disposed = false;
   let drawingJob = null;
   let walkInput;
@@ -202,6 +213,7 @@ export async function createSceneHost(runtime, onError) {
     }
     setCandidateActive(candidate, false);
     mounted.delete(candidate.id);
+    candidate.components.clear();
     candidate.fail(new Error('Scene was retired'));
     mount();
   }
@@ -302,18 +314,19 @@ export async function createSceneHost(runtime, onError) {
       camera: replaceCamera ? newSceneCamera(projection, { fov, near, far }) : hostCamera.clone(),
       output,
       options,
+      order: job.order,
+      paramScope: job.paramScope,
+      components: new Map(),
       callbacks: new Set(),
       liveEffects: new Set(),
       active: false,
     };
     const published = committed.get(output);
-    if (job.pointsWaveScope && output === runtime.o[0] && options.pointsWave) {
-      const { phase, side } = options.pointsWave;
-      if (!phase?.isUniformNode || !Number.isFinite(phase.value) || phase === published?.pointsWave?.phase
-        || !Number.isInteger(side) || side <= 0) {
-        throw new TypeError('Expected a new Points Waves phase uniform and a positive integer grid side');
-      }
-      candidate.pointsWave = { phase, side, scope: job.pointsWaveScope, order: job.order };
+    const legacy = job.paramScope && job.preset?.legacySceneState?.(options, output);
+    if (legacy) {
+      const identity = componentIdentity(output, legacy.schema, legacy.name);
+      legacy.validate(published?.components.get(identity)?.state);
+      prepareComponentParameters(candidate.components, output, legacy.schema, legacy.name).register(legacy.state);
     }
     const previous = published?.options;
     const previousPosition = previous?.cameraPosition;
@@ -345,11 +358,13 @@ export async function createSceneHost(runtime, onError) {
       };
       candidate.ready = () => resolve();
     });
-    const components = new Map();
+    const { components } = candidate;
     const { params, componentOverrides } = job;
     candidate.prepareComponent = (schema, instance, defaults) =>
       prepareComponentParameters(components, output, schema, instance, params, componentOverrides, defaults);
-    const graph = { passes: [candidate.pass], candidate, components, textures: new Set(), functionReaders: new Set() };
+    const graph = Object.assign(prepareOutputGraph([candidate.pass]), {
+      candidate, components, textures: new Set(), functionReaders: new Set(),
+    });
     candidate.observeSignal = (signal, registry) => {
       if (!job.finished) watchSignalTextures(job, signal, registry, graph.textures, graph.functionReaders);
     };
@@ -357,15 +372,19 @@ export async function createSceneHost(runtime, onError) {
     return candidate;
   }
 
-  function useComponentParameters(schema, instance, inputs = {}, defaults) {
+  function useComponentBinding(schema, instance, inputs = {}, defaults) {
     const candidate = React.useContext(SceneCandidate);
     for (const [name, output] of Object.entries(inputs)) {
       if (!runtime.o.includes(output) || output === candidate.output) {
         throw new TypeError('Expected a separate Triode output for terrain ' + name);
       }
     }
-    const binding = useMemo(() => candidate.prepareComponent(schema, instance, defaults),
+    return useMemo(() => candidate.prepareComponent(schema, instance, defaults),
       [candidate, schema, instance, defaults]);
+  }
+
+  function useComponentParameters(schema, instance, inputs, defaults) {
+    const binding = useComponentBinding(schema, instance, inputs, defaults);
     useLayoutEffect(binding.register, [binding]);
     return binding.values;
   }
@@ -568,9 +587,9 @@ export async function createSceneHost(runtime, onError) {
 
   function useSceneResource(pass, resource, sampler) {
     useLayoutEffect(() => {
-      const update = (renderer, frame) => {
-        sampler?.update(renderer);
-        resource.update(frame);
+      const update = (renderer, frame, view) => {
+        sampler?.update(renderer, view);
+        resource.update(frame, view);
       };
       pass.prepare.add(update);
       return () => {
@@ -645,8 +664,9 @@ export async function createSceneHost(runtime, onError) {
     const { node, update } = useMemo(() => createMaterialTexture(source, { flipY }), [source, flipY]);
     useLayoutEffect(() => {
       // Resolve the texture just before drawing, when the pass can see trial history.
-      pass.prepare.add(update);
-      return () => { pass.prepare.delete(update); };
+      const read = (_renderer, frame, view) => update(frame, view);
+      pass.prepare.add(read);
+      return () => { pass.prepare.delete(read); };
     }, [pass, update]);
     return node;
   }
@@ -666,7 +686,8 @@ export async function createSceneHost(runtime, onError) {
 
   function discardGraph(graph) {
     if (graph.candidate && mounted.has(graph.candidate.id)) remove(graph.candidate);
-    for (const pass of graph.passes) pass.dispose();
+    graph.components?.clear();
+    graph.dispose();
   }
 
   function setGraph(job, output, graph) {
@@ -778,7 +799,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      useOutputTexture, HeightShadows, TerrainSurface, ColumnField,
+      useOutputTexture, HeightShadows, TerrainSurface, ColumnField, Waves, bindNumericUniform,
       Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
     function claim(destination) {
@@ -826,33 +847,33 @@ export async function createSceneHost(runtime, onError) {
       ready.catch(() => {});
       return ready;
     };
-    function bindGenerator(name, generate) {
-      scope[name] = (...args) => {
-        const chain = generate(...args);
-        const trackTextures = (definition, inputs) => {
-          for (const target of functionTextures.get(definition.node)?.targets ?? []) holdRenderTarget(job, target);
-          for (const input of inputs) {
-            if (input?.isTexture && cueTargets.has(input.renderTarget)) {
-              holdRenderTarget(job, input.renderTarget);
-            }
-          }
-        };
-        trackTextures(chain.steps[0].definition, args);
-        const append = chain.append.bind(chain);
-        chain.append = (definition, inputs) => {
-          trackTextures(definition, inputs);
-          return append(definition, inputs);
-        };
-        chain.out = (destination, options) => {
+    const registry = createSignalFactory(runtime.generator.registry.values(), {
+      defaultOutput: runtime.o[0],
+      onTransform: method => warnTransformDeprecation(runtime, method),
+      changeListener: ({ type, method, synth }) => {
+        if (type === 'add') scope[method] = synth.generators[method];
+      },
+      observeStep(definition, inputs) {
+        if (job.finished) return;
+        const resources = functionTextures.get(definition.node);
+        if (resources) {
+          for (const target of resources.targets) holdRenderTarget(job, target);
+          for (const texture of resources.dataTextures) holdDataTexture(job, texture);
+          readFunctionTextures(job, resources);
+        }
+        // A chain may outlive its input's published owner while evaluation awaits.
+        for (const input of inputs) {
+          if (!input?.isTexture) continue;
+          if (cueTargets.has(input.renderTarget)) holdRenderTarget(job, input.renderTarget);
+          holdDataTexture(job, input);
+        }
+      },
+      outputPolicy: {
+        out(chain, output, { seedFrom, staticTexture, ...settings }) {
           lease.signal.throwIfAborted();
-          const normalized = normalizeOutput(destination, options);
-          const output = normalized.output ?? chain.factory.defaultOutput;
           if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode output');
           claim(output.label);
-          const { seedFrom, staticTexture, ...settings } = { ...chain.options, ...normalized.options };
-          if (settings.renderTarget) {
-            throw new Error('Cue contains an unmanaged render target or scene');
-          }
+          if (settings.renderTarget) throw new Error('Cue contains an unmanaged render target or scene');
           if (seedFrom !== undefined) {
             requireEarlierSeedSource(runtime.o, output, seedFrom);
             const previousSeed = job.graphs.get(output)?.seedFrom;
@@ -866,18 +887,12 @@ export async function createSceneHost(runtime, onError) {
           watchSignalTextures(job, signal, chain.factory.registry, textures, functionReaders);
           const graph = output.prepareGraph(signal, settings, chain.factory.registry);
           if (staticTexture === true) for (const pass of graph.passes) pass.staticTexture = true;
-          setGraph(job, output, { ...graph, textures, functionReaders, seedFrom });
-          return chain;
-        };
-        chain.render = chain.out;
-        chain.tex = (destination, options) => {
+          setGraph(job, output, Object.assign(graph, { textures, functionReaders, seedFrom }));
+        },
+        tex(chain, output, settings) {
           lease.signal.throwIfAborted();
           if (!job.evaluating) throw new Error('Cue textures must be created during evaluation');
-          const normalized = normalizeOutput(destination, options);
-          const output = normalized.output ?? runtime.o[0];
-          const { fbo, render, stop, disposePrev, renderTarget, autoClear, viewport, ...textureOptions } = {
-            ...chain.options, ...normalized.options,
-          };
+          const { fbo, render, stop, disposePrev, renderTarget, autoClear, viewport, ...textureOptions } = settings;
           if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode texture output');
           if (renderTarget || render || stop) {
             throw new Error('Cue textures render offscreen. Use out() to update an output.');
@@ -895,12 +910,9 @@ export async function createSceneHost(runtime, onError) {
           validation.catch(() => {});
           job.textureChecks.push(validation);
           return target.texture;
-        };
-        chain.texture = chain.tex;
-        return chain;
-      };
-    }
-    for (const [name, generate] of Object.entries(runtime.generator.generators)) bindGenerator(name, generate);
+        },
+      },
+    });
     for (const name of [...liveReads, ...hookNames]) {
       Object.defineProperty(scope, name, {
         get: () => job.hooks.has(name) ? job.hooks.get(name) : runtime.synth[name],
@@ -927,18 +939,8 @@ export async function createSceneHost(runtime, onError) {
         job.record = action;
       },
     ]));
-    let registry;
     scope.setFunction = (definition, readBindings, literalContainers) => {
       claim('registry');
-      if (!registry) {
-        registry = createSignalFactory([...runtime.generator.registry.values()], {
-          defaultOutput: runtime.o[0],
-          changeListener: ({ type, method, synth }) => {
-            if (type === 'add') bindGenerator(method, synth.generators[method]);
-          },
-        });
-        for (const definition of functions.values()) registry.setFunction({ ...definition });
-      }
       const { name, node } = definition;
       if (typeof node !== 'function') {
         throw new TypeError('setFunction requires a TSL node callback. Open GLSL sketches in the archive.');
@@ -1001,13 +1003,8 @@ export async function createSceneHost(runtime, onError) {
     };
     bindTrail(scope, runtime.o, (output, sample) => {
       const [pass] = job.graphs.get(output).passes;
-      const draw = pass.draw;
-      pass.draw = (renderer, target, frame) => {
-        // The shader compiler treats dynamic input errors as fallbacks. Sample here
-        // so an invalid live fade can reject the staged frame.
-        sample(frame, job.finished);
-        draw(renderer, target, frame);
-      };
+      // Sample before the shader's dynamic-input fallback can swallow a staged error.
+      pass.beforeDraw = frame => sample(frame, job.finished);
     }, error => onError(cueError(error, 'Trail')));
     return scope;
   }
@@ -1065,17 +1062,35 @@ export async function createSceneHost(runtime, onError) {
     for (const retirement of job.retiredOutputs ?? []) {
       if (canRetire(retirement)) yield retirement.output;
     }
-    if (!job.disjointPointsWaveSwitch) return;
-    const output = runtime.o[0];
-    const wave = committed.get(output)?.pointsWave;
-    // A pending first wave can become the owner after switch preparation.
-    if (wave && wave.order < job.order && presetOwners.get(output) === pointsWaves) yield output;
+    if (!job.replacesPreset) return;
+    for (const [output, owner] of presetOwners) {
+      if (owner === job.preset || job.graphs.has(output)) continue;
+      const current = committed.get(output);
+      // A component scene can become the owner after switch preparation.
+      if (current?.order < job.order && hasComponentPolicy(current, 'retireWithPreset')) yield output;
+    }
+  }
+
+  function preparePresetOwner(graph, output, preset) {
+    graph.preset = preset;
+    const { candidate } = graph;
+    const previousPreset = candidate && getCamera(output).preset;
+    if (candidate && previousPreset !== undefined && preset !== previousPreset
+      && (previousPreset === null || preset.reference || previousPreset.reference)) {
+      candidate.moveCamera = candidate.replaceCamera = true;
+      candidate.camera.copy(newSceneCamera(candidate.camera.userData.orthographic, candidate.camera));
+      candidate.camera.userData.orthographic = candidate.options.orthographic || false;
+      positionSceneCamera(candidate.camera, candidate.options);
+      candidate.camera.zoom = candidate.options.cameraZoom ?? 1;
+      sizeCamera(candidate.camera, runtime.width, runtime.height);
+    }
   }
 
   function validate(job, delta) {
     job.validating = true;
     job.width = runtime.width;
     job.height = runtime.height;
+    job.stageSizeVersion = stageSizeVersion;
     job.publication = publication;
     job.sizeChanged = false;
     const trail = job.resetTrailHistory && job.display?.output;
@@ -1129,12 +1144,11 @@ export async function createSceneHost(runtime, onError) {
         }
       }
     }
-    const pointsWaveScope = preset === pointsWaves ? paramScope : undefined;
     const job = {
       order: ++generation,
       graphs: new Map(), hooks: new Map(), functions: new Map(), media: new Map(), heightRules: new Map(),
       targets: new Set(), functionRegistrations: new Set(), provisionalTextures: new Set(), textureChecks: [],
-      liveReaders: new Map(), params, paramScope, pointsWaveScope,
+      liveReaders: new Map(), params, paramScope, preset,
       componentOverrides: new Map(paramScope?.componentOverrides),
       paramFootprints, paramReads, computedParamReads, draftEntry, resetTrailHistory,
       lifetime: new AbortController(), lease, display: null,
@@ -1192,27 +1206,16 @@ export async function createSceneHost(runtime, onError) {
         const display = keepsPresetDisplay ? runtime.output : job.display?.output;
         const publishesPreset = preset && display && job.graphs.has(display) && ownedOutputs.includes(display);
         for (const [output, graph] of job.graphs) {
-          const { candidate } = graph;
           const ownsOutput = (publishesPreset || keepPreset) && presetDestinations.includes(output.label);
-          // A Points Waves scene block owns its output even when run without the display cue.
-          if (!ownsOutput && !candidate?.pointsWave) continue;
-          graph.preset = preset;
-          const previousPreset = candidate && getCamera(output).preset;
-          if (candidate && previousPreset !== undefined && preset !== previousPreset
-            && (previousPreset === null || preset.reference || previousPreset.reference)) {
-            candidate.moveCamera = candidate.replaceCamera = true;
-            candidate.camera = newSceneCamera(candidate.camera.userData.orthographic, candidate.camera);
-            candidate.pass.camera = candidate.camera;
-            positionSceneCamera(candidate.camera, candidate.options);
-            candidate.camera.zoom = candidate.options.cameraZoom ?? 1;
-            sizeCamera(candidate.camera, runtime.width, runtime.height);
+          if (ownsOutput || (preset && paramScope && hasComponentPolicy(graph.candidate, 'retireWithPreset'))) {
+            preparePresetOwner(graph, output, preset);
           }
         }
         if (publishesPreset && replacePreset) {
-          job.disjointPointsWaveSwitch = preset !== pointsWaves && !job.graphs.has(runtime.o[0]);
+          job.replacesPreset = true;
           job.retiredOutputs = [...presetOwners].filter(([output, owner]) =>
             !job.graphs.has(output) && owner !== preset &&
-            !committed.get(output)?.pointsWave &&
+            !hasComponentPolicy(committed.get(output), 'retireWithPreset') &&
             (owner.reference || preset.reference || owner.retireOnPresetSwitch))
             .map(([output, owner]) => ({ output, owner, passes: output.passes }));
         }
@@ -1222,13 +1225,18 @@ export async function createSceneHost(runtime, onError) {
         await Promise.all(candidates.map((candidate) => candidate.acknowledged));
         lease.signal.throwIfAborted();
         for (const [output, graph] of job.graphs) {
-          if (!graph.candidate) continue;
+          const { candidate } = graph;
+          if (!candidate) continue;
+          // A component scene block can establish ownership without a display cue.
+          if (!graph.preset && preset && paramScope && hasComponentPolicy(candidate, 'retireWithPreset')) {
+            preparePresetOwner(graph, output, preset);
+          }
           // A compatible edit in the same draft still belongs to the preset.
-          if (!graph.preset && compatibleMotion(presetMotions.get(output), graph.candidate.motion)) {
+          if (!graph.preset && compatibleMotion(presetMotions.get(output), candidate.motion)) {
             graph.continuingPreset = preset;
           }
           holdSceneTextures(job, graph);
-          graph.usesSuzanne = suzanneAsset.stage(job, graph.candidate.scene);
+          graph.usesSuzanne = suzanneAsset.stage(job, candidate.scene);
         }
         waiting.add(job);
       }).catch((error) => {
@@ -1275,7 +1283,8 @@ export async function createSceneHost(runtime, onError) {
 
   function assertCurrent(job) {
     job.lease.signal.throwIfAborted();
-    if (job.width !== runtime.width || job.height !== runtime.height || job.sizeChanged) {
+    if (job.stageSizeVersion !== stageSizeVersion ||
+      job.width !== runtime.width || job.height !== runtime.height || job.sizeChanged) {
       throw new Error('Stage resized during cue publication');
     }
   }
@@ -1294,15 +1303,14 @@ export async function createSceneHost(runtime, onError) {
         throw new Error('The previous motion preset was replaced');
       }
       const previous = committed.get(output);
-      const wave = candidate.pointsWave;
-      if (wave) {
-        if (wave.order < pointsWaveRetiredThrough) throw new Error('The previous Points Waves preset was replaced');
-        if (!job.frame) {
-          const prior = previous?.pointsWave;
-          // Match the latest live phase before drawing scratch. An eligible frame keeps this sample.
-          const compatible = prior?.scope === wave.scope && prior.side === wave.side;
-          wave.phase.value = compatible ? prior.phase.value : 0;
+      if (job.preset && job.paramScope && hasComponentPolicy(candidate, 'retireWithPreset')) {
+        for (const [preset, order] of disjointPresetSwitches.get(output)) {
+          if (preset !== job.preset && job.order < order) throw new Error('The previous component preset was replaced');
         }
+      }
+      if (!job.frame) {
+        // Sample committed state only for the final scratch draw, not the initial shader trial.
+        initializeComponentStates(candidate, previous);
       }
       const motion = candidate.motion;
       if (motion) {
@@ -1320,17 +1328,23 @@ export async function createSceneHost(runtime, onError) {
     }
   }
 
-  const drawOutputs = runtime._drawOutputs.bind(runtime);
-  const drawRetained = () => {
-    historyVersion++;
-    return drawOutputs();
-  };
-  runtime._drawOutputs = (delta) => {
+  const releaseOutputFrame = runtime.setOutputFrameHook(({ delta, drawRetained: drawInstalled }) => {
+    const drawRetained = () => {
+      historyVersion++;
+      return drawInstalled();
+    };
     const staged = [...waiting].find(job => job.frame);
-    const stagedWave = staged?.graphs.get(runtime.o[0])?.candidate?.pointsWave;
+    const stagedState = staged && [...staged.graphs.values()].some(({ candidate }) => hasComponentPolicy(candidate, 'reserveFrame'));
+    if (staged) {
+      try { assertCurrent(staged); }
+      catch (error) {
+        rejectDraw(staged, error);
+        return drawRetained();
+      }
+    }
     // Keep an eligible scratch frame and the live scene at the same pose and phase.
     // R3F catches up against the absolute synth time when advancement resumes.
-    const holdsStagedPose = (staged?.heightEdits.length || stagedWave)
+    const holdsStagedPose = (staged?.heightEdits.length || stagedState)
       && staged.historyVersion === historyVersion && (!staged.checkingFrame || staged.reserveFrame);
     deferredControlsDelta += delta;
     if (!holdsStagedPose) {
@@ -1349,7 +1363,8 @@ export async function createSceneHost(runtime, onError) {
     if (!job) return drawRetained();
 
     const liveValuesChanged = liveParameters.refresh(job);
-    if (!job.validated || job.width !== runtime.width || job.height !== runtime.height || job.publication !== publication || liveValuesChanged) {
+    if (!job.validated || job.stageSizeVersion !== stageSizeVersion ||
+      job.width !== runtime.width || job.height !== runtime.height || job.publication !== publication || liveValuesChanged) {
       job.frame?.dispose();
       job.frame = null;
       try { validate(job, delta); }
@@ -1471,10 +1486,7 @@ export async function createSceneHost(runtime, onError) {
       sourceOwners.set(slot, resource);
       resource?.start?.();
     }
-    for (const [name, definition] of job.functions) {
-      functions.set(name, definition);
-      runtime.generator.setFunction({ ...definition });
-    }
+    for (const definition of job.functions.values()) runtime.generator.setFunction({ ...definition });
     for (const [name, value] of job.hooks) runtime.sandbox.set(name, value);
     liveParameters.publish(job);
     transferTextures(job);
@@ -1489,11 +1501,15 @@ export async function createSceneHost(runtime, onError) {
       }
     }
     if (job.display) runtime.synth.render(job.display.output);
-    if (job.disjointPointsWaveSwitch) pointsWaveRetiredThrough = Math.max(pointsWaveRetiredThrough, job.order);
+    if (job.replacesPreset) {
+      for (const [output, switches] of disjointPresetSwitches) {
+        if (!job.graphs.has(output)) switches.set(job.preset, Math.max(switches.get(job.preset) ?? 0, job.order));
+      }
+    }
     job.finished = true;
     job.resolve(id);
     return true;
-  };
+  });
 
   function inspect(output) {
     const candidate = committed.get(output);
@@ -1528,6 +1544,7 @@ export async function createSceneHost(runtime, onError) {
       return;
     }
     if (width !== runtime.width || height !== runtime.height) {
+      stageSizeVersion++;
       store.getState().setSize(width, height);
       runtime.setResolution(width, height);
     }
@@ -1547,7 +1564,7 @@ export async function createSceneHost(runtime, onError) {
       return Promise.resolve().then(shutdown);
     }
     disposed = true;
-    runtime._drawOutputs = drawOutputs;
+    releaseOutputFrame();
     const cancellation = new Error('Scene host is shut down');
     admissions.shutdown();
     for (const candidate of mounted.values()) {
@@ -1556,6 +1573,7 @@ export async function createSceneHost(runtime, onError) {
         candidate.scene.remove(candidate.mesh.visible);
         candidate.scene.add(candidate.mesh.source);
       }
+      candidate.components.clear();
       candidate.fail(cancellation);
     }
     for (const { controls } of cameras.values()) controls?.dispose();
@@ -1565,6 +1583,7 @@ export async function createSceneHost(runtime, onError) {
     }
     sourceOwners.clear();
     liveParameters.shutdown();
+    disjointPresetSwitches.clear();
     historyEntries.clear();
     feedbackSources.clear();
     replaceTextureOwners([...textureOwners.keys()]);

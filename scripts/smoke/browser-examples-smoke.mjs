@@ -1856,6 +1856,360 @@ src(shared).out(o2);`);
   }
 };
 
+const checkCueOutputDispatch = async (browser, baseUrl) => {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 750 } });
+  const editor = page.getByLabel("Scene cue");
+  const status = page.locator("#status");
+  const run = async (source, error) => {
+    const previous = await status.textContent();
+    await editor.fill(source);
+    await editor.press("Control+Shift+Enter");
+    if (error) await page.locator("#error").filter({ hasText: error }).waitFor();
+    else await waitForCueStatus(page, previous);
+  };
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host, _loop, { DataUtils }) => {
+        const tick = runtime.tick.bind(runtime);
+        runtime.tick = () => {
+          if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
+        };
+        const requests = [];
+        for (const output of runtime.o) {
+          const render = output.renderTexture.bind(output);
+          output.renderTexture = (graph, options, registry) => {
+            requests.push({ output: output.label, render: options.render, stop: options.stop,
+              borrowedTarget: Boolean(options.renderTarget) });
+            return render(graph, options, registry);
+          };
+        }
+        const pixel = async slot => {
+          const target = runtime.o[slot].history.read;
+          const data = await runtime.renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
+          return Array.from(data.subarray(0, 4), DataUtils.fromHalfFloat);
+        };
+        let captureDisplay;
+        let captured;
+        const draw = runtime.presentation.draw.bind(runtime.presentation);
+        runtime.presentation.draw = (...args) => {
+          draw(...args);
+          if (runtime.output.label === captureDisplay) {
+            captureDisplay = undefined;
+            captured = Promise.all([pixel(1), pixel(2)]);
+          }
+        };
+        window.cueOutputDispatch = {
+          state: () => ({ rendering: runtime.rendering, display: runtime.output.label,
+            passes: runtime.o.map(output => output.passes.length), requests: requests.slice() }),
+          pixel,
+          captureFirstPresentation(label) {
+            captureDisplay = label;
+            captured = undefined;
+          },
+          firstPresentation: () => captured,
+          nextFrame() {
+            tick(0);
+            return Promise.all([pixel(1), pixel(2)]);
+          },
+          async replaceProducer() {
+            const lease = host.admit(["registry", "o0"]);
+            try {
+              await host.run(lease, scope => {
+                scope.setFunction({ name: "retainedCueSource", type: "src", inputs: [],
+                  node: () => scope.TSL.vec4(0, 0, 1, 1) });
+                scope.retainedCueSource().out(runtime.o[0]);
+              });
+            } finally { lease.cancel(); }
+          },
+        };
+      };
+    });
+    const url = selectedBackend(new URL("/playground/index.html?example=textured-box-jsx", baseUrl));
+    await page.goto(url.href);
+    await waitForCueStatus(page, "");
+    const inspect = () => page.evaluate(() => window.cueOutputDispatch.state());
+    const pixel = slot => page.evaluate(slot => window.cueOutputDispatch.pixel(slot), slot);
+    await run(`solid(0, 0, 1).out(o0);
+src(o0).out(o1);
+render(o1);`);
+    assert.deepEqual(await pixel(0), [0, 0, 1, 1]);
+    await page.evaluate(() => window.cueOutputDispatch.captureFirstPresentation("o2"));
+    await run(`solid(1, 0, 0).out(o0);
+src(o0).out(o1);
+const wrap = { getTexture: () => o0.getTexture() };
+src(wrap).out(o2);
+render(o2);`);
+    const first = await page.evaluate(() => window.cueOutputDispatch.firstPresentation());
+    const next = await page.evaluate(() => window.cueOutputDispatch.nextFrame());
+    const rendering = (await inspect()).rendering;
+    checkRenderer(rendering);
+    console.log(JSON.stringify({ score: "ordered wrapped texture read", rendering, first, next }));
+    const red = [1, 0, 0, 1];
+    assert.deepEqual(next, [red, red]);
+    assert.deepEqual(first, [red, red], "The first published direct and wrapped reads must both see the red producer");
+
+    await run(`const chain = solid(1, 0, 0);
+const staged = chain.render({ to: o1 });
+const implicit = staged.tex(undefined, { width: 2, height: 2 });
+staged.texture({ to: o3, render: true }, { render: false, stop: false, width: 2, height: 2 });
+window.cueOutReturnsChain = staged === chain;
+window.lateCueTexture = () => chain.tex();
+src(implicit).out(o2);
+render(o2);`);
+    const paired = await inspect();
+    checkRenderer(paired.rendering);
+    assert.equal(paired.display, "o2");
+    assert.deepEqual(paired.passes.slice(1, 3), [1, 1]);
+    assert.deepEqual(paired.requests, [
+      { output: "o0", render: false, stop: false, borrowedTarget: true },
+      { output: "o3", render: false, stop: false, borrowedTarget: true },
+    ]);
+    assert.equal(await page.evaluate(() => window.cueOutReturnsChain), true);
+    assert.deepEqual(await pixel(1), [1, 0, 0, 1]);
+    assert.deepEqual(await pixel(2), [1, 0, 0, 1]);
+    await assert.rejects(() => page.evaluate(() => window.lateCueTexture()), /Cue textures must be created during evaluation/);
+    await run("solid(0).out(o1); solid(0).tex(undefined, { stop: true });", "Cue textures render offscreen");
+    await run("solid(0).out(o1, { renderTarget: {} });", "Cue contains an unmanaged render target or scene");
+    assert.deepEqual(await inspect(), paired);
+
+    await run(`const input = solid(0, 1, 0).tex(undefined, { width: 2, height: 2 });
+window.retentionTexture = input;
+window.cueRetirementCount = 0;
+input.renderTarget.addEventListener("dispose", () => window.cueRetirementCount++);
+setFunction({ name: "retainedCueSource", type: "src", inputs: [],
+  node: st => TSL.texture(input, st) });
+retainedCueSource().out(o0);`);
+    assert.deepEqual(await pixel(0), [0, 1, 0, 1]);
+    const previous = await status.textContent();
+    await editor.fill(`const pending = retainedCueSource().brightness(0);
+const reader = solid(0, 0, 0).layer(src(window.retentionTexture));
+await new Promise(resolve => { window.resumeCueTextureReaders = resolve; });
+pending.out(o1);
+reader.out(o3);
+render(o1);`);
+    await editor.press("Control+Shift+Enter");
+    await page.waitForFunction(() => typeof window.resumeCueTextureReaders === "function");
+    await page.evaluate(() => window.cueOutputDispatch.replaceProducer());
+    assert.equal(await page.evaluate(() => window.cueRetirementCount), 0);
+    assert.deepEqual(await pixel(0), [0, 0, 1, 1]);
+    await page.evaluate(() => window.resumeCueTextureReaders());
+    await waitForCueStatus(page, previous);
+    const eagerPixels = [await pixel(1), await pixel(3)];
+    assert.deepEqual(eagerPixels, [[0, 1, 0, 1], [0, 1, 0, 1]]);
+    assert.equal(await page.evaluate(() => window.cueRetirementCount), 0);
+    await run("solid(0).out(o1); solid(0).out(o3);");
+    assert.equal(await page.evaluate(() => window.cueRetirementCount), 1);
+    assert.equal((await inspect()).display, "o1");
+    console.log(JSON.stringify({ score: "cue output dispatch", rendering: paired.rendering,
+      requests: paired.requests, pairedDisplay: paired.display, eagerPixels, disposals: 1 }));
+  } finally { await page.close(); }
+};
+
+const checkTrailLifecycle = async (browser, baseUrl) => {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 750 } });
+  const editor = page.getByLabel("Scene cue");
+  const status = page.locator("#status");
+  const run = async (source, error) => {
+    const previous = await status.textContent();
+    await editor.fill(source);
+    await editor.press("Control+Shift+Enter");
+    if (error) await page.locator("#error").filter({ hasText: error }).waitFor();
+    else await waitForCueStatus(page, previous);
+  };
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, _host, _loop, { DataUtils }) => {
+        const tick = runtime.tick.bind(runtime);
+        const status = document.getElementById("status");
+        runtime.tick = () => {
+          if (status.textContent.startsWith("Preparing")) tick(0);
+        };
+        const errors = [];
+        new window.MutationObserver(() => {
+          if (status.textContent.startsWith("Trail:")) errors.push(status.textContent);
+        }).observe(status, { childList: true });
+        const output = runtime.o[1];
+        let trail, disposals = 0;
+        window.trailLifecycle = {
+          watch() {
+            [trail] = output.passes;
+            const dispose = trail.dispose;
+            trail.dispose = () => { disposals++; dispose(); };
+          },
+          step(fade, visible = false) {
+            window.trailFade = fade;
+            window.trailSourceVisible = visible;
+            tick(0);
+          },
+          async snapshot() {
+            const { read, write } = output.history;
+            const pixels = await runtime.renderer.readRenderTargetPixelsAsync(read, 0, 0, 1, 1);
+            return { rendering: runtime.rendering, samePass: trail === output.passes[0],
+              rgba: Array.from(pixels.subarray(0, 4), DataUtils.fromHalfFloat),
+              errors: errors.slice(), disposals, history: [read.texture.uuid, write.texture.uuid].sort(),
+              display: runtime.output.label };
+          },
+        };
+      };
+    });
+    const url = selectedBackend(new URL("/playground/index.html?example=textured-box-jsx", baseUrl));
+    await page.goto(url.href);
+    await waitForCueStatus(page, "");
+    await run(`window.trailFade = 0.25;
+window.trailSourceVisible = true;
+const visible = () => Number(window.trailSourceVisible);
+solid(visible, 0, 0, visible).out(o0);
+trail(o0, { fade: () => {
+  if (window.trailFade === "throw") throw new Error("Broken trail sample");
+  return window.trailFade;
+} }).out(o1);
+render(o1);`);
+    const snapshot = () => page.evaluate(() => window.trailLifecycle.snapshot());
+    await page.evaluate(() => window.trailLifecycle.watch());
+    const first = await snapshot();
+    checkRenderer(first.rendering);
+    assert.deepEqual(first.rgba, [1, 0, 0, 1], "Trail samples the earlier output from the same frame");
+    const samples = [];
+    for (const [fade, expectedRed, errors] of [
+      [0.25, 0.75, 0], [2, 0.5625, 1], ["throw", 0.421875, 1],
+      [0.5, 0.2109375, 1], ["throw", 0.10546875, 2],
+    ]) {
+      await page.evaluate(fade => window.trailLifecycle.step(fade), fade);
+      const state = await snapshot();
+      assert.deepEqual(state.rgba, [expectedRed, 0, 0, 1], "Trail fades the previous frame with its last valid sample");
+      assert.equal(state.errors.length, errors);
+      assert.equal(state.samePass, true);
+      assert.equal(state.disposals, 0);
+      samples.push(state.rgba[0]);
+    }
+    await page.evaluate(() => window.trailLifecycle.step(0.5, true));
+    await run("trail(o0, { fade: () => 2 }).out(o1); render(o1);", "Trail fade must be a finite number");
+    const retained = await snapshot();
+    assert.equal(retained.samePass, true);
+    assert.deepEqual(retained.rgba, [1, 0, 0, 1]);
+    assert.deepEqual(retained.errors, [
+      "Trail: Trail fade must be a finite number from 0 to 1", "Trail: Broken trail sample",
+    ]);
+    assert.equal(retained.display, "o1");
+    await run("solid(0, 0, 1).out(o1);");
+    const replaced = await snapshot();
+    assert.equal(replaced.samePass, false);
+    assert.equal(replaced.disposals, 1);
+    assert.deepEqual(replaced.history, first.history, "Replacing a trail does not release the output history");
+    assert.deepEqual(replaced.rgba, [0, 0, 1, 1]);
+    console.log(JSON.stringify({ score: "trail pass lifecycle", rendering: first.rendering,
+      samples, diagnostics: retained.errors, rejectedStageRetained: true, passDisposed: 1, historyReused: true }));
+  } finally { await page.close(); }
+};
+
+const checkTerrainAndDotsComponents = async (browser, baseUrl) => {
+  const page = await browser.newPage({ viewport: { width: 1080, height: 800 } });
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host, _loop, { DataUtils }) => {
+        const tick = runtime.tick.bind(runtime);
+        runtime.tick = () => tick(0);
+        const ids = new WeakMap();
+        let next = 0;
+        const id = object => {
+          if (!object) return;
+          if (!ids.has(object)) ids.set(object, ++next);
+          return ids.get(object);
+        };
+        const findNodes = (node, filter) => {
+          const found = new Set();
+          node.traverse(candidate => { if (filter(candidate)) found.add(candidate); });
+          return [...found];
+        };
+        const inputs = node => [...new Set(findNodes(node, n => n.isTextureNode)
+          .map(({ value }) => runtime.o.find(output =>
+            [output.history.read.texture, output.history.write.texture].includes(value))?.label)
+          .filter(Boolean))].sort();
+        const pixels = async slot => {
+          const target = runtime.o[slot].history.read;
+          const { width, height } = target;
+          const data = await runtime.renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height);
+          const sum = [0, 0, 0];
+          let lit = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            for (let c = 0; c < 3; c++) {
+              const value = DataUtils.fromHalfFloat(data[i + c]);
+              sum[c] += value;
+              if (value > 0.1) lit++;
+            }
+          }
+          return { width, height, sum: sum.map(Math.round), lit };
+        };
+        window.componentReuse = {
+          async terrain() {
+            const { scene, camera } = runtime.o[0].passes[0];
+            const surface = scene.getObjectByName("Terrain");
+            const light = scene.getObjectByProperty("isDirectionalLight", true);
+            const { material } = surface;
+            return { rendering: runtime.rendering, amounts: findNodes(material.positionNode, n => typeof n.value === "number").map(n => n.value),
+              segments: surface.geometry.parameters.widthSegments, vertices: surface.geometry.attributes.position.count,
+              height: inputs(material.positionNode), paint: inputs(material.colorNode),
+              wireframe: material.wireframe, flatShading: material.flatShading,
+              castShadow: surface.castShadow, receiveShadow: surface.receiveShadow, lightShadow: light.castShadow,
+              camera: { position: camera.position.toArray(), zoom: camera.zoom }, pixels: await pixels(0) };
+          },
+          async dots() {
+            const pass = runtime.o[1].passes[0];
+            const sprite = pass.scene.getObjectByProperty("isSprite", true);
+            return { rendering: runtime.rendering, commit: host.inspect(runtime.o[1]).commit,
+              ids: [pass, sprite, sprite.geometry, sprite.material, sprite.material.positionNode].map(id),
+              count: sprite.count, color: findNodes(sprite.material.colorNode, n => n.isUniformNode && typeof n.value === "number")
+                .map(n => [id(n), n.value]), pixels: await pixels(1) };
+          },
+        };
+      };
+    });
+    const afterFrames = () => page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const open = async (id, params) => {
+      const url = selectedBackend(new URL("/playground/index.html?example=" + id, baseUrl));
+      if (params) url.searchParams.set("params", JSON.stringify(params));
+      await page.goto(url.href);
+      await waitForCueStatus(page, "");
+      await afterFrames();
+    };
+    for (const [wireframe, segments] of [[false, 250], [true, 84]]) {
+      await open("terrain-displacement-jsx", wireframe ? { wireframe: 1 } : undefined);
+      assert.equal(await page.locator('[data-component="Terrain"]').count(), 0, "Controlled terrain adds no inactive controls");
+      const terrain = await page.evaluate(() => window.componentReuse.terrain());
+      checkRenderer(terrain.rendering);
+      assert.equal(terrain.segments, segments);
+      assert.equal(terrain.vertices, (segments + 1) ** 2);
+      assert.ok(terrain.amounts.some(value => Math.abs(value - 2.35) < 1e-6));
+      assert.deepEqual([terrain.height, terrain.paint], [["o2"], ["o1"]]);
+      assert.deepEqual([terrain.flatShading, terrain.wireframe, terrain.castShadow, terrain.receiveShadow, terrain.lightShadow],
+        [!wireframe, wireframe, true, true, true]);
+      assert.ok(terrain.camera.position.every((value, i) => Math.abs(value - [0, 3.8, 4.2][i]) < 1e-8));
+      assert.equal(terrain.camera.zoom, 0.85);
+      assert.ok(terrain.pixels.lit > 100);
+      console.log(JSON.stringify({ score: "controlled TerrainSurface", ...terrain }));
+    }
+    await open("dots-storm-jsx");
+    const before = await page.evaluate(() => window.componentReuse.dots());
+    await page.locator("#param-brightness").fill("0.42");
+    await page.locator("#status").filter({ hasText: "Parameters applied (live)" }).waitFor();
+    await afterFrames();
+    const after = await page.evaluate(() => window.componentReuse.dots());
+    checkRenderer(before.rendering);
+    checkRenderer(after.rendering);
+    assert.deepEqual(before.ids, after.ids);
+    assert.equal(before.commit, after.commit);
+    assert.equal(before.count, 1600);
+    assert.equal(after.count, before.count);
+    const gain = before.color.find(([, value]) => Math.abs(value - 0.15) < 1e-7);
+    assert.ok(gain);
+    assert.equal(after.color.find(([id]) => id === gain[0])?.[1], 0.42);
+    assert.notDeepEqual(before.pixels.sum, after.pixels.sum);
+    console.log(JSON.stringify({ score: "Dots Storm live brightness", rendering: after.rendering,
+      stableIds: after.ids, count: after.count, gain: [gain[1], 0.42], pixels: [before.pixels, after.pixels] }));
+  } finally { await page.close(); }
+};
+
 const checkFinalCues = async (browser, baseUrl) => {
   const page = await browser.newPage();
   const errors = attachErrorCollectors(page, baseUrl);
@@ -2042,6 +2396,9 @@ const main = async () => {
     }
     if (process.argv.includes("--texture-cues-only")) {
       await checkTextureCues(browser, baseUrl);
+      await checkCueOutputDispatch(browser, baseUrl);
+      await checkTrailLifecycle(browser, baseUrl);
+      await checkTerrainAndDotsComponents(browser, baseUrl);
       await checkFinalCues(browser, baseUrl);
       return;
     }
@@ -2068,6 +2425,9 @@ const main = async () => {
     await checkDrawingCues(browser, baseUrl);
     await checkParticleLinks(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
+    await checkCueOutputDispatch(browser, baseUrl);
+    await checkTrailLifecycle(browser, baseUrl);
+    await checkTerrainAndDotsComponents(browser, baseUrl);
     await checkFinalCues(browser, baseUrl);
     await checkTerrainPilot();
     await checkColumns();

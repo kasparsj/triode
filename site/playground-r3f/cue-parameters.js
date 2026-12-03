@@ -2,6 +2,8 @@ import { heightParameterKey } from './cue-source.js';
 
 const componentPrefix = 'component:';
 const componentOutputPrefix = output => componentPrefix + output.label + ':';
+export const componentIdentity = (output, schema, instance) =>
+  componentOutputPrefix(output) + schema.id + ':' + encodeURIComponent(instance);
 
 export function readComponentOverrides(overrides) {
   return new Map(Object.entries(overrides ?? {}).filter(([name]) => name.startsWith(componentPrefix)));
@@ -14,7 +16,7 @@ function componentValue(param, value) {
 }
 
 function componentFields(output, schema, instance, params, overrides, defaults) {
-  const identity = componentOutputPrefix(output) + schema.id + ':' + encodeURIComponent(instance);
+  const identity = componentIdentity(output, schema, instance);
   const fields = schema.params.map(({ name: control, ...metadata }) => {
     const name = identity + ':' + control;
     const descriptor = { ...metadata, name, control, identity, instance, output: output.label };
@@ -39,12 +41,20 @@ export function prepareComponentParameters(components, output, schema, instance,
   const { identity, fields } = componentFields(output, schema, instance, params, overrides, defaults);
   return {
     values: componentValues(fields),
-    register() {
+    register(state) {
       if (components.has(identity)) throw new Error('Duplicate component instance "' + instance + '" on ' + output.label);
-      components.set(identity, fields);
-      return () => { components.delete(identity); };
+      const entry = { fields, state };
+      components.set(identity, entry);
+      return () => { if (components.get(identity) === entry) components.delete(identity); };
     },
   };
+}
+
+export function initializeComponentStates(candidate, previous) {
+  const prior = candidate.paramScope && candidate.paramScope === previous?.paramScope ? previous.components : undefined;
+  for (const [identity, { state }] of candidate.components) {
+    state?.initialize(prior?.get(identity)?.state);
+  }
 }
 
 export function createCueParameters() {
@@ -79,7 +89,7 @@ export function createCueParameters() {
       for (const [name, reader] of readers) refreshReader(name, reader);
     }
     for (const { components } of job.graphs.values()) {
-      for (const fields of components?.values() ?? []) {
+      for (const { fields } of components?.values() ?? []) {
         for (const field of fields) {
           if (field.read) refreshReader(field.descriptor.name, field);
         }
@@ -107,7 +117,7 @@ export function createCueParameters() {
     for (const name of names) if (Object.hasOwn(job.params, name)) snapshots.set(name, job.params[name]);
     const controls = [];
     if (!height) {
-      for (const fields of job.graphs.get(output)?.components?.values() ?? []) {
+      for (const { fields } of job.graphs.get(output)?.components?.values() ?? []) {
         for (const field of fields) {
           const { name } = field.descriptor;
           if (field.read) readers.set(name, field);
@@ -126,9 +136,7 @@ export function createCueParameters() {
       if (entry.readers.size || entry.snapshots.size) published.set(output, entry);
       else published.delete(output);
       const overrides = job.paramScope?.componentOverrides;
-      for (const name of overrides?.keys() ?? []) {
-        if (name.startsWith(componentOutputPrefix(output))) overrides.delete(name);
-      }
+      for (const { name } of entry.controls) overrides?.delete(name);
     }
     for (const [output, rule] of job.heightRules ?? []) {
       const previous = deformations.get(output);

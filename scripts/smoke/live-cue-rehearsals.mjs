@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 const pointsWavesId = "points-waves-jsx";
 const frameMs = 1000 / 60;
@@ -32,6 +33,21 @@ function installRehearsalProbe() {
       if (uniforms.size !== 1)
         throw new Error("Expected one numeric wave uniform");
       return uniforms.values().next().value;
+    };
+    const waveState = (pass, sprite) => {
+      const uniform = waveUniform(sprite);
+      return {
+        pass: id(pass),
+        material: id(sprite.material),
+        uniform: id(uniform),
+        phase: uniform.value,
+        camera: cameraState(pass.camera),
+        count: sprite.count,
+        gpuSizing:
+          Boolean(sprite.material.sizeNode) &&
+          !sprite.material.sizeAttenuation,
+        time: runtime.synth.time,
+      };
     };
 
     let watched;
@@ -173,20 +189,28 @@ function installRehearsalProbe() {
       },
       wave() {
         const [pass] = o[0].passes;
-        const sprite = spriteIn(pass.scene);
-        const uniform = waveUniform(sprite);
-        return {
-          pass: id(pass),
-          material: id(sprite.material),
-          uniform: id(uniform),
-          phase: uniform.value,
-          camera: cameraState(pass.camera),
-          count: sprite.count,
-          gpuSizing:
-            Boolean(sprite.material.sizeNode) &&
-            !sprite.material.sizeAttenuation,
-          time: runtime.synth.time,
-        };
+        return waveState(pass, spriteIn(pass.scene));
+      },
+      waves() {
+        const [pass] = o[0].passes;
+        const instances = {};
+        pass.scene.traverse(object => {
+          if (object.isSprite) instances[object.name] = waveState(pass, object);
+        });
+        return instances;
+      },
+      outputPasses: slot => o[slot].passes.map(id),
+      resizeStage() {
+        const { width, height } = runtime;
+        host.resize(width + 8, height + 6);
+        return [runtime.width, runtime.height];
+      },
+      resizeStageRoundTrip() {
+        const { width, height } = runtime;
+        host.resize(width + 8, height + 6);
+        const larger = [runtime.width, runtime.height];
+        host.resize(width, height);
+        return { before: [width, height], larger, after: [runtime.width, runtime.height] };
       },
       startWaitingForWave() {
         watched = {
@@ -268,10 +292,20 @@ function checkPhase(actual, expected, message) {
   );
 }
 
-function editFormula(source, from, to) {
-  assert.ok(source.includes(from), `Missing wave formula: ${from}`);
+function editWave(source, from, to) {
+  assert.ok(source.includes(from), `Missing Waves source: ${from}`);
   return source.replace(from, to);
 }
+
+const waveCue = "renderScene(";
+const stockWave = '<Waves name="Waves" />';
+const waveAt = x => `<Waves name="Waves" position={[${x}, 0, 0]} />`;
+const badWaveShader = (source, message) => editWave(source, "</>, o0,", `
+  <mesh>
+    <planeGeometry />
+    <meshBasicNodeMaterial colorNode={TSL.Fn(() => { throw new Error("${message}"); })()} />
+  </mesh>
+</>, o0,`);
 
 function logRehearsal(rehearsal, renderer, results) {
   console.log(JSON.stringify({ rehearsal, ...renderer, ...results }));
@@ -373,20 +407,20 @@ async function checkReservedWaveFrame(
 }
 
 async function checkDelayedWaveValidation(context, validation, source) {
-  const { probe, tick, playCue, waitForError } = context;
+  const { page, probe, tick, playCue, waitForError, slider } = context;
   const { arm, disarm, release, pending } = validation;
-  const draft = source.replace("mul(0.37).sin()", "mul(0.43).sin()");
-  const latest = source.replace("mul(0.37).sin()", "mul(0.41).sin()");
+  const draft = editWave(source, waveAt(0.7), waveAt(1.05));
+  const latest = editWave(source, waveAt(0.7), waveAt(1.4));
   const { first, advanced, reserved, published, continued } =
     await checkReservedWaveFrame(
       context,
       validation,
-      () => playCue(source, "const wave", { pending: true }),
+      () => playCue(source, waveCue, { pending: true }),
       true,
     );
 
   await arm();
-  await playCue(draft, "const wave", { pending: true });
+  await playCue(draft, waveCue, { pending: true });
   await pending(2);
   await tick(3);
   const beforeFailure = await probe("wave");
@@ -407,11 +441,11 @@ async function checkDelayedWaveValidation(context, validation, source) {
   );
 
   await arm();
-  await playCue(draft, "const wave", { pending: true });
+  await playCue(draft, waveCue, { pending: true });
   await pending(2);
   // Admit the later editor cue while the earlier GPU validation is unresolved.
   await disarm();
-  await playCue(latest, "const wave");
+  await playCue(latest, waveCue);
   const newest = await probe("wave");
   assert.notEqual(newest.pass, published.pass, "The later cue publishes");
   await release();
@@ -422,6 +456,49 @@ async function checkDelayedWaveValidation(context, validation, source) {
     "The superseded cue cannot publish after GPU validation resolves",
   );
 
+  const sideRow = page.locator('[data-component="Waves"] [data-control="side"]');
+  await slider("Grid side").fill("45");
+  await arm();
+  await playCue(draft, waveCue, { pending: true });
+  await pending(2);
+  const resizedStage = await probe("resizeStage");
+  await tick(1, 0);
+  await waitForError("Stage resized during cue publication");
+  await disarm();
+  await release();
+  assert.deepEqual(await probe("wave"), newest, "Viewport resize cannot publish the discarded geometry or phase");
+  assert.equal(await sideRow.getAttribute("data-parameter-state"), "pending");
+  await tick(3);
+  const retainedAfterResize = await probe("wave");
+  checkPhase(retainedAfterResize.phase, newest.phase + 0.3, "Playback resumes after resize invalidation");
+  await playCue(latest, waveCue);
+  const resizedRetry = await probe("wave");
+  assert.equal(resizedRetry.count, 2025);
+  checkPhase(resizedRetry.phase, 0, "A new same-size validation can publish the pending side");
+  assert.equal(await sideRow.getAttribute("data-parameter-state"), "applied");
+
+  await slider("Grid side").fill("43");
+  await arm();
+  await playCue(draft, waveCue, { pending: true });
+  await pending(2);
+  const roundTrip = await probe("resizeStageRoundTrip");
+  assert.notDeepEqual(roundTrip.larger, roundTrip.before);
+  assert.deepEqual(roundTrip.after, roundTrip.before);
+  await tick(1, 0);
+  await waitForError("Stage resized during cue publication");
+  await disarm();
+  await release();
+  assert.deepEqual(await probe("wave"), resizedRetry, "A viewport round trip keeps the installed pass, phase and camera");
+  assert.equal(await sideRow.getAttribute("data-parameter-state"), "pending");
+  await tick(3);
+  const retainedAfterRoundTrip = await probe("wave");
+  checkPhase(retainedAfterRoundTrip.phase, resizedRetry.phase + 0.3, "Playback resumes after a round-trip resize");
+  await playCue(latest, waveCue);
+  const roundTripRetry = await probe("wave");
+  assert.equal(roundTripRetry.count, 1849);
+  checkPhase(roundTripRetry.phase, 0, "Only a fresh frame publishes after a round-trip resize");
+  assert.equal(await sideRow.getAttribute("data-parameter-state"), "applied");
+
   return {
     first: first.phase,
     retained: advanced.phase,
@@ -430,6 +507,8 @@ async function checkDelayedWaveValidation(context, validation, source) {
     resumed: continued.phase,
     rejected: beforeFailure.phase,
     superseded: newest.phase,
+    viewportResize: { size: resizedStage, retainedPhase: retainedAfterResize.phase, retryCount: resizedRetry.count },
+    viewportRoundTrip: { ...roundTrip, retainedPhase: retainedAfterRoundTrip.phase, retryCount: roundTripRetry.count },
   };
 }
 
@@ -452,7 +531,7 @@ async function checkFirstSharedWaveSwitch(context, source) {
     );
   await loadWaveShare(context, source);
   await probe("watchSharedSwitch");
-  await playCue(source, "const wave", { pending: true });
+  await playCue(source, waveCue, { pending: true });
   await mounted(`${pointsWavesId}:o0`);
   // Give the wave the first validation step while leaving publication paused.
   await tick(1, 0);
@@ -483,6 +562,235 @@ async function checkFirstSharedWaveSwitch(context, source) {
   return published;
 }
 
+async function checkSavedWaveControls({ page, url, probe, tick, playCue, slider,
+  editor, waitForCommit, checkRenderer }) {
+  const saved = url(pointsWavesId);
+  const stockKey = name => "component:o0:waves:Waves:" + name;
+  saved.searchParams.set("params", JSON.stringify({ speed: 0.35, side: 64, cameraHeight: 3.2 }));
+  await page.goto(saved.href);
+  await waitForCommit("");
+  assert.equal(await slider("Wave speed").inputValue(), "0.35");
+  assert.equal(await slider("Grid side").inputValue(), "64");
+  assert.equal(await slider("View height").inputValue(), "3.2");
+  assert.equal(await page.locator("#param-speed").count(), 0, "Stock controls use named component keys");
+  assert.equal((await probe("wave")).count, 4096);
+  await page.getByRole("button", { name: "Copy Link" }).click();
+  assert.deepEqual(JSON.parse(new URL(page.url()).searchParams.get("params")), {
+    cameraHeight: 3.2, [stockKey("speed")]: 0.35, [stockKey("side")]: 64,
+  });
+
+  saved.searchParams.set("params", JSON.stringify({
+    speed: 0.35, side: 64, cameraHeight: 3.2,
+    [stockKey("speed")]: 0.5, [stockKey("side")]: 42,
+  }));
+  await page.goto(saved.href);
+  await waitForCommit("");
+  assert.equal(await slider("Wave speed").inputValue(), "0.5");
+  assert.equal(await slider("Grid side").inputValue(), "42");
+  assert.equal((await probe("wave")).count, 1764);
+  await tick(3);
+  checkPhase((await probe("wave")).phase, 0.15, "Explicit component speed beats the old saved value");
+
+  const { baseRevision, draft } = JSON.parse(await readFile(new URL(
+    "./fixtures/points-waves-pre-component-draft.json", import.meta.url), "utf8"));
+  const commented = `/*\n${draft.code}\n*/\n${await editor.inputValue()}`;
+  saved.searchParams.set("code", commented);
+  await page.goto(saved.href);
+  await page.getByText("Shared sketch loaded. Run to apply it.", { exact: true }).waitFor();
+  assert.equal(await page.locator("#param-speed").count(), 0, "A comment cannot select legacy controls");
+  await playCue(commented);
+  checkRenderer((await probe("renderer")).actual);
+  assert.equal(await slider("Wave speed").inputValue(), "0.5");
+  assert.equal(await slider("Grid side").inputValue(), "42");
+  assert.equal((await probe("wave")).count, 1764, "A comment cannot discard the saved component side");
+  await tick(3);
+  checkPhase((await probe("wave")).phase, 0.15, "A comment cannot discard the saved component speed");
+  const original = url(pointsWavesId);
+  await page.goto(original.href);
+  await waitForCommit("");
+  await page.evaluate(({ draft, backend }) => {
+    const saved = new URL(draft.savedPath, window.location.origin);
+    const entry = new URL(draft.entry, window.location.origin);
+    for (const address of [saved, entry]) {
+      if (backend) address.searchParams.set("backend", backend);
+      else address.searchParams.delete("backend");
+    }
+    window.history.replaceState(draft.historyState, "", entry);
+    window.sessionStorage.setItem(draft.storageKey, saved.href);
+  }, { draft, backend: original.searchParams.get("backend") });
+  await page.reload();
+  await page.getByText("Shared sketch loaded. Run to apply it.", { exact: true }).waitFor();
+  assert.equal(await editor.inputValue(), draft.code);
+  assert.equal(await slider("Wave speed").inputValue(), "0.35");
+  assert.equal(await slider("Grid side").inputValue(), "64");
+  assert.equal(await page.getByRole("slider", { name: "View height" }).inputValue(), "3.2");
+  await slider("Wave speed").fill("0.4");
+  await slider("Grid side").fill("60");
+  await editor.evaluate((input, displayCue) => {
+    const start = input.value.lastIndexOf(displayCue);
+    input.setSelectionRange(start, start + displayCue.length);
+  }, "render(o0);");
+  await editor.press("Control+Enter");
+  await waitForCommit("Shared sketch loaded. Run to apply it.");
+  assert.equal(await slider("Wave speed").inputValue(), "0.4");
+  assert.equal(await slider("Grid side").inputValue(), "60");
+  await page.getByRole("button", { name: "Copy Link" }).click();
+  const legacySaved = JSON.parse(new URL(page.url()).searchParams.get("params"));
+  assert.equal(legacySaved.speed, 0.4);
+  assert.equal(legacySaved.side, 60);
+  assert.equal(legacySaved[stockKey("speed")], undefined);
+  assert.equal(legacySaved[stockKey("side")], undefined);
+  await page.reload();
+  await page.getByText("Shared sketch loaded. Run to apply it.", { exact: true }).waitFor();
+  assert.equal(await editor.inputValue(), draft.code);
+  assert.equal(await slider("Wave speed").inputValue(), "0.4");
+  assert.equal(await slider("Grid side").inputValue(), "60");
+  assert.equal(await slider("View height").inputValue(), "3.2");
+  await playCue(draft.code);
+  checkRenderer((await probe("renderer")).actual);
+  assert.equal(await slider("Wave speed").inputValue(), "0.4");
+  assert.equal(await slider("Grid side").inputValue(), "60");
+  const restored = await probe("wave");
+  assert.equal(restored.count, 3600);
+  assert.ok(restored.gpuSizing);
+  await tick(3);
+  const advanced = await probe("wave");
+  checkPhase(advanced.phase, restored.phase + 0.12, "Reloaded pre-Run legacy edits still drive liveParam");
+  assert.notDeepEqual(advanced.camera, restored.camera);
+  const mixed = url(pointsWavesId);
+  const otherKey = "component:o1:waves:Other:speed";
+  const siblingKey = "component:o0:waves:Other:speed";
+  mixed.searchParams.set("code", draft.code);
+  mixed.searchParams.set("params", JSON.stringify({
+    speed: 0.35, side: 64, cameraHeight: 3.2,
+    [stockKey("speed")]: 0.5, [stockKey("side")]: 42, [otherKey]: 0.75, [siblingKey]: 0.8,
+  }));
+  await page.goto(mixed.href);
+  await page.getByText("Shared sketch loaded. Run to apply it.", { exact: true }).waitFor();
+  assert.equal(await slider("Wave speed").inputValue(), "0.5");
+  assert.equal(await slider("Grid side").inputValue(), "42");
+  await slider("Wave speed").fill("0.4");
+  await slider("Grid side").fill("60");
+  await page.getByRole("button", { name: "Copy Link" }).click();
+  const mixedSaved = JSON.parse(new URL(page.url()).searchParams.get("params"));
+  assert.equal(mixedSaved[stockKey("speed")], 0.4);
+  assert.equal(mixedSaved[stockKey("side")], 60);
+  assert.equal(mixedSaved[otherKey], 0.75);
+  await page.reload();
+  await page.getByText("Shared sketch loaded. Run to apply it.", { exact: true }).waitFor();
+  assert.equal(await slider("Wave speed").inputValue(), "0.4");
+  assert.equal(await slider("Grid side").inputValue(), "60");
+  await playCue(draft.code);
+  checkRenderer((await probe("renderer")).actual);
+  const mixedRestored = await probe("wave");
+  assert.equal(mixedRestored.count, 3600);
+  await tick(3);
+  checkPhase((await probe("wave")).phase, mixedRestored.phase + 0.12, "Edits to legacy aliases supersede existing component values");
+  await page.getByRole("button", { name: "Copy Link" }).click();
+  const afterLegacyRun = JSON.parse(new URL(page.url()).searchParams.get("params"));
+  for (const key of [stockKey("speed"), stockKey("side"), siblingKey, otherKey]) {
+    assert.equal(afterLegacyRun[key], mixedSaved[key], "A legacy cue must not consume unbound component values");
+  }
+  return { stockLegacyCount: 4096, explicitComponentCount: 1764, commentedComponentCount: 1764, restored: baseRevision,
+    restoredBeforeRun: { speed: 0.35, side: 64, cameraHeight: 3.2 },
+    preRunEditAfterReload: { speed: 0.4, side: 60 },
+    restoredCount: restored.count, restoredPhase: advanced.phase, restoredCamera: advanced.camera.position,
+    mixedDraftAfterReload: { speed: mixedSaved[stockKey("speed")], side: mixedSaved[stockKey("side")],
+      count: mixedRestored.count, unrelatedSpeed: mixedSaved[otherKey], siblingSpeedAfterRun: afterLegacyRun[siblingKey] } };
+}
+
+async function checkTwoWaves({ page, url, probe, playCue, tick, pick, waitForCommit, checkRenderer }) {
+  const start = url(pointsWavesId);
+  await page.goto(start.href);
+  await waitForCommit("");
+  await playCue("solid(0.25, 0.5, 0.75).out(o3);");
+  const unrelated = await probe("outputPasses", 3);
+  assert.equal(unrelated.length, 1);
+  const source = `renderScene(<>
+  <Waves name="Alpha" position={[-8, 0, 0]} />
+  <Waves name="Beta" position={[8, 0, 0]} />
+  <PointerFollow height={liveParam("cameraHeight", o0)} />
+</>, o0, { cameraPosition: [0, 0, 10], fov: 75, near: 0.01, far: 100, clearAlpha: 1 });
+
+render(o0);`;
+  const field = (name, control) => page.locator(`[data-component="${name}"] [data-control="${control}"]`);
+  const control = (name, key) => field(name, key).getByRole("spinbutton");
+  await playCue(source);
+  checkRenderer((await probe("renderer")).actual);
+  const initial = await probe("waves");
+  assert.deepEqual(Object.keys(initial).sort(), ["Alpha", "Beta"]);
+  assert.equal(initial.Alpha.count, 2500);
+  assert.equal(initial.Beta.count, 2500);
+  assert.notEqual(initial.Alpha.uniform, initial.Beta.uniform);
+  assert.equal(await field("Alpha", "speed").getAttribute("data-parameter-state"), "live");
+  await tick(3);
+  const normal = await probe("waves");
+  checkPhase(normal.Alpha.phase, 0.3, "Alpha default rate");
+  checkPhase(normal.Beta.phase, 0.3, "Beta default rate");
+  await control("Alpha", "speed").fill("2");
+  await tick(3);
+  const faster = await probe("waves");
+  checkPhase(faster.Alpha.phase, 0.9, "Alpha faster without restarting");
+  checkPhase(faster.Beta.phase, 0.6, "Beta rate unaffected");
+  assert.equal(faster.Alpha.pass, normal.Alpha.pass);
+  assert.equal(faster.Beta.uniform, normal.Beta.uniform);
+  await control("Alpha", "speed").fill("0");
+  await control("Beta", "speed").fill("0");
+  const edited = editWave(source, "[-8, 0, 0]", "[-6, 0, 0]");
+  await playCue(edited, waveCue);
+  const replaced = await probe("waves");
+  for (const name of ["Alpha", "Beta"]) {
+    checkPhase(replaced[name].phase, faster[name].phase, name + " retains a frozen phase on a source edit");
+    assert.notEqual(replaced[name].uniform, faster[name].uniform);
+    assert.equal(replaced[name].count, faster[name].count);
+    assert.deepEqual(replaced[name].camera, faster[name].camera);
+  }
+  await control("Alpha", "side").fill("40");
+  assert.equal(await field("Alpha", "side").getAttribute("data-parameter-state"), "pending");
+  assert.equal((await probe("waves")).Alpha.count, 2500);
+  await playCue(edited, waveCue);
+  const resized = await probe("waves");
+  assert.equal(resized.Alpha.count, 1600);
+  checkPhase(resized.Alpha.phase, 0, "Only Alpha resets on its side change");
+  assert.equal(resized.Beta.count, 2500);
+  checkPhase(resized.Beta.phase, faster.Beta.phase, "Beta keeps its phase on Alpha's side change");
+  assert.equal(await field("Alpha", "side").getAttribute("data-parameter-state"), "applied");
+
+  await control("Beta", "side").fill("30");
+  const duplicate = editWave(edited, 'name="Beta"', 'name="Alpha"');
+  await playCue(duplicate, waveCue, { error: 'Duplicate component instance "Alpha" on o0' });
+  assert.deepEqual(await probe("waves"), resized);
+  assert.equal(await field("Beta", "side").getAttribute("data-parameter-state"), "pending");
+  assert.equal(await control("Alpha", "side").inputValue(), "40");
+  assert.equal((await probe("graph")).display, "o0");
+  assert.deepEqual(await probe("outputPasses", 3), unrelated);
+
+  const delayed = editWave(edited, waveCue, `await new Promise(resolve => { window.releaseOldWaves = resolve; });
+window.oldWavesResumed = true;
+${waveCue}`);
+  await playCue(delayed, undefined, { pending: true });
+  await page.waitForFunction(() => typeof window.releaseOldWaves === "function");
+  const latest = editWave(edited, "[8, 0, 0]", "[7, 0, 0]");
+  await playCue(latest);
+  const published = await probe("waves");
+  assert.equal(published.Alpha.count, 1600);
+  assert.equal(published.Beta.count, 900);
+  checkPhase(published.Alpha.phase, resized.Alpha.phase, "Alpha unchanged on Beta's side change");
+  checkPhase(published.Beta.phase, 0, "Beta side change resets only Beta");
+  await page.evaluate(() => window.releaseOldWaves());
+  await page.waitForFunction(() => window.oldWavesResumed === true);
+  await tick(2, 0);
+  assert.deepEqual(await probe("waves"), published);
+  assert.equal(await field("Beta", "side").getAttribute("data-parameter-state"), "applied");
+
+  await pick("render-to-texture-jsx");
+  assert.equal((await probe("graph")).display, "o2");
+  assert.deepEqual(await probe("outputPasses", 0), []);
+  assert.deepEqual(await probe("outputPasses", 3), unrelated);
+  assert.equal(await page.locator("[data-component=Alpha], [data-component=Beta]").count(), 0);
+  return { normal, faster, replaced, resized, published, unrelated, displayAfterSwitch: "o2" };
+}
+
 async function checkPointsWaves(context) {
   const {
     page,
@@ -500,7 +808,7 @@ async function checkPointsWaves(context) {
   const height = slider("View height");
   const side = slider("Grid side");
   const stockCode = await editor.inputValue();
-  const pauseEdit = editFormula(stockCode, "mul(0.3).sin()", "mul(0.37).sin()");
+  const pauseEdit = editWave(stockCode, stockWave, waveAt(0.35));
   const firstSharedSwitch = await checkFirstSharedWaveSwitch(
     context,
     pauseEdit,
@@ -526,12 +834,12 @@ async function checkPointsWaves(context) {
   assert.notDeepEqual(paused.camera.position, stock.camera.position);
   await probe("capture");
 
-  await playCue(pauseEdit, "const wave");
+  await playCue(pauseEdit, waveCue);
   const pausedEdit = await probe("wave");
   checkPhase(
     pausedEdit.phase,
     paused.phase,
-    "A paused formula edit retains its accumulated phase",
+    "A paused source edit retains its accumulated phase",
   );
   assert.notEqual(
     pausedEdit.uniform,
@@ -557,7 +865,7 @@ async function checkPointsWaves(context) {
     paused.phase + 0.3,
     "Resume from retained phase at the same rate",
   );
-  const playEdit = editFormula(pauseEdit, "mul(0.5).sin()", "mul(0.58).sin()");
+  const playEdit = editWave(pauseEdit, waveAt(0.35), waveAt(0.7));
   const validation =
     renderer.actual.backend === "webgpu" ? waveValidation(context) : undefined;
   let asyncStage;
@@ -571,7 +879,7 @@ async function checkPointsWaves(context) {
     playing = await probe("wave");
   } else {
     await probe("setPreparingDelta", frameMs);
-    await playCue(playEdit, "const wave");
+    await playCue(playEdit, waveCue);
     await probe("setPreparingDelta", 0);
     playing = await probe("wave");
     assert.ok(
@@ -586,11 +894,7 @@ async function checkPointsWaves(context) {
     );
 
     const message = "Rejected Points Waves position shader";
-    const bad = playEdit.replace(
-      "positionNode={position}",
-      `positionNode={TSL.Fn(() => { throw new Error("${message}"); })()}`,
-    );
-    await playCue(bad, "const wave", { error: message });
+    await playCue(badWaveShader(playEdit, message), waveCue, { error: message });
     assert.deepEqual(
       await probe("wave"),
       playing,
@@ -626,13 +930,13 @@ async function checkPointsWaves(context) {
     gridStage = await checkReservedWaveFrame(
       context,
       validation,
-      () => playCue(playEdit, "const wave", { pending: true }),
+      () => playCue(playEdit, waveCue, { pending: true }),
       false,
     );
     resized = gridStage.published;
     await speed.fill("0");
   } else {
-    await playCue(playEdit, "const wave");
+    await playCue(playEdit, waveCue);
     resized = await probe("wave");
     assert.deepEqual(
       resized.camera,
@@ -694,7 +998,7 @@ async function checkPointsWaves(context) {
   checkPhase(reset.phase, 0, "Resetting the same preset starts a new wave");
 
   await loadWaveShare(context, pauseEdit);
-  await playCue(pauseEdit, "const wave");
+  await playCue(pauseEdit, waveCue);
   await height.fill("4");
   await tick(12);
   const shared = await probe("wave");
@@ -711,6 +1015,8 @@ async function checkPointsWaves(context) {
     shared.camera,
     "First partial publish establishes camera ownership",
   );
+  const saved = await checkSavedWaveControls(context);
+  const twoInstances = await checkTwoWaves(context);
 
   logRehearsal("Points Waves", renderer, {
     paused: paused.phase,
@@ -729,6 +1035,8 @@ async function checkPointsWaves(context) {
     reset: reset.phase,
     shared: shared.phase,
     sharedEdit: sharedEdit.phase,
+    saved,
+    twoInstances,
   });
 }
 
@@ -894,6 +1202,7 @@ export async function checkLiveCueRehearsals(
         url,
         waitForCommit,
         waitForError,
+        checkRenderer,
         slider,
       });
     } finally {

@@ -88,6 +88,16 @@ export interface TriodeResetOptions {
   sources?: boolean;
 }
 
+export interface TriodeOutputFrame {
+  /** Milliseconds since the previous output frame. */
+  readonly delta: number;
+  /** Draw the installed outputs in order. Call at most once inside the hook. */
+  drawRetained(): void;
+}
+
+/** Return false to defer display; otherwise the renderer presents the selected output. */
+export type TriodeOutputFrameHook = (frame: TriodeOutputFrame) => boolean | void;
+
 export type TriodeModuleMethod = {
   call(...args: unknown[]): unknown;
 }['call'];
@@ -257,6 +267,8 @@ declare class TriodeRenderer {
   setResolution(width: number, height: number): void;
   tick(dt: number, uniforms?: unknown): void;
   onFrame(callback: (dt: number, time: number) => void): void;
+  /** Install a frame hook for this renderer. The disposer removes only this installation. */
+  setOutputFrameHook(hook: TriodeOutputFrameHook): () => void;
   liveGlobals(enable?: boolean): boolean;
   dispose(): void;
 }

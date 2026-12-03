@@ -123,6 +123,121 @@ describe('renderer-independent signals', () => {
   });
 });
 
+describe('factory output policy', () => {
+  const makeSlot = (label) => {
+    const texture = { label };
+    return { label, texture, setGraph: vi.fn(), renderTexture: vi.fn(() => texture) };
+  };
+
+  it('shares alias and option routing while only installed signals remember their last output', () => {
+    const o0 = makeSlot('o0');
+    const o1 = makeSlot('o1');
+    const o2 = makeSlot('o2');
+    const plain = createSignalFactory(definitions, { defaultOutput: o0 });
+    const offscreen = { label: 'offscreen' };
+    const policy = { out: vi.fn(() => o2), tex: vi.fn(() => offscreen) };
+    const cue = createSignalFactory(definitions, { defaultOutput: o0, outputPolicy: policy });
+
+    const installed = plain.generators.solid();
+    const staged = cue.generators.solid();
+    expect(plain.generators.solid().tex()).toBe(o0.texture);
+    expect(installed.out(o1)).toBe(installed);
+    expect(installed.tex()).toBe(o1.texture);
+    expect(o1.setGraph).toHaveBeenLastCalledWith(installed.toGraph(), {}, plain.registry);
+    expect(o1.renderTexture).toHaveBeenLastCalledWith(installed.toGraph(), {}, plain.registry);
+    expect(staged.out(o1)).toBe(staged);
+    expect(staged.tex()).toBe(offscreen);
+    expect(policy.out).toHaveBeenLastCalledWith(staged, o1, {});
+    expect(policy.tex).toHaveBeenLastCalledWith(staged, o0, {});
+    expect(o1.setGraph).toHaveBeenCalledTimes(1);
+    expect(o0.renderTexture).toHaveBeenCalledTimes(1);
+
+    const target = {};
+    for (const chain of [installed, staged]) {
+      chain.autoClear(0.25).viewport(2, 4, 8, 16);
+      expect(chain.render({ to: o2, output: o0, target, autoClear: 0.1 }, { renderTarget: null })).toBe(chain);
+    }
+    const settings = { autoClear: 0.1, viewport: { x: 2, y: 4, width: 8, height: 16 }, renderTarget: null };
+    expect(o2.setGraph).toHaveBeenLastCalledWith(installed.toGraph(), settings, plain.registry);
+    expect(policy.out).toHaveBeenLastCalledWith(staged, o2, settings);
+    expect(installed.texture({ output: o0, target }, { render: false })).toBe(o0.texture);
+    expect(staged.texture({ output: o1, target }, { stop: false })).toBe(offscreen);
+    expect(o0.renderTexture).toHaveBeenLastCalledWith(installed.toGraph(), {
+      ...installed.options, renderTarget: target, render: false,
+    }, plain.registry);
+    expect(policy.tex).toHaveBeenLastCalledWith(staged, o1, {
+      ...staged.options, renderTarget: target, stop: false,
+    });
+    expect(installed.tex()).toBe(o2.texture);
+    expect(staged.tex()).toBe(offscreen);
+    expect(policy.tex).toHaveBeenLastCalledWith(staged, o0, staged.options);
+    expect(staged.out(undefined, { seedFrom: o1, staticTexture: true })).toBe(staged);
+    expect(policy.out).toHaveBeenLastCalledWith(staged, o0, {
+      ...staged.options, seedFrom: o1, staticTexture: true,
+    });
+    for (const method of ['out', 'render', 'tex', 'texture', 'append']) {
+      expect(staged[method]).toBe(installed[method]);
+      expect(Object.hasOwn(staged, method)).toBe(false);
+    }
+  });
+
+  it('observes custom generators and appended resources before an awaited dispatch', async () => {
+    const slot = makeSlot('o0');
+    const sourceTexture = { isTexture: true };
+    const appendedTexture = { isTexture: true };
+    const coordinateTexture = { isTexture: true };
+    const customNode = () => {};
+    const functionTexture = { isTexture: true };
+    const retained = new Set();
+    const observeStep = vi.fn((definition, inputs) => {
+      if (definition.node === customNode) retained.add(functionTexture);
+      for (const input of inputs) if (input?.isTexture) retained.add(input);
+    });
+    const out = vi.fn((chain) => chain.toGraph());
+    const factory = createSignalFactory(definitions, {
+      defaultOutput: slot, outputPolicy: { out, tex: () => undefined }, observeStep,
+    });
+    const inputs = [{ name: 'texture', type: 'sampler2D' }];
+    const sample = factory.setFunction({ name: 'customSource', type: 'src', inputs });
+    factory.setFunction({ name: 'shadeBy', type: 'color', inputs, node: customNode });
+    const remap = factory.setFunction({ name: 'remap', type: 'coord', inputs });
+
+    const chain = sample(sourceTexture).shadeBy(appendedTexture);
+    const coordinates = remap(coordinateTexture);
+    observeStep.mockClear();
+    chain.st(coordinates);
+    expect(observeStep).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'remap', type: 'coord' }), [coordinateTexture],
+    );
+    expect(retained).toEqual(new Set([sourceTexture, appendedTexture, coordinateTexture, functionTexture]));
+    await Promise.resolve();
+    expect(out).not.toHaveBeenCalled();
+    expect(retained.has(sourceTexture)).toBe(true);
+    expect(retained.has(appendedTexture)).toBe(true);
+    expect(retained.has(functionTexture)).toBe(true);
+
+    expect(chain.out()).toBe(chain);
+    expect(out).toHaveBeenCalledWith(chain, slot, {});
+    const graph = out.mock.results[0].value;
+    expect(graph.operations.map((step) => [step.name, step.inputs[0].value.reference])).toEqual([
+      ['customSource', sourceTexture], ['shadeBy', appendedTexture], ['remap', coordinateTexture],
+    ]);
+  });
+
+  it('leaves compilation to the policy so cue ownership can be checked first', () => {
+    const cue = createSignalFactory(definitions, {
+      outputPolicy: {
+        out() { throw new Error('lease canceled'); },
+        tex() { throw new Error('outside evaluation'); },
+      },
+    });
+    const chain = cue.generators.solid();
+    chain.blend(chain); // This graph cannot be compiled.
+    expect(() => chain.out()).toThrow('lease canceled');
+    expect(() => chain.tex()).toThrow('outside evaluation');
+  });
+});
+
 it('exposes the built-in graph and positional output routing through the package entry', async () => {
   const { createSignalFactory, transformDefinitions } = await import('triode/graph');
   let result;

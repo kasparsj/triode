@@ -1,5 +1,6 @@
 import { DataUtils } from 'three';
-import { compileCue, cueDestinations, cueRange } from './cue-source.js';
+import { cueRange } from './cue-source.js';
+import { evaluateNamedCue, runCue } from './cue-runner.js';
 import Triode from '../../src/triode-synth.js';
 import { createSceneHost } from './scene-host.jsx';
 
@@ -46,7 +47,6 @@ renderScene(
 );`;
 editor.value = original;
 
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 let revision = 0;
 let invocation = 0;
 editor.addEventListener('input', () => { revision++; });
@@ -59,10 +59,7 @@ async function run(gesture) {
   const attempt = ++invocation;
   status.textContent = 'Preparing scene';
   try {
-    const lease = host.admit(cueDestinations(source, range, gesture));
-    const outputText = compileCue(source, range, gesture);
-    const id = await host.run(lease, (scope) =>
-      new AsyncFunction(...Object.keys(scope), outputText)(...Object.values(scope)));
+    const id = await runCue(host, { source, range, gesture, evaluateCue: evaluateNamedCue });
 
     if (attempt === invocation) status.textContent = `Scene committed (${id})`;
   } catch (error) {

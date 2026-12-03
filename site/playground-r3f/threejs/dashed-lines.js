@@ -1,6 +1,10 @@
 export const dashedLines = {
   id: "dashed-lines-jsx",
   label: "Dashed Lines",
+  gallery: {
+    order: 34, technique: "Lines",
+    description: "Edit the dash and gap separately for a Hilbert curve and the cube edges.",
+  },
   reference: "webgl_lines_dashed.html",
   params: [
     { name: "speed", label: "Rotation speed", min: 0, max: 2, step: 0.05, value: 1 },

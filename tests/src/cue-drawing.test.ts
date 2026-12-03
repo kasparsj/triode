@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { tslTransforms } from '../../src/tsl/transforms.js';
 import { bindDrawing, bindTrail } from '../../site/playground-r3f/cue-drawing.js';
+import { bindNumericUniform } from '../../site/playground-r3f/numeric-uniform.js';
 
 function setup() {
   const outputs = ['o0', 'o1'].map(id => ({ id, setGraph: vi.fn() }));
@@ -67,4 +68,25 @@ it('validates staged fade samples and keeps the last valid fade during playback'
   expect(read()).toBe(0.5);
   sample({ time: 0.5 }, true);
   expect(read()).toBe(0.25);
+  sample({ time: 3 }, true);
+  expect(report).toHaveBeenCalledTimes(2);
+  expect(report.mock.lastCall[0].message).toBe('Bad fade');
+  expect(read()).toBe(0.25);
+});
+
+it('samples numeric bindings at creation and update without replacing the shader uniform', () => {
+  const reader = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(0.42)
+    .mockImplementationOnce(() => { throw new Error('Reader failed'); }).mockReturnValue(0.35);
+  const binding = bindNumericUniform(reader);
+  const { node, update } = binding;
+  expect(reader).toHaveBeenCalledTimes(1);
+  expect(node.value).toBe(0);
+  update();
+  expect(node.value).toBe(0.42);
+  expect(() => update()).toThrow('Reader failed');
+  expect(node.value).toBe(0.42);
+  update();
+  expect(binding.node).toBe(node);
+  expect(node.value).toBe(0.35);
+  expect(reader).toHaveBeenCalledTimes(4);
 });

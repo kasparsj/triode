@@ -13,7 +13,7 @@ import * as arr from "./three/arr.js";
 import * as gui from "./gui.js";
 import * as el from "./el.js";
 import * as threeGlobals from "./three/globals.js";
-import { warnDeprecation } from './lib/deprecations.js';
+import { warnTransformDeprecation } from './lib/deprecations.js';
 import { coerceClock } from "./lib/clock.js";
 import {
   defaultRuntimeAdapters,
@@ -747,10 +747,7 @@ class TriodeRenderer {
     var self = this
     this.generator = adapters.createGeneratorFactory({
       defaultOutput: this.o[0],
-      onTransform: method => {
-        if (method === 'rotate') warnDeprecation(this, 'rotate-ambiguous',
-          '[triode] rotate(...) uses degrees. Use rotateDeg(...) or rotateRad(...) for explicit units.');
-      },
+      onTransform: method => warnTransformDeprecation(this, method),
       changeListener: ({type, method, synth}) => {
           if (type === 'add') {
             self.synth[method] = synth.generators[method]
@@ -781,9 +778,35 @@ class TriodeRenderer {
     }
   }
 
-  _drawOutputs() {
-    const frame = this.frameState();
-    for (const output of this.o) output.tick(frame)
+  // The host can keep drawing installed outputs, defer display, or present a published frame.
+  setOutputFrameHook(hook) {
+    if (typeof hook !== 'function') throw new TypeError('Expected an output frame hook');
+    if (this._disposed) throw new Error('The renderer is disposed');
+    const registration = { hook };
+    this._outputFrameHook = registration;
+    return () => {
+      if (this._outputFrameHook === registration) this._outputFrameHook = undefined;
+    };
+  }
+
+  _drawOutputs(delta) {
+    const draw = () => {
+      const frame = this.frameState();
+      for (const output of this.o) output.tick(frame);
+    };
+    const hook = this._outputFrameHook?.hook;
+    if (!hook) return draw();
+    let active = true;
+    let drawn = false;
+    try {
+      return hook({ delta, drawRetained() {
+        if (!active || drawn) throw new Error('Draw retained outputs once inside the current frame hook');
+        drawn = true;
+        draw();
+      } });
+    } finally {
+      active = false;
+    }
   }
 
   // dt in ms
@@ -835,6 +858,7 @@ class TriodeRenderer {
       return
     }
     this._disposed = true
+    this._outputFrameHook = undefined
 
     const errors = []
     const cleanup = (release) => {

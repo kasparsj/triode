@@ -10,9 +10,11 @@ export class Signal {
     this.steps = [{ definition, args }];
     this.swizzle = null;
     this.options = {};
+    factory.observeStep?.(definition, args);
   }
 
   append(definition, args) {
+    this.factory.observeStep?.(definition, args);
     this.steps.push({ definition, args });
     return this;
   }
@@ -21,19 +23,8 @@ export class Signal {
     return buildGraph(this, new Set());
   }
 
-  _prepareOutput(destination, options) {
-    const normalized = normalizeOutput(destination, options);
-    const output = normalized.output ?? this.factory.defaultOutput;
-    if (!output?.prepareGraph) throw new TypeError('out() requires an output from this host');
-    return { output, graph: output.prepareGraph(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry) };
-  }
-
   out(destination, options) {
-    const normalized = normalizeOutput(destination, options);
-    const output = normalized.output ?? this.factory.defaultOutput;
-    if (!output?.setGraph) throw new TypeError('out() requires an output from this host');
-    output.setGraph(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry);
-    this.output = output;
+    dispatchOutput(this, 'out', destination, options);
     return this;
   }
 
@@ -42,10 +33,7 @@ export class Signal {
   }
 
   tex(destination, options) {
-    const normalized = normalizeOutput(destination, options);
-    const output = normalized.output ?? this.output ?? this.factory.defaultOutput;
-    if (!output?.renderTexture) throw new TypeError('tex() requires a rendering output');
-    return output.renderTexture(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry);
+    return dispatchOutput(this, 'tex', destination, options);
   }
 
   texture(destination, options) {
@@ -98,6 +86,26 @@ export function normalizeOutput(output, options) {
     output: to ?? destination,
     options: { ...rest, renderTarget: renderTarget ?? target, ...options },
   };
+}
+
+const installedOutputPolicy = {
+  out(chain, output, settings) {
+    if (!output?.setGraph) throw new TypeError('out() requires an output from this host');
+    output.setGraph(chain.toGraph(), settings, chain.factory.registry);
+    chain.output = output;
+  },
+  tex(chain, output, settings) {
+    if (!output?.renderTexture) throw new TypeError('tex() requires a rendering output');
+    return output.renderTexture(chain.toGraph(), settings, chain.factory.registry);
+  },
+};
+
+function dispatchOutput(chain, method, destination, options) {
+  const { outputPolicy, defaultOutput } = chain.factory;
+  const normalized = normalizeOutput(destination, options);
+  const remembered = !outputPolicy && method === 'tex' ? chain.output : undefined;
+  const output = normalized.output ?? remembered ?? defaultOutput;
+  return (outputPolicy ?? installedOutputPolicy)[method](chain, output, { ...chain.options, ...normalized.options });
 }
 
 function buildGraph(signal, active) {
@@ -174,10 +182,12 @@ export function createSignalFactory(definitions, {
   textureReference = identityTextureReference,
   changeListener = () => {},
   onTransform = () => {},
+  outputPolicy,
+  observeStep,
 } = {}) {
   const registry = new Map();
   const generators = Object.create(null);
-  const factory = { generators, registry, defaultOutput, textureReference, setFunction };
+  const factory = { generators, registry, defaultOutput, textureReference, setFunction, outputPolicy, observeStep };
   class Chain extends Signal {}
 
   function setFunction(definition) {

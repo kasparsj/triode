@@ -6,8 +6,36 @@ import {
   createQuad, createSignalPass, createTarget, emptyTexture,
 } from './tsl/renderer.js';
 
-export function resolveTexture(source) {
-  return source?.getTexture?.() ?? source?.texture ?? (source?.isTexture ? source : emptyTexture);
+const scopedReads = new WeakMap();
+const historyResets = new WeakMap();
+
+function readTextureSource(source, view, fallback) {
+  const read = () => source?.getTexture?.() ?? source?.texture ?? (source?.isTexture ? source : fallback);
+  if (!view || !source) return read();
+  // A wrapper can call Output.getTexture() itself. Expose scratch only for that synchronous read.
+  const previous = [];
+  for (const [output, history] of view.histories) {
+    previous.push([output, scopedReads.get(output)]);
+    scopedReads.set(output, history);
+  }
+  try { return read(); }
+  finally {
+    for (const [output, history] of previous) {
+      if (history) scopedReads.set(output, history);
+      else scopedReads.delete(output);
+    }
+  }
+}
+
+export function resolveReadTarget(output, view) {
+  return view?.histories.get(output)?.read ?? output.history.read;
+}
+
+export function resolveTexture(source, view, fallback = emptyTexture) {
+  const history = view?.histories.get(source);
+  if (history) return history.read.texture;
+  const texture = readTextureSource(source, view, fallback);
+  return view?.textures.get(texture) ?? texture;
 }
 
 export function withRendererState(renderer, draw) {
@@ -61,6 +89,149 @@ function createFadePass(outputFade, graphFade) {
   };
 }
 
+function swapHistory(history) {
+  [history.read, history.write] = [history.write, history.read];
+}
+
+function drawPasses(renderer, passes, history, frame, view, targetFor = target => target) {
+  const active = passes.filter(pass => pass.enabled !== false);
+  for (const pass of active) {
+    const target = pass.renderTarget ? targetFor(pass.renderTarget) : history.write;
+    pass.beforeDraw?.(frame);
+    if (view) pass.draw(renderer, target, frame, view);
+    else pass.draw(renderer, target, frame);
+  }
+  if (active.some(pass => !pass.renderTarget)) swapHistory(history);
+}
+
+function disposePasses(passes) {
+  for (const pass of new Set(passes)) pass.dispose?.();
+}
+
+export function prepareOutputGraph(passes) {
+  let owned = true;
+  return {
+    passes,
+    takePasses() {
+      if (!owned) throw new Error('Output passes already transferred or disposed');
+      owned = false;
+      return passes;
+    },
+    dispose() {
+      if (!owned) return;
+      owned = false;
+      disposePasses(passes);
+    },
+  };
+}
+
+const colorTextures = target => target.textures ?? [target.texture];
+
+function copyTarget(renderer, from, to) {
+  const source = colorTextures(from);
+  const destination = colorTextures(to);
+  source.forEach((texture, index) => renderer.copyTextureToTexture(texture, destination[index]));
+}
+
+export function prepareOutputFrame(renderer, outputs, graphs, { resetHistory, candidatesOnly = false, seeds } = {}) {
+  const view = { histories: new Map(), textures: new Map() };
+  const borrowed = new Map();
+  const owned = new Set();
+  const slots = [];
+  let drawn = false;
+  let published = false;
+  let released = false;
+
+  function clone(target) {
+    const copy = target.clone();
+    owned.add(copy);
+    return copy;
+  }
+
+  function copyBorrowed(target) {
+    let copy = borrowed.get(target);
+    if (!copy) {
+      copy = clone(target);
+      renderer.initRenderTarget(target);
+      renderer.initRenderTarget(copy);
+      copyTarget(renderer, target, copy);
+      borrowed.set(target, copy);
+      const textures = colorTextures(copy);
+      colorTextures(target).forEach((texture, index) => view.textures.set(texture, textures[index]));
+    }
+    return copy;
+  }
+
+  function dispose() {
+    if (released) return;
+    released = true;
+    for (const target of owned) target.dispose();
+    owned.clear();
+  }
+
+  try {
+    for (const output of outputs) {
+      const { history, passes } = output;
+      const reset = output === resetHistory;
+      const target = clone(history.write);
+      const working = { read: reset ? clone(history.read) : history.read, write: target };
+      view.histories.set(output, working);
+      slots.push({ output, history, read: history.read, write: history.write, target, working, passes, reset,
+        resetVersion: historyResets.get(output) });
+    }
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+
+  return {
+    draw(frame) {
+      if (released || drawn) throw new Error('Expected an unused scratch frame');
+      withRendererState(renderer, () => {
+        for (const { write, target, working, reset } of slots) {
+          if (reset) {
+            clearTarget(renderer, working.read);
+            clearTarget(renderer, target);
+          } else {
+            // Partial draws start from the retained write pixels, not the read pixels.
+            renderer.initRenderTarget(target);
+            copyTarget(renderer, write, target);
+          }
+        }
+        for (const { output, target, working, passes } of slots) {
+          const source = seeds?.get(output);
+          if (source) {
+            // The earlier source has already drawn into scratch for this frame.
+            renderer.copyTextureToTexture(resolveTexture(source, view), target.texture);
+            swapHistory(working);
+          } else if (!candidatesOnly || graphs.has(output)) {
+            drawPasses(renderer, graphs.get(output)?.passes ?? passes, working, frame, view, copyBorrowed);
+          }
+        }
+      });
+      drawn = true;
+    },
+    publish() {
+      if (!drawn || published || released) throw new Error('Expected a drawn scratch frame');
+      for (const { output, history, read, write, passes, target, resetVersion } of slots) {
+        if (output.history !== history || output.passes !== passes || history.read !== read || history.write !== write
+          || resetVersion !== historyResets.get(output) || write.width !== target.width || write.height !== target.height) {
+          throw new Error('Output changed during scratch frame');
+        }
+      }
+      for (const [target, copy] of borrowed) {
+        if (target.width !== copy.width || target.height !== copy.height) throw new Error('Target resized during scratch frame');
+      }
+      const written = slots.filter(({ working, target }) => working.read === target);
+      for (const { write, target } of written) copyTarget(renderer, target, write);
+      for (const [target, copy] of borrowed) copyTarget(renderer, copy, target);
+      for (const { history } of written) swapHistory(history);
+      published = true;
+    },
+    dispose,
+  };
+}
+
 export default class Output {
   constructor(index, synth) {
     this.synth = synth;
@@ -96,7 +267,7 @@ export default class Output {
   }
 
   getTexture() {
-    return this.history.read.texture;
+    return (scopedReads.get(this) ?? this.history).read.texture;
   }
 
   prepareGraph(graph, options = {}, registry = this.synth.generator.registry) {
@@ -111,27 +282,26 @@ export default class Output {
     const fade = viewport && createFadePass(outputFade, graphFade);
     const pass = {
       renderTarget,
-      draw: (renderer, target, frame) => {
-        target = renderTarget ?? target;
+      draw: (renderer, target, frame, view) => {
         const outputAmount = outputFade.amount.value;
         const graphAmount = graphFade.amount.value;
         if (outputAmount >= 1 || graphAmount >= 1) clearTarget(renderer, target);
         if (viewport) {
           if (fade && (outputAmount > 0 && outputAmount < 1 || graphAmount > 0 && graphAmount < 1)) {
-            fade.draw(renderer, target, this.history.read);
+            fade.draw(renderer, target, resolveReadTarget(this, view));
           }
           const { x, y, width, height } = viewport;
           const saved = target.viewport.clone();
           target.viewport.set(x, y, width, height);
-          try { signal.draw(renderer, target, frame); }
+          try { signal.draw(renderer, target, frame, view); }
           finally { target.viewport.copy(saved); }
         } else {
-          signal.draw(renderer, target, frame);
+          signal.draw(renderer, target, frame, view);
         }
       },
       dispose() { fade?.dispose(); signal.dispose(); },
     };
-    return { passes: [pass] };
+    return prepareOutputGraph([pass]);
   }
 
   setGraph(graph, options, registry) {
@@ -139,27 +309,26 @@ export default class Output {
   }
 
   installGraph(graph) {
-    this.stop();
-    this.passes = graph.passes;
+    const previous = this.passes;
+    this.passes = graph.takePasses();
+    disposePasses(previous);
   }
 
   stop() {
-    this.passes.forEach(pass => pass.dispose());
+    const previous = this.passes;
     this.passes = [];
+    disposePasses(previous);
   }
 
   clearNow() {
+    // Resizing back to the original dimensions must not revive an old scratch frame.
+    historyResets.set(this, (historyResets.get(this) ?? 0) + 1);
     clearTarget(this.synth.renderer, this.history.read);
     clearTarget(this.synth.renderer, this.history.write);
   }
 
   tick(frame = this.synth.frameState()) {
-    const active = this.passes.filter(pass => pass.enabled !== false);
-    if (active.length === 0) return;
-    const { renderer } = this.synth;
-    const { read, write } = this.history;
-    for (const pass of active) pass.draw(renderer, write, frame);
-    if (active.some(pass => !pass.renderTarget)) [this.history.read, this.history.write] = [write, read];
+    drawPasses(this.synth.renderer, this.passes, this.history, frame);
   }
 
   renderTexture(graph, options = {}, registry) {
@@ -174,30 +343,34 @@ export default class Output {
       withRendererState(this.synth.renderer, () => {
         const renderer = this.synth.renderer;
         const frame = this.synth.frameState();
-        for (const pass of prepared.passes) pass.draw(renderer, target, frame);
-        if (render) {
-          for (const pass of prepared.passes) pass.draw(renderer, this.history.write, frame);
-          [this.history.read, this.history.write] = [this.history.write, this.history.read];
-        }
+        drawPasses(renderer, prepared.passes, { read: this.history.read, write: target }, frame);
+        if (render) drawPasses(renderer, prepared.passes, this.history, frame);
       });
     } catch (error) {
       if (!renderTarget) target.dispose();
       throw error;
     } finally {
-      prepared?.passes.forEach(pass => pass.dispose());
+      prepared?.dispose();
     }
     if (stop) this.stop();
-    if (disposePrev) this.textureTarget?.dispose();
+    if (disposePrev && this.textureTarget !== target) this.textureTarget?.dispose();
     if (!renderTarget) {
       this.textureTarget = target;
       this.ownedTargets ??= new Set();
       this.ownedTargets.add(target);
-      target.addEventListener('dispose', () => this.ownedTargets.delete(target));
+      const retire = () => {
+        target.removeEventListener('dispose', retire);
+        this.ownedTargets.delete(target);
+        if (this.textureTarget === target) this.textureTarget = undefined;
+      };
+      target.addEventListener('dispose', retire);
     }
     return target.texture;
   }
 
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     this.stop();
     this.history.read.dispose();
     this.history.write.dispose();

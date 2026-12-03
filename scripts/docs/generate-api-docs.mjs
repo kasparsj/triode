@@ -277,6 +277,8 @@ const constructorOptionNotes = {
 const rendererNotes = {
   eval: "Evaluates livecoding source against the runtime sandbox.",
   setResolution: "Resizes canvas, outputs, and source buffers.",
+  setOutputFrameHook:
+    "Installs a synchronous hook for this renderer. Call `drawRetained()` at most once to draw the installed outputs. Return `false` to defer display; otherwise the renderer presents the selected output. The returned function removes only this hook.",
   resetRuntime:
     "Clears runtime state without destroying the instance.",
   liveGlobals: "Toggles global helper installation at runtime.",

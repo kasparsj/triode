@@ -29,8 +29,8 @@ export function createHydraMaterial(runtime, signal, { lighting, output, observe
 }
 
 export function createMaterialTexture(source, { label = 'Texture source', flipY } = {}) {
-  const read = () => {
-    const image = source?.getTexture?.() ?? source?.texture ?? source;
+  const read = view => {
+    const image = resolveTexture(source, view, null);
     if (!image?.isTexture) throw new TypeError(`${label} must be a texture or output`);
     return image;
   };
@@ -39,7 +39,7 @@ export function createMaterialTexture(source, { label = 'Texture source', flipY 
   const invertV = flipY ?? (image.isRenderTargetTexture || image.isFramebufferTexture);
   const y = invertV ? coordinates.y.oneMinus() : coordinates.y;
   const node = texture(image, vec2(coordinates.x, y)).setUpdateMatrix(false);
-  return { node, update() { node.value = read(); } };
+  return { node, update(_, view) { node.value = read(view); } };
 }
 
 export function createDisplacedMaterial(source, amount, wireframe, color, flatShading = false) {
@@ -50,9 +50,9 @@ export function createDisplacedMaterial(source, amount, wireframe, color, flatSh
   if (paint) material.colorNode = samplerColor(paint.node, paint.node.value.format).rgb;
   return {
     material,
-    update() {
-      height.update();
-      paint?.update();
+    update(frame, view) {
+      height.update(frame, view);
+      paint?.update(frame, view);
     },
   };
 }
@@ -105,7 +105,11 @@ export function createSignalDrawing(runtime, kind, { coordinates, position, colo
   object.frustumCulled = false;
   return {
     object,
-    update(frame) { displacement.update(frame); paint?.update(frame); sizeSignal?.update(frame); },
+    update(frame, view) {
+      displacement.update(frame, view);
+      paint?.update(frame, view);
+      sizeSignal?.update(frame, view);
+    },
     dispose() {
       material.dispose();
       if (geometry) geometry.dispose();
