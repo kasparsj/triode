@@ -15,28 +15,25 @@ const offset = (side - 1) / 2;
 const speed = liveParam("rotationSpeed", o0);
 const geometry = await suzanne();
 function SuzanneLattice() {
-  const mesh = React.useRef(null);
   const phase = React.useRef(0);
-  useFrame((_, delta) => {
-    const instances = mesh.current;
-    if (!instances) return;
+  const animate = (mesh, delta) => {
     phase.current += delta * speed();
     const time = phase.current;
-    instances.rotation.x = Math.sin(time / 4);
-    instances.rotation.y = Math.sin(time / 2);
-    writeInstances(instances, count, (instance, i) => {
-      const x = Math.floor(i / (side * side));
-      const y = Math.floor(i / side) % side;
-      const z = i % side;
-      instance.position.set(offset - x, offset - y, offset - z);
-      instance.rotation.y = Math.sin(x / 4 + time) + Math.sin(y / 4 + time) + Math.sin(z / 4 + time);
-      instance.rotation.z = instance.rotation.y * 2;
-    });
-  });
-  return <instancedMesh ref={mesh} args={[undefined, undefined, capacity]}>
+    mesh.rotation.x = Math.sin(time / 4);
+    mesh.rotation.y = Math.sin(time / 2);
+    return time;
+  };
+  return <Instances count={count} capacity={capacity} animate={animate} pose={(instance, i, mesh, time) => {
+    const x = Math.floor(i / (side * side));
+    const y = Math.floor(i / side) % side;
+    const z = i % side;
+    instance.position.set(offset - x, offset - y, offset - z);
+    instance.rotation.y = Math.sin(x / 4 + time) + Math.sin(y / 4 + time) + Math.sin(z / 4 + time);
+    instance.rotation.z = instance.rotation.y * 2;
+  }}>
     <primitive attach="geometry" object={geometry} />
     <nodeMaterial fragmentNode={TSL.vec4(TSL.normalView.mul(0.5).add(0.5), 1)} />
-  </instancedMesh>;
+  </Instances>;
 }
 renderScene(<SuzanneLattice />, o0, { cameraPosition: [9, 9, 9], fov: 60, far: 100, clearAlpha: 1 });
 

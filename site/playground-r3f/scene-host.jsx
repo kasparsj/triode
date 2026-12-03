@@ -11,7 +11,7 @@ import { createSamples, fieldCoordinates, pathCoordinates, readSamples, segmentC
 import { resolveTexture } from '../../src/output.js';
 import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
-import { createDisplacedMaterial, createHydraMaterial, createSignalDrawing } from '../../src/tsl/scene-material.js';
+import { createDisplacedMaterial, createHydraMaterial, createMaterialTexture, createSignalDrawing } from '../../src/tsl/scene-material.js';
 import { observeSignalNodes } from '../../src/tsl/signal-node.js';
 import { cueError, hookNames, liveReads } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
@@ -22,6 +22,7 @@ import { createCueParameters } from './cue-parameters.js';
 import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
+import { createParticleLinks } from './particle-links.jsx';
 import { createSuzanneAsset } from './suzanne-asset.js';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 import { connectWalkCamera } from './walk-camera.js';
@@ -149,6 +150,7 @@ export async function createSceneHost(runtime, onError) {
   const liveParameters = createCueParameters();
   const pointer = createCuePointer(renderer.domElement);
   const writeInstances = createInstanceWriter();
+  const ParticleLinks = createParticleLinks(useCueFrame);
   const suzanneAsset = createSuzanneAsset();
   const waiting = new Set();
   const sourceOwners = new Map();
@@ -519,6 +521,30 @@ export async function createSceneHost(runtime, onError) {
     return <group {...props} ref={group}>{children}</group>;
   }
 
+  function InstanceAnimation({ mesh, animate, update }) {
+    useCueFrame((_, delta) => {
+      if (mesh.current) update(animate(mesh.current, delta));
+    });
+    return null;
+  }
+
+  function Instances({ count, capacity = count, pose, animate, children, ref, ...props }) {
+    const mesh = React.useRef(null);
+    function update(frame) {
+      const current = mesh.current;
+      writeInstances(current, count, (instance, i) => pose(instance, i, current, frame));
+      if (current?.instanceColor) current.instanceColor.needsUpdate = true;
+    }
+    useLayoutEffect(() => {
+      if (!animate) update();
+    }, [animate, capacity, children, count, pose]);
+    React.useImperativeHandle(ref, () => mesh.current, [capacity]);
+    return <instancedMesh {...props} ref={mesh} args={[undefined, undefined, capacity]}>
+      {children}
+      {animate && <InstanceAnimation mesh={mesh} animate={animate} update={update} />}
+    </instancedMesh>;
+  }
+
   function useSceneResource(pass, resource, sampler) {
     useLayoutEffect(() => {
       const update = (renderer, frame) => {
@@ -590,6 +616,31 @@ export async function createSceneHost(runtime, onError) {
       [source, amount, wireframe, colorSource, flatShading]);
     useSceneResource(pass, resource);
     return <primitive object={resource.material} attach="material" />;
+  }
+
+  function useOutputTexture(source, { flipY } = {}) {
+    if (!runtime.o.includes(source)) throw new TypeError('Expected a Triode texture output');
+    const { pass } = React.useContext(SceneCandidate);
+    const { node, update } = useMemo(() => createMaterialTexture(source, { flipY }), [source, flipY]);
+    useLayoutEffect(() => {
+      // Resolve the texture just before drawing, when the pass can see trial history.
+      pass.prepare.add(update);
+      return () => { pass.prepare.delete(update); };
+    }, [pass, update]);
+    return node;
+  }
+
+  function HeightShadows({ source, light }) {
+    const previous = React.useRef();
+    useCueFrame(() => {
+      const shadow = light.current?.shadow;
+      const passes = source.passes;
+      if (!shadow || passes === previous.current) return;
+      previous.current = passes;
+      shadow.autoUpdate = !(passes.length === 1 && passes[0].staticTexture);
+      if (!shadow.autoUpdate) shadow.needsUpdate = true;
+    });
+    return null;
   }
 
   function discardGraph(graph) {
@@ -706,7 +757,8 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      Spin, PointerFollow, Stack, Circle, Place, writeInstances, samples: createSamples,
+      useOutputTexture, HeightShadows,
+      Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
     function claim(destination) {
       lease.claim(destination);

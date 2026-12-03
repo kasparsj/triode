@@ -28,30 +28,31 @@ export function createHydraMaterial(runtime, signal, { lighting, output, observe
   return { material, update: compiled.update };
 }
 
-function displacementTexture(source, input) {
-  const image = source?.getTexture?.() ?? source?.texture ?? source;
-  if (!image?.isTexture) throw new TypeError(`DisplacedMaterial ${input} must be a texture or output`);
-  return image;
-}
-
-function materialTexture(source, input) {
-  const image = displacementTexture(source, input);
+export function createMaterialTexture(source, { label = 'Texture source', flipY } = {}) {
+  const read = () => {
+    const image = source?.getTexture?.() ?? source?.texture ?? source;
+    if (!image?.isTexture) throw new TypeError(`${label} must be a texture or output`);
+    return image;
+  };
+  const image = read();
   const coordinates = uv();
-  const y = image.isRenderTargetTexture || image.isFramebufferTexture ? coordinates.y.oneMinus() : coordinates.y;
-  return texture(image, vec2(coordinates.x, y)).setUpdateMatrix(false);
+  const invertV = flipY ?? (image.isRenderTargetTexture || image.isFramebufferTexture);
+  const y = invertV ? coordinates.y.oneMinus() : coordinates.y;
+  const node = texture(image, vec2(coordinates.x, y)).setUpdateMatrix(false);
+  return { node, update() { node.value = read(); } };
 }
 
 export function createDisplacedMaterial(source, amount, wireframe, color, flatShading = false) {
-  const height = materialTexture(source, 'source');
-  const paint = color == null ? null : materialTexture(color, 'color');
+  const height = createMaterialTexture(source, { label: 'DisplacedMaterial source' });
+  const paint = color == null ? null : createMaterialTexture(color, { label: 'DisplacedMaterial color' });
   const material = new MeshPhongNodeMaterial({ wireframe: Boolean(wireframe), flatShading });
-  material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.x.mul(amount)));
-  if (paint) material.colorNode = samplerColor(paint, paint.value.format).rgb;
+  material.positionNode = positionLocal.add(normalLocal.normalize().mul(height.node.x.mul(amount)));
+  if (paint) material.colorNode = samplerColor(paint.node, paint.node.value.format).rgb;
   return {
     material,
     update() {
-      height.value = displacementTexture(source, 'source');
-      if (paint) paint.value = displacementTexture(color, 'color');
+      height.update();
+      paint?.update();
     },
   };
 }
