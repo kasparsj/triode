@@ -1,4 +1,5 @@
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { threejsExampleSource } from "../../site/playground-r3f/threejs-source.js";
 
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
 const repo = "https://github.com/kasparsj/triode";
@@ -87,7 +88,7 @@ export function renderExampleCards({ base = "", entries = exampleCatalog, source
   return entries.map((entry) => `
     <article class="sketch-card" data-sketch="${escapeHtml(entry.id)}" data-technique="${escapeHtml(entry.technique)}"${sourceTreeUrl
       ? ` data-source="${escapeHtml(sourceHref(sourceTreeUrl, entry.source))}"`
-      : ""}${entry.reference ? ` data-reference="https://github.com/mrdoob/three.js/blob/r157/examples/${escapeHtml(entry.reference)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
+      : ""}${entry.reference ? ` data-reference="${escapeHtml(threejsExampleSource(entry.reference))}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
       <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}">
         <img alt="" src="${base}${escapeHtml(entry.image)}" width="543" height="411" loading="lazy" decoding="async">
         <h3 id="sketch-title-${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</h3>
