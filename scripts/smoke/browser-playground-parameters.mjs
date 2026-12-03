@@ -384,24 +384,35 @@ async function checkPrecision() {
   const slider = page.getByRole("slider", { name: "Frequency", exact: true });
   assert.equal(await frequency.inputValue(), "11.04");
   assert.equal(await slider.inputValue(), "11");
-  assert.equal((await read()).attempts[0].params.frequency, 11.04);
+  const initial = await read();
+  assert.equal(initial.attempts[0].params.frequency, 11.04);
+  assert.equal(initial.outputs[0].liveParams.frequency, 11.04);
   await frequency.fill("11.13");
   assert.equal(await frequency.inputValue(), "11.13");
   assert.equal(await slider.inputValue(), "11");
   await frequency.press("Tab");
   assert.equal(await frequency.inputValue(), "11.04");
   await waitForFrames();
-  assert.equal((await read()).attempts.length, 1);
+  const unchanged = await read();
+  assert.equal(unchanged.attempts.length, 1);
+  assert.equal(unchanged.outputs[0].liveParams.frequency, 11.04);
   assert.equal(
     new URL(page.url()).searchParams.get("params"),
     '{"frequency":11.04}',
   );
 
   await frequency.fill("11.1");
-  await pending("Frequency");
+  await status("Parameters applied (live)");
   await waitForFrames();
-  assert.equal((await read()).attempts.length, 1);
-  await runBlock("osc(params.frequency");
+  const live = await read();
+  assert.equal(live.attempts.length, 1);
+  assert.equal(live.outputs[0].commit, initial.outputs[0].commit);
+  assert.equal(live.outputs[0].liveParams.frequency, 11.1);
+  assertSamePasses(initial, live);
+  await page.waitForURL(
+    (href) => href.searchParams.get("params") === '{"frequency":11.1}',
+  );
+  await runBlock('osc(liveParam("frequency"');
   await status("Scene committed (2)");
   assert.equal(await slider.inputValue(), "11.1");
   assert.equal((await read()).attempts[1].params.frequency, 11.1);

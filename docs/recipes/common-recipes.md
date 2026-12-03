@@ -4,9 +4,9 @@ In the [Playground](../playground.md), select a preset and change its sliders. S
 
 | Preset                                                                                                           | Starting point                                                                                                                         |
 | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| [Textured Box](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx)                 | Adjust Spin X or Spin Y while the cube keeps rotating. Edit the oscillator and run its scene cue.                                      |
+| [Textured Box](https://kasparsj.github.io/triode/playground/index.html?example=textured-box-jsx)                 | Adjust Frequency, Spin X or Spin Y while the cube keeps rotating. Run the scene cue after editing the oscillator code.                 |
 | [Points Trail](https://kasparsj.github.io/triode/playground/index.html?example=points-trail-jsx)                 | Run the point field after changing Grid. Raise Trail to keep longer traces while the field keeps playing. |
-| [Points Waves](https://kasparsj.github.io/triode/playground/index.html?example=points-waves-jsx)                 | Edit a sine wave and run the scene cue. Pause or resume it with Wave speed. Run after changing Grid side.                              |
+| [Points Waves](https://kasparsj.github.io/triode/playground/index.html?example=points-waves-jsx)                 | Set Wave speed to zero to pause. Edit a sine coefficient and run the scene cue from the same phase and view. Running after a Grid side change starts the new grid at zero phase. |
 | [Torus Pulse](https://kasparsj.github.io/triode/playground/index.html?example=torus-pulse-jsx)                   | Change the spin and pulse as the torus moves. Run after changing its geometry.                                                         |
 | [Scene Texture Bridge](https://kasparsj.github.io/triode/playground/index.html?example=scene-texture-bridge-jsx) | Render a point texture to `o1` and sample it with a mipmapped material on a sphere in `o2`.                                            |
 | [Terrain Displacement](https://kasparsj.github.io/triode/playground/index.html?example=terrain-displacement-jsx) | Paint the plane in `o1` and sculpt its height in `o2`. Replace either cue while the scene in `o0` keeps playing.                       |
@@ -41,9 +41,15 @@ H.osc(5).out(H.o0);
 H.render(H.o0);
 ```
 
+## Audition the Line Loop Thread position signal
+
+1. Open [Line Loop Thread](https://kasparsj.github.io/triode/playground/index.html?example=line-loop-thread-jsx) and let the trail build up.
+2. Change only the final line from `render(o2);` to `render(o1);`. With the caret on that line, press **Alt+Enter** to view the position signal.
+3. Change the line back to `render(o2);` and press **Alt+Enter** again. The loop kept drawing in `o0` and the trail continued to accumulate and fade in `o2` while you viewed `o1`. Switch back promptly to see earlier strokes fade alongside new ones.
+
 ## Layer the Textured Box over yellow noise
 
-Replace the Textured Box cue with this version and run the full buffer. Both spin controls now target the transparent scene in `o1`. The Hydra cue layers that scene over yellow noise in `o0`.
+Replace the Textured Box cue with this version and run the full buffer. Frequency and both spin controls target the transparent scene in `o1`. The Hydra cue layers that scene over yellow noise in `o0`.
 
 ```jsx
 const box = React.createRef();
@@ -53,7 +59,7 @@ renderScene(
   <>
     <mesh ref={box}>
       <boxGeometry />
-      <TriodeMaterial signal={osc(params.frequency, params.sync, params.offset)
+      <TriodeMaterial signal={osc(liveParam("frequency", o1), params.sync, params.offset)
         .rotateDeg(noise(params.noiseScale).mult(45))} />
     </mesh>
     <Spin target={box} x={() => spinX() * 60} y={() => spinY() * 60} />

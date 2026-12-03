@@ -55,7 +55,7 @@ renderScene(
   <>
     <mesh ref={box}>
       <boxGeometry />
-      <TriodeMaterial signal={osc(params.frequency, params.sync, params.offset)
+      <TriodeMaterial signal={osc(liveParam("frequency", o0), params.sync, params.offset)
         .rotateDeg(noise(params.noiseScale).mult(45))} />
     </mesh>
     <Spin target={box} x={() => spinX() * 60} y={() => spinY() * 60} />

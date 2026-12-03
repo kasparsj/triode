@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- A Line Loop Thread recipe for auditioning the position signal while the trail keeps playing.
 - A typed `triode/tsl` entry point that emits GLSL and WGSL fragment functions from built-in signal graphs in Node, with host bindings for controls and history sampling.
 - JavaScript and JSX syntax coloring and fullscreen live coding in the Playground, with a fullscreen source overlay in the Examples viewer.
 - Output-scoped live scalar controls and a pending state for setup values that need a cue Run.
@@ -40,6 +41,8 @@
 - Runtime docs now explicitly define browser-only package execution and non-global mode usage.
 
 ### Fixed
+- Points Waves keeps its phase and viewpoint across compatible formula edits, including at zero Wave speed.
+- Textured Box updates its oscillator as you drag Frequency while the scene keeps playing.
 - Dynamic Instancing now holds the current Suzanne lattice pose at zero rotation speed and resumes from that pose when the speed increases.
 - Restore the Playground trails in Line Loop Thread and Dots Storm, and restore the standalone gallery compositions for Terrain Displacement and Instanced Columns.
 - Restored the sketch color, vector, matrix and coordinate helpers.
