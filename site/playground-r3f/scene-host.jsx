@@ -22,10 +22,10 @@ import { createCueParameters, prepareComponentParameters, readComponentParameter
 import { applyMotion } from './cue-motion.js';
 import { createCuePointer } from './cue-pointer.js';
 import { circleChildren, createInstanceWriter, placeChildren, stackChildren } from './cue-layout.js';
-import { createParticleLinks } from './particle-links.jsx';
+import { createParticleLinks } from './components/particle-links.jsx';
 import { createSuzanneAsset } from './suzanne-asset.js';
-import { createTerrainSurface } from './terrain-surface.jsx';
-import { columnFieldControls, createColumnField, measureColumnField, requireColumnFieldName } from './column-field.jsx';
+import { createTerrainSurface } from './components/terrain-surface.jsx';
+import { columnFieldControls, createColumnField, measureColumnField, requireColumnFieldName } from './components/column-field.jsx';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 import { connectWalkCamera } from './walk-camera.js';
 import { pointsWaves } from './threejs/points-waves.js';

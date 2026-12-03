@@ -186,6 +186,12 @@ const docPages = [
     group: "api",
   },
   {
+    source: "docs/api/materials.md",
+    output: "docs/api/materials.html",
+    label: "Core Materials",
+    group: "api",
+  },
+  {
     source: "docs/reference/parameter-reference.md",
     output: "docs/reference/parameter-reference.html",
     label: "Parameter Reference",
@@ -272,6 +278,12 @@ const docPages = [
     source: "docs/reference/index.md",
     output: "docs/reference/index.html",
     label: "Reference Index",
+    group: "reference",
+  },
+  {
+    source: "docs/reference/playground-components.md",
+    output: "docs/reference/playground-components.html",
+    label: "Playground Components",
     group: "reference",
   },
   {
@@ -448,7 +460,7 @@ const resolveMarkdownHref = (
     const stat = fssync.statSync(absoluteTarget);
     const mode = stat.isDirectory() ? "tree" : "blob";
     return appendHash(
-      `${githubRepoUrl}/${mode}/main/${normalizedTarget}`,
+      `${githubRepoUrl}/${mode}/${buildMetadata.gitSha || "main"}/${normalizedTarget}`,
       hash,
     );
   }

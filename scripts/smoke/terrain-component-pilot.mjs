@@ -96,7 +96,7 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
     await preview.waitFor();
     const galleryBackend = await preview.evaluate((canvas) => window.terrainPreviewBackends.get(canvas));
     assert.match(await gallery.getByRole("link", { name: "View source" }).getAttribute("href"),
-      /\/site\/playground-r3f\/terrain-surface\.jsx$/);
+      /\/site\/playground-r3f\/components\/terrain-surface\.jsx$/);
     const [page] = await Promise.all([
       context.waitForEvent("page"),
       gallery.getByRole("link", { name: "Open in Playground" }).click(),
