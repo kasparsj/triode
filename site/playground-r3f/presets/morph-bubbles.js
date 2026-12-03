@@ -21,20 +21,20 @@ const historySize = 40;
 const historyStride = 2;
 const rings = 23;
 const sides = 10;
-const skinAspect = 0.40;
 const verticesPerSkin = rings * sides;
-// Each profile places a different lobe and fold along normalized arc length.
+// Pigment windows sit at different distances along the trail.
 const profiles = [
-  { front: 0.23, back: 0.63, breadth: 0.74, fold: 0.43 },
-  { front: 0.33, back: 0.72, breadth: 0.55, fold: 0.53 },
-  { front: 0.19, back: 0.58, breadth: 0.94, fold: 0.34 },
+  { back: 0.63, fold: 0.43 },
+  { back: 0.72, fold: 0.53 },
+  { back: 0.58, fold: 0.34 },
 ];
-const up = new THREE.Vector3(0, 1, 0);
-const across = new THREE.Vector3(1, 0, 0);
 const clamp = THREE.MathUtils.clamp;
 const stage = 0xfdfdfd;
 function growth(age) {
   return Math.min(1, age / 0.19) * Math.min(1, (1 - age) / 0.23);
+}
+function beadScale(particle, age) {
+  return 0.012 + particle.radius * growth(age);
 }
 function lobe(u, center, width) {
   const falloff = Math.max(0, 1 - ((u - center) / width) ** 2);
@@ -53,12 +53,12 @@ function makeParticle(i, group, { origin, drift, radius, skinScale, stagger }) {
     stagger,
     radius,
     skinScale,
-    history: Array.from({ length: historySize }, () => new THREE.Vector3()),
+    history: Array.from({ length: historySize }, () => ({
+      x: 0, y: 0, z: 0, scale: 0, age: 0,
+    })),
     newest: 0,
     size: 0,
     stride: 0,
-    headTangent: new THREE.Vector3(),
-    headNormal: new THREE.Vector3(),
   };
 }
 function random(particle) {
@@ -104,6 +104,14 @@ function makeParticles() {
   });
   return particles;
 }
+function saveSample(sample, particle) {
+  const { x, y, z } = particle.position;
+  sample.x = x;
+  sample.y = y;
+  sample.z = z;
+  sample.age = particle.age / particle.lifetime;
+  sample.scale = beadScale(particle, sample.age);
+}
 function spawn(particle) {
   particle.position.copy(particle.origin);
   particle.velocity.set(0, 0.8, 0);
@@ -115,8 +123,7 @@ function spawn(particle) {
   particle.newest = 0;
   particle.size = 1;
   particle.stride = 0;
-  particle.history[0].copy(particle.position);
-  particle.headTangent.set(0, 0, 0);
+  saveSample(particle.history[0], particle);
 }
 function advance(particle, turbulence, time) {
   particle.age += step;
@@ -143,7 +150,7 @@ function advance(particle, turbulence, time) {
   if (++particle.stride === historyStride) {
     particle.stride = 0;
     particle.newest = (particle.newest + 1) % historySize;
-    particle.history[particle.newest].copy(p);
+    saveSample(particle.history[particle.newest], particle);
     particle.size = Math.min(historySize, particle.size + 1);
   }
 }
@@ -151,6 +158,7 @@ function createSkin() {
   const positions = new THREE.BufferAttribute(new Float32Array(count * verticesPerSkin * 3), 3);
   const normals = new THREE.BufferAttribute(new Float32Array(positions.array.length), 3);
   const accents = new THREE.BufferAttribute(new Float32Array(count * verticesPerSkin * 2), 2);
+  const ages = new THREE.BufferAttribute(new Float32Array(count * verticesPerSkin), 1);
   const indices = new Uint16Array(count * (rings - 1) * sides * 6);
   let index = 0;
   for (let id = 0; id < count; id++) {
@@ -168,6 +176,7 @@ function createSkin() {
   geometry.setAttribute("position", positions.setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute("normal", normals.setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute("skinAccents", accents.setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute("skinAge", ages.setUsage(THREE.DynamicDrawUsage));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   return geometry;
 }
@@ -175,87 +184,74 @@ function makeSkinWriter(geometry) {
   const positions = geometry.getAttribute("position");
   const normals = geometry.getAttribute("normal");
   const accents = geometry.getAttribute("skinAccents");
+  const ages = geometry.getAttribute("skinAge");
   const points = Array.from({ length: rings }, () => new THREE.Vector3());
   const radii = new Float32Array(rings);
+  const sampledAges = new Float32Array(rings);
   const distances = new Float32Array(historySize + 1);
+  const head = { x: 0, y: 0, z: 0, scale: 0, age: 0 };
   const circle = Array.from({ length: sides }, (_, i) => {
     const angle = 2 * Math.PI * i / sides;
     return [Math.cos(angle), Math.sin(angle)];
   });
-  const tangent = new THREE.Vector3();
-  const previous = new THREE.Vector3();
+  const longitudinal = new THREE.Vector3();
   const normal = new THREE.Vector3();
-  const binormal = new THREE.Vector3();
-  const radial = new THREE.Vector3();
-  const bend = new THREE.Vector3();
-  const transport = new THREE.Quaternion();
   function write(particle, id, skinWidth) {
-    const history = (i) => i === 0 ? particle.position
+    saveSample(head, particle);
+    const history = (i) => i === 0 ? head
       : particle.history[(particle.newest - i + 1 + historySize) % historySize];
     const { length } = resamplePolyline(particle.size + 1, history, points, distances);
+    const start = id * verticesPerSkin;
     if (length < 0.001) {
-      // Collapse this slot until the new life has a measurable trail.
-      const { x, y, z } = particle.position;
-      for (let i = id * verticesPerSkin; i < (id + 1) * verticesPerSkin; i++) {
-        positions.setXYZ(i, x, y, z);
+      // No previous life contributes vertices or attributes to this slot.
+      for (let i = start; i < start + verticesPerSkin; i++) {
+        positions.setXYZ(i, head.x, head.y, head.z);
         normals.setXYZ(i, 0, 1, 0);
         accents.setXY(i, 0, 0);
+        ages.setX(i, 0);
       }
       return;
     }
-    const life = growth(particle.age / particle.lifetime);
-    const maturity = Math.min(1, length / 0.45) * particle.skinScale;
-    const profile = particle.profile;
+    const lastRing = rings - 1;
+    const maturity = Math.min(1, length / 0.45);
+    let segment = 1;
     for (let ring = 0; ring < rings; ring++) {
-      const u = ring / (rings - 1);
-      const shoulder = 0.12 * (1 - u) ** 1.5;
-      const lobes = 0.70 * lobe(u, profile.front, 0.29)
-        + profile.breadth * 0.53 * lobe(u, profile.back, 0.28);
-      radii[ring] = Math.max(0.001, skinWidth * life * maturity * (shoulder + lobes));
+      const u = ring / lastRing;
+      const target = length * ring / lastRing;
+      while (segment < particle.size && distances[segment] < target) segment++;
+      const span = distances[segment] - distances[segment - 1];
+      const t = span > 0 ? (target - distances[segment - 1]) / span : 0;
+      const a = history(segment - 1);
+      const b = history(segment);
+      const scale = THREE.MathUtils.lerp(a.scale, b.scale, t);
+      sampledAges[ring] = ring === lastRing ? history(particle.size).age : THREE.MathUtils.lerp(a.age, b.age, t);
+      // The product of normalized distances closes both ends of a YZ section sweep.
+      radii[ring] = 9 * u * (1 - u) * scale * skinWidth * maturity;
     }
-    previous.copy(particle.headTangent);
-    normal.copy(particle.headNormal);
+    const { profile } = particle;
     for (let ring = 0; ring < rings; ring++) {
       const before = Math.max(0, ring - 1);
-      const after = Math.min(rings - 1, ring + 1);
-      tangent.subVectors(points[after], points[before]);
-      const span = tangent.length();
-      if (span > 1e-6) tangent.multiplyScalar(1 / span);
-      else if (previous.lengthSq()) tangent.copy(previous);
-      else tangent.copy(up);
-      // Transport the last frame in time at the head, then along this skin.
-      if (previous.lengthSq()) normal.applyQuaternion(transport.setFromUnitVectors(previous, tangent));
-      else normal.crossVectors(tangent, Math.abs(tangent.y) > 0.9 ? across : up);
-      binormal.crossVectors(tangent, normal).normalize();
-      normal.crossVectors(binormal, tangent).normalize();
-      previous.copy(tangent);
-      if (ring === 0) {
-        particle.headTangent.copy(tangent);
-        particle.headNormal.copy(normal);
-      }
-      const slope = span > 1e-6 ? (radii[after] - radii[before]) / span : 0;
+      const after = Math.min(lastRing, ring + 1);
+      longitudinal.subVectors(points[after], points[before]);
+      const { x: dx, y: dy, z: dz } = longitudinal;
+      const dr = radii[after] - radii[before];
+      // Near a grazing sweep the derivative cross product approaches zero
+      // or changes winding. Regularize it toward the outward section normal.
+      const outward = dx * dx + Math.max(1e-12, 0.22 * longitudinal.lengthSq());
       const center = points[ring];
-      const u = ring / (rings - 1);
-      // The second difference points toward the inside of the bend. The
-      // seeded window confines its pigment to a short section near a waist.
-      bend.copy(points[before]).add(points[after]).addScaledVector(center, -2);
-      bend.addScaledVector(tangent, -bend.dot(tangent));
-      const bendStrength = clamp(bend.length() * 3 / Math.max(span, 1e-6), 0, 1);
-      bend.normalize();
-      const fold = lobe(u, profile.fold, 0.16) * particle.pigment * life * maturity;
+      const u = ring / lastRing;
+      const age = sampledAges[ring];
+      const fold = lobe(u, profile.fold, 0.18) * particle.pigment * growth(age) * maturity * particle.skinScale;
       const crest = particle.blueCrest ? lobe(u, profile.back, 0.21) : 0;
       for (let side = 0; side < sides; side++) {
-        const [x, y] = circle[side];
-        radial.copy(normal).multiplyScalar(x).addScaledVector(binormal, y * skinAspect);
-        const vertex = id * verticesPerSkin + ring * sides + side;
+        const [y, z] = circle[side];
+        const vertex = start + ring * sides + side;
         const r = radii[ring];
-        positions.setXYZ(vertex, center.x + r * radial.x, center.y + r * radial.y, center.z + r * radial.z);
-        const inner = clamp(radial.dot(bend) * 1.8, 0, 1);
-        accents.setXY(vertex, fold * (0.63 + 0.37 * inner) * (0.82 + 0.18 * bendStrength), crest);
-        // The gradient of an ellipse scales inversely with its semi-axes.
-        radial.copy(normal).multiplyScalar(x).addScaledVector(binormal, y / skinAspect)
-          .addScaledVector(tangent, -slope).normalize();
-        normals.setXYZ(vertex, radial.x, radial.y, radial.z);
+        positions.setXYZ(vertex, center.x, center.y + r * y, center.z + r * z);
+        normal.set(-dx * (dy * y + dz * z + dr), outward * y, outward * z).normalize();
+        normals.setXYZ(vertex, normal.x, normal.y, normal.z);
+        accents.setXY(vertex, fold * (0.82 + 0.18 * y), crest);
+        ages.setX(vertex, age);
       }
     }
   }
@@ -264,6 +260,7 @@ function makeSkinWriter(geometry) {
     positions.needsUpdate = true;
     normals.needsUpdate = true;
     accents.needsUpdate = true;
+    ages.needsUpdate = true;
   };
 }
 // Both scene outputs read one simulation and the same orbit. Only the bead
@@ -296,7 +293,7 @@ function Beads() {
       writeInstances(heads.current, count, (instance, i) => {
         const particle = particles[i];
         instance.position.copy(particle.position);
-        instance.scale.setScalar(0.012 + particle.radius * growth(particle.age / particle.lifetime));
+        instance.scale.setScalar(beadScale(particle, particle.age / particle.lifetime));
       });
     }
     const skinWidth = width();
