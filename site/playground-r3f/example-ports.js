@@ -231,51 +231,39 @@ src(o1).out(o0);
 
 render(o0);
 `),
-  port('instanced-columns', `
+  {
+    id: 'instanced-columns-jsx',
+    label: 'Instanced Columns',
+    params: [
+      { name: 'freq', label: 'Texture Freq', min: 1, max: 20, step: 0.1, value: 8 },
+      { name: 'heightRule', label: 'Height rule', min: 0, max: 2, step: 1, value: 2,
+        options: [{ value: 0, label: 'Oscillator columns' }, { value: 1, label: 'City' },
+          { value: 2, label: 'Shaded landscape' }] },
+    ],
+    code: `
 const city = params.heightRule === 1;
 const shaded = params.heightRule === 2;
-const count = Math.floor(params.count);
-const capacity = 2 ** Math.ceil(Math.log2(count));
-const grid = city ? Math.sqrt(count) : Math.ceil(Math.sqrt(count));
-const rows = Math.ceil(count / grid);
-const unit = city ? 0.02 : 1;
-const spacing = city ? unit : Math.max(params.width, params.depth) * 1.4;
-const fieldWidth = grid * params.width;
-const fieldDepth = rows * params.depth;
+const field = { name: "Columns", layout: shaded ? "centered" : city ? "fractional" : "spaced" };
+const { fieldWidth, fieldDepth } = columnFieldLayout(field, o0);
 const zoom = Math.min(1.15, 3.6 / Math.max(fieldWidth, fieldDepth));
 const eye = Math.max(3, (Math.hypot(fieldWidth, fieldDepth) / 2 + 2) / Math.sqrt(3));
-function cityHeight(x, z) {
-  const simplex = noiseUtil.get2(x, z, -2, 5, 1);
-  const yellow = noiseUtil.get2(x, z, 0, 20, 0.5, noiseUtil.YELLOW);
-  return simplex < 0 ? yellow : simplex;
-}
 const valley = new THREE.Color(0x398bd3);
 const hills = new THREE.Color(0x68ebc1);
 const cliffs = new THREE.Color(0xaa80e5);
 const peaks = new THREE.Color(0xffd791);
 const color = new THREE.Color();
-function poseColumn(column, i, mesh) {
-  const x = i % grid;
-  const z = Math.floor(i / grid);
-  if (shaded) {
-    const low = noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale);
-    const rise = low < 0
-      ? noiseUtil.get2(x, z, 0, params.heightMax * 4, params.noiseScale / 2, noiseUtil.YELLOW)
-      : low;
-    const height = rise * 0.02;
-    column.scale.set(1, height, 1);
-    column.position.set((x - (grid - 1) / 2) * params.width, height / 2,
-      (z - (rows - 1) / 2) * params.depth);
-    const blend = THREE.MathUtils.clamp(rise / Math.max(1, params.heightMax), 0, 1);
-    if (low < 0) color.lerpColors(cliffs, peaks, blend * 0.7);
-    else color.lerpColors(valley, hills, blend);
-    mesh.setColorAt(i, color);
-    return;
+function sample(x, z, { heightMin, heightMax, noiseScale }) {
+  if (city) {
+    const low = noiseUtil.get2(x, z, -2, 5, 1);
+    return low < 0 ? noiseUtil.get2(x, z, 0, 20, 0.5, noiseUtil.YELLOW) : low;
   }
-  const height = city ? cityHeight(x, z)
-    : noiseUtil.get2(x, z, params.heightMin, params.heightMax, params.noiseScale, noiseUtil.YELLOW);
-  column.position.set((x - grid / 2) * spacing, height * unit / 2, (z - grid / 2) * spacing);
-  column.scale.set(1, height, 1);
+  if (!shaded) return noiseUtil.get2(x, z, heightMin, heightMax, noiseScale, noiseUtil.YELLOW);
+  const low = noiseUtil.get2(x, z, heightMin, heightMax, noiseScale);
+  const rise = low < 0 ? noiseUtil.get2(x, z, 0, heightMax * 4, noiseScale / 2, noiseUtil.YELLOW) : low;
+  const blend = THREE.MathUtils.clamp(rise / Math.max(1, heightMax), 0, 1);
+  if (low < 0) color.lerpColors(cliffs, peaks, blend * 0.7);
+  else color.lerpColors(valley, hills, blend);
+  return { height: rise * 0.02, color };
 }
 renderScene(
   <>
@@ -285,12 +273,10 @@ renderScene(
       <directionalLight position={[1, 1, 0]} intensity={2} />
     </>}
     {city && <>${lighting}</>}
-    <Instances count={count} capacity={capacity} pose={poseColumn}>
-      <boxGeometry args={city ? [unit, unit, unit] : [params.width, 1, params.depth]} />
-      {city && <meshLambertMaterial color={[0.5, 0.5, 0.5]} />}
-      {shaded && <meshLambertMaterial />}
-      {!city && !shaded && <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />}
-    </Instances>
+    <ColumnField {...field} sample={sample}>
+      {city ? <meshLambertMaterial color={[0.5, 0.5, 0.5]} />
+        : shaded ? <meshLambertMaterial /> : <TriodeMaterial signal={osc(params.freq, 0.08, 0.5)} />}
+    </ColumnField>
   </>,
   o0,
   shaded ? { cameraPosition: [eye, eye, eye], orthographic: true, cameraZoom: zoom, controls: true }
@@ -298,15 +284,41 @@ renderScene(
 );
 
 render(o0);
-`, {
-    count: { max: 50000, value: 50000 },
-    heightMin: { label: 'Low Field Min', min: -5, max: 0, value: -2 },
-    heightMax: { value: 5 },
-    noiseScale: { value: 1 },
-    width: { value: 0.02 },
-    depth: { value: 0.02 },
-  }, [{ name: 'heightRule', label: 'Height rule', min: 0, max: 2, step: 1, value: 2,
-    options: [{ value: 0, label: 'Oscillator columns' }, { value: 1, label: 'City' }, { value: 2, label: 'Shaded landscape' }] }]),
+`,
+  },
+  {
+    id: 'column-field-rehearsal-jsx',
+    label: 'Column Field Rehearsal',
+    params: [],
+    retireOnPresetSwitch: true,
+    code: `// Ridge · left field
+renderScene(<>
+  <hemisphereLight args={[0xf0f0ff, 0x9eaaca, 1.3]} />
+  <directionalLight position={[1, 1, 0]} intensity={2} />
+  <ColumnField name="Ridge" position={[-0.9, 0, 0]}
+    defaults={{ count: 400, width: 0.06, depth: 0.06 }}
+    sample={(x, z, { heightMin, heightMax, noiseScale }) =>
+      0.08 * Math.max(0.5, noiseUtil.get2(x, z, heightMin, heightMax, noiseScale))}>
+    <meshLambertMaterial color={0x68ebc1} />
+  </ColumnField>
+</>, o1, { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.62, orthographic: true });
+
+// Towers · right field with a Hydra surface
+renderScene(
+  <ColumnField name="Towers" position={[0.9, 0, 0]}
+    defaults={{ count: 900, width: 0.04, depth: 0.04 }}
+    sample={(x, z, { heightMin, heightMax, noiseScale }) =>
+      0.1 * Math.max(0.5, noiseUtil.get2(x, z, heightMin, heightMax, noiseScale, noiseUtil.YELLOW))}>
+    <TriodeMaterial signal={osc(8, 0.08, 0.5)} />
+  </ColumnField>,
+  o2, { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.62, orthographic: true },
+);
+
+// Compose · Hydra layers both scenes
+solid(0.085, 0.095, 0.14).layer(src(o1)).layer(src(o2)).out(o0);
+render(o0);
+`,
+  },
   {
     id: 'stack-circle-jsx',
     label: 'Stack and Circle',

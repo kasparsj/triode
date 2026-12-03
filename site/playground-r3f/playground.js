@@ -12,6 +12,7 @@ import { threejsExampleSource } from "./threejs-source.js";
 const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
 const terrainPilotId = "terrain-component-pilot-jsx";
 const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx", terrainPilotId]);
+const retainedCueExamples = new Set([terrainPilotId, "column-field-rehearsal-jsx"]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...editorExamples, ...archivedExamples];
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -537,20 +538,21 @@ function syncComponentControls() {
   const next = host.componentControls(parameterScope);
   const previous = state.componentControls;
   const changed = next.length !== previous.length || next.some((param, i) => param.name !== previous[i].name);
+  const previousDefaults = new Map(previous.map(({ name, value }) => [name, value]));
+  const defaultsChanged = next.some(({ name, value }) =>
+    previousDefaults.has(name) && !isSameNumber(value, previousDefaults.get(name)));
   const overrideCount = parameterScope.componentOverrides.size;
   const consumedOverrides = overrideCount !== parameterScope.componentOverrideCount;
-  if (consumedOverrides) {
-    parameterScope.componentOverrideCount = overrideCount;
-    state.rawParams = null;
-  }
+  if (consumedOverrides) parameterScope.componentOverrideCount = overrideCount;
+  if (consumedOverrides || defaultsChanged) state.rawParams = null;
+  state.componentControls = next;
   if (changed) {
     const names = new Set(next.map(param => param.name));
     for (const { name } of previous) if (!names.has(name)) delete state.values[name];
     for (const { name, selectedValue } of next) state.values[name] ??= selectedValue;
-    state.componentControls = next;
     renderControls();
   }
-  if (changed || consumedOverrides) queueShareSync();
+  if (changed || consumedOverrides || defaultsChanged) queueShareSync();
 }
 
 const loadExample = (exampleId, options = {}) => {
@@ -565,7 +567,7 @@ const loadExample = (exampleId, options = {}) => {
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : defaultExample);
-  for (const lease of parameterScope?.pilotCues ?? []) lease.cancel();
+  for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
   revision++;
   state.explicitCode = hasCodeOverride;
   state.reviewBeforeRun = reviewBeforeRun;
@@ -576,8 +578,8 @@ const loadExample = (exampleId, options = {}) => {
   state.componentControls = [];
   applyParamOverrides(paramOverrides);
   const componentOverrides = readComponentOverrides(paramOverrides);
-  const pilotCues = nextExample.id === terrainPilotId ? new Set() : undefined;
-  parameterScope = { values: state.values, initial: currentParams(), pilotCues,
+  const retainedCues = retainedCueExamples.has(nextExample.id) ? new Set() : undefined;
+  parameterScope = { values: state.values, initial: currentParams(), retainedCues,
     componentOverrides, componentOverrideCount: componentOverrides.size };
   els.code.value = hasCodeOverride
     ? codeOverride
@@ -669,7 +671,7 @@ async function runSketch(gesture) {
   const preset = editorExamples.includes(example) ? example : undefined;
   const wholeSource = range[0] === 0 && range[1] === source.length;
   const isPreset = preset && wholeSource && source === preset.code.trimStart();
-  const { pilotCues } = paramOwner;
+  const { retainedCues } = paramOwner;
   let lease;
   clearError();
   setStatus("Preparing cue");
@@ -679,13 +681,13 @@ async function runSketch(gesture) {
     const destinations = cueDestinations(source, range, gesture);
     let presetDestinations = [];
     if (isPreset) presetDestinations = [...destinations];
-    else if (preset && (wholeSource || pilotCues)) {
-      // The pilot's independent cues keep ownership of their stock destinations.
+    else if (preset && (wholeSource || retainedCues)) {
+      // Independent cues keep ownership of their stock destinations.
       const stockSource = preset.code.trimStart();
       presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
     lease = host.admit(destinations);
-    pilotCues?.add(lease);
+    retainedCues?.add(lease);
     const plan = cueParameterFootprints(source, range, destinations);
     const compiled = compileCue(source, range, gesture, plan);
     const recordKey = (site, key) => {
@@ -703,7 +705,7 @@ async function runSketch(gesture) {
     };
     const id = await host.run(lease, (scope) =>
       evaluate(Object.assign(scope, { params: values, [plan.recorder]: recordKey }), "(async () => {\n" + compiled + "\n})()"),
-    { preset, presetDestinations, replacePreset: isPreset, keepPreset: Boolean(pilotCues), params, paramScope: paramOwner,
+    { preset, presetDestinations, replacePreset: isPreset, keepPreset: Boolean(retainedCues), params, paramScope: paramOwner,
       paramFootprints: plan.footprints, paramReads: reads, computedParamReads, draftEntry: entry,
       resetTrailHistory: isPreset && trailHistoryExamples.has(example.id) });
     syncComponentControls();
@@ -714,7 +716,7 @@ async function runSketch(gesture) {
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision);
   } finally {
-    pilotCues?.delete(lease);
+    retainedCues?.delete(lease);
   }
 }
 
