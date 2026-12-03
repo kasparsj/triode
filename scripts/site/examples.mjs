@@ -15,6 +15,7 @@ const entries = [
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
   ["points-trail-jsx", "Points", "Draw a field of moving cyan-to-violet points with feedback trails."],
   ["terrain-displacement-jsx", "Textures", "Use dots to color a plane and noise to shape its relief.", "tex-map.js"],
+  ["terrain-component-pilot-jsx", "Textures", "Wire two terrain surfaces to shared Hydra inputs and feed the scene back into Hydra."],
   ["orbit-cluster-jsx", "Geometry", "Arrange lit spheres in a rotating cluster."],
   ["instanced-columns-jsx", "Geometry", "Use two noise fields to create a landscape of shaded instanced columns.", "box-instanced-grid.js"],
   ["stack-circle-jsx", "Geometry", "Stack unequal shapes by height or place them around a circle.", "cmp-stack.js"],
@@ -51,11 +52,12 @@ const entries = [
 export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
   const { label, reference, referenceCredit } = presets.get(id) ?? {};
   if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
-  const source = reference
+  let source = reference
     ? `site/playground-r3f/threejs/${id.slice(0, -4)}.js`
     : id === "feedback-kaleid"
       ? "site/playground/examples.js"
       : "site/playground-r3f/example-ports.js";
+  if (id === "terrain-component-pilot-jsx") source = "site/playground-r3f/terrain-surface.jsx";
   return {
     id, label, technique, description, archive, source, reference, referenceCredit,
     kind: id === "feedback-kaleid" ? "Hydra" : "JSX",

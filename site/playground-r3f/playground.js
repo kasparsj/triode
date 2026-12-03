@@ -5,11 +5,13 @@ import { createSceneHost } from "./scene-host.jsx";
 import { compileCue, cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
 import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
+import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
 import { threejsExampleSource } from "./threejs-source.js";
 
 const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
-const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]);
+const terrainPilotId = "terrain-component-pilot-jsx";
+const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx", terrainPilotId]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...editorExamples, ...archivedExamples];
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -78,6 +80,7 @@ const state = {
   rawCode: null,
   selectedExample: defaultExample,
   values: {},
+  componentControls: [],
   shareStatusTimeoutId: null,
   explicitCode: false,
   reviewBeforeRun: false,
@@ -192,13 +195,13 @@ const applyParamOverrides = (overrides) => {
 };
 
 const collectParamOverrides = () => {
-  const overrides = {};
-  state.selectedExample.params.forEach((param) => {
+  const overrides = Object.fromEntries(parameterScope?.componentOverrides ?? []);
+  for (const param of [...state.selectedExample.params, ...state.componentControls]) {
     const value = asNumber(state.values[param.name]);
     if (!isSameNumber(value, param.value)) {
       overrides[param.name] = value;
     }
-  });
+  }
   return overrides;
 };
 
@@ -411,10 +414,19 @@ const createControl = (param) => {
   const wrapper = document.createElement("div");
   wrapper.className = "param-row";
   wrapper.dataset.parameter = param.name;
+  wrapper.dataset.parameterLabel = param.instance ? param.instance + " " + param.label : param.label;
+  if (param.control) wrapper.dataset.control = param.control;
 
   const label = document.createElement("label");
-  label.textContent = param.label;
+  const labelText = param.label + (param.unit ? " (" + param.unit + ")" : "");
+  label.textContent = labelText;
   label.htmlFor = `param-${param.name}`;
+  if (param.control) {
+    const mode = document.createElement("span");
+    mode.className = "param-mode";
+    mode.textContent = param.live ? " · Live" : " · Requires Run";
+    label.append(mode);
+  }
 
   const setValue = (value) => {
     if (!Number.isFinite(value) || value < param.min || value > param.max ||
@@ -452,7 +464,7 @@ const createControl = (param) => {
 
   const number = document.createElement("input");
   number.type = "number";
-  number.setAttribute("aria-label", param.label + " value");
+  number.setAttribute("aria-label", labelText + " value");
   number.min = String(param.min);
   number.max = String(param.max);
   number.step = String(param.step);
@@ -493,7 +505,53 @@ const renderControls = () => {
   state.selectedExample.params.forEach((param) => {
     els.controls.appendChild(createControl(param));
   });
+  const instances = new Map();
+  for (const param of state.componentControls) {
+    if (!instances.has(param.identity)) {
+      const fieldset = document.createElement("fieldset");
+      fieldset.className = "params-component";
+      fieldset.dataset.component = param.instance;
+      const legend = document.createElement("legend");
+      legend.textContent = `${param.instance} · ${param.output}`;
+      fieldset.append(legend);
+      els.controls.append(fieldset);
+      instances.set(param.identity, { fieldset, groups: new Map() });
+    }
+    const { fieldset, groups } = instances.get(param.identity);
+    if (!groups.has(param.group)) {
+      const group = document.createElement("div");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", param.group);
+      const title = document.createElement("div");
+      title.className = "params-component-group";
+      title.textContent = param.group;
+      group.append(title);
+      fieldset.append(group);
+      groups.set(param.group, group);
+    }
+    groups.get(param.group).append(createControl(param));
+  }
 };
+
+function syncComponentControls() {
+  const next = host.componentControls(parameterScope);
+  const previous = state.componentControls;
+  const changed = next.length !== previous.length || next.some((param, i) => param.name !== previous[i].name);
+  const overrideCount = parameterScope.componentOverrides.size;
+  const consumedOverrides = overrideCount !== parameterScope.componentOverrideCount;
+  if (consumedOverrides) {
+    parameterScope.componentOverrideCount = overrideCount;
+    state.rawParams = null;
+  }
+  if (changed) {
+    const names = new Set(next.map(param => param.name));
+    for (const { name } of previous) if (!names.has(name)) delete state.values[name];
+    for (const { name, selectedValue } of next) state.values[name] ??= selectedValue;
+    state.componentControls = next;
+    renderControls();
+  }
+  if (changed || consumedOverrides) queueShareSync();
+}
 
 const loadExample = (exampleId, options = {}) => {
   const {
@@ -507,6 +565,7 @@ const loadExample = (exampleId, options = {}) => {
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : defaultExample);
+  for (const lease of parameterScope?.pilotCues ?? []) lease.cancel();
   revision++;
   state.explicitCode = hasCodeOverride;
   state.reviewBeforeRun = reviewBeforeRun;
@@ -514,8 +573,12 @@ const loadExample = (exampleId, options = {}) => {
   state.rawParams = rawParams;
   state.selectedExample = nextExample;
   state.values = toParamState(nextExample);
+  state.componentControls = [];
   applyParamOverrides(paramOverrides);
-  parameterScope = { values: state.values, initial: currentParams() };
+  const componentOverrides = readComponentOverrides(paramOverrides);
+  const pilotCues = nextExample.id === terrainPilotId ? new Set() : undefined;
+  parameterScope = { values: state.values, initial: currentParams(), pilotCues,
+    componentOverrides, componentOverrideCount: componentOverrides.size };
   els.code.value = hasCodeOverride
     ? codeOverride
     : nextExample.code.trimStart();
@@ -579,7 +642,7 @@ function updateParameterStatus() {
     const status = rendererReady ? host?.parameterStatus(parameterScope, name) : undefined;
     const untracked = isSameNumber(parameterScope.initial[name], state.values[name]) ? "applied" : "pending";
     row.dataset.parameterState = status ?? untracked;
-    if (row.dataset.parameterState === "pending") pending.push(row.querySelector("label").textContent);
+    if (row.dataset.parameterState === "pending") pending.push(row.dataset.parameterLabel);
   }
   parameterStatus.textContent = pending.length ? `Parameters pending. Run to apply ${pending.join(", ")}.` : "";
 }
@@ -606,6 +669,8 @@ async function runSketch(gesture) {
   const preset = editorExamples.includes(example) ? example : undefined;
   const wholeSource = range[0] === 0 && range[1] === source.length;
   const isPreset = preset && wholeSource && source === preset.code.trimStart();
+  const { pilotCues } = paramOwner;
+  let lease;
   clearError();
   setStatus("Preparing cue");
   els.status.dataset.sourceRevision = sourceRevision;
@@ -614,12 +679,13 @@ async function runSketch(gesture) {
     const destinations = cueDestinations(source, range, gesture);
     let presetDestinations = [];
     if (isPreset) presetDestinations = [...destinations];
-    else if (preset && wholeSource) {
-      // An edited full cue can own the preset's outputs. Extra outputs remain independent.
+    else if (preset && (wholeSource || pilotCues)) {
+      // The pilot's independent cues keep ownership of their stock destinations.
       const stockSource = preset.code.trimStart();
       presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
-    const lease = host.admit(destinations);
+    lease = host.admit(destinations);
+    pilotCues?.add(lease);
     const plan = cueParameterFootprints(source, range, destinations);
     const compiled = compileCue(source, range, gesture, plan);
     const recordKey = (site, key) => {
@@ -637,15 +703,18 @@ async function runSketch(gesture) {
     };
     const id = await host.run(lease, (scope) =>
       evaluate(Object.assign(scope, { params: values, [plan.recorder]: recordKey }), "(async () => {\n" + compiled + "\n})()"),
-    { preset, presetDestinations, replacePreset: isPreset, params, paramScope: paramOwner,
+    { preset, presetDestinations, replacePreset: isPreset, keepPreset: Boolean(pilotCues), params, paramScope: paramOwner,
       paramFootprints: plan.footprints, paramReads: reads, computedParamReads, draftEntry: entry,
       resetTrailHistory: isPreset && trailHistoryExamples.has(example.id) });
+    syncComponentControls();
     updateParameterStatus();
     if (attempt !== invocation) return;
     hasWorkingOutput = true;
     setStatus("Scene committed (" + id + ")");
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision);
+  } finally {
+    pilotCues?.delete(lease);
   }
 }
 
@@ -739,6 +808,7 @@ async function initialize() {
         clearError();
         setStatus("Scene cleared (" + id + ")");
       }
+      syncComponentControls();
       updateParameterStatus();
     } catch (error) {
       if (attempt === invocation) report(error);

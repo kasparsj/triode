@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- A Terrain Component Pilot that gives two reusable terrain surfaces independent controls and routes their shared Hydra inputs through one JSX scene into feedback.
 - A Line Loop Thread recipe for auditioning the position signal while the trail keeps playing.
 - A typed `triode/tsl` entry point that emits GLSL and WGSL fragment functions from built-in signal graphs in Node, with host bindings for controls and history sampling.
 - JavaScript and JSX syntax coloring and fullscreen live coding in the Playground, with a fullscreen source overlay in the Examples viewer.

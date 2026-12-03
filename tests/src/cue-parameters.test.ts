@@ -1,8 +1,107 @@
 import { describe, expect, it } from 'vitest';
-import { createCueParameters } from '../../site/playground-r3f/cue-parameters.js';
+import {
+  createCueParameters, prepareComponentParameters, readComponentOverrides,
+} from '../../site/playground-r3f/cue-parameters.js';
 
 const job = (paramScope, ...outputs) => ({
   paramScope, graphs: new Map(outputs.map(output => [output, {}])), liveReaders: new Map(),
+});
+
+describe('component parameter bindings', () => {
+  const output = { label: 'o0' };
+  const producer = { label: 'o1' };
+  const schema = {
+    id: 'surface', params: [
+      { name: 'relief', label: 'Relief', group: 'Surface', value: 0.6, min: 0, max: 2, step: 0.01, live: true },
+      { name: 'subdivisions', label: 'Subdivisions', group: 'Geometry', value: 64, min: 8, max: 160, step: 1, live: false },
+    ],
+  };
+  const ridgeRelief = 'component:o0:surface:Ridge:relief';
+  const basinRelief = 'component:o0:surface:Basin:relief';
+  const ridgeSubdivisions = 'component:o0:surface:Ridge:subdivisions';
+
+  function prepare(scope) {
+    const components = new Map();
+    const trial = { ...job(scope, output), graphs: new Map([[output, { components }]]) };
+    const params = { ...scope.values };
+    const overrides = new Map(scope.componentOverrides);
+    return {
+      trial,
+      bind: (instance: string) => prepareComponentParameters(components, output, schema, instance, params, overrides),
+    };
+  }
+
+  it('hydrates discovered fields, leaves invalid values at default and consumes only the published output seeds', () => {
+    const params = createCueParameters();
+    const componentOverrides = readComponentOverrides({
+      [ridgeRelief]: 1.13, [basinRelief]: 2.5, [ridgeSubdivisions]: 43.5,
+      'component:o2:surface:Bank:relief': 1.2, speed: 2,
+    });
+    const scope = { values: {}, componentOverrides };
+    const { trial, bind } = prepare(scope);
+    const ridge = bind('Ridge');
+    ridge.register();
+    const basin = bind('Basin');
+    basin.register();
+    expect(() => bind('Ridge').register()).toThrow('Duplicate component instance "Ridge" on o0');
+    expect(componentOverrides.size).toBe(4);
+    expect(params.refresh(trial)).toBe(false);
+    expect(ridge.values.relief()).toBe(1.13);
+    expect(ridge.values.subdivisions).toBe(64);
+    expect(basin.values.relief()).toBe(0.6);
+    expect(params.componentControls(scope)).toEqual([]);
+    params.publish(job(scope, producer));
+    expect(componentOverrides.size).toBe(4);
+
+    params.publish(trial);
+    expect([...componentOverrides.keys()]).toEqual(['component:o2:surface:Bank:relief']);
+    expect(params.componentControls(scope).map(({ name, selectedValue }) => [name, selectedValue])).toEqual([
+      [ridgeRelief, 1.13], [ridgeSubdivisions, 64], [basinRelief, 0.6], ['component:o0:surface:Basin:subdivisions', 64],
+    ]);
+  });
+
+  it('refreshes only the staged live reader and keeps setup selected values pending until publication', () => {
+    const params = createCueParameters();
+    const scope = { values: { [ridgeRelief]: 1.2, [basinRelief]: 0.8, [ridgeSubdivisions]: 64 } };
+    const original = prepare(scope);
+    const ridge = original.bind('Ridge');
+    const basin = original.bind('Basin');
+    ridge.register();
+    basin.register();
+    params.publish(original.trial);
+    const staged = prepare(scope);
+    const nextRidge = staged.bind('Ridge');
+    const unregister = nextRidge.register();
+    unregister();
+    nextRidge.register();
+    const nextBasin = staged.bind('Basin');
+    nextBasin.register();
+    scope.values[ridgeRelief] = 1.8;
+    scope.values[ridgeSubdivisions] = 80;
+    expect(params.update(scope, ridgeRelief, 1.8)).toBe(true);
+    expect(params.update(scope, ridgeSubdivisions, 80)).toBe(false);
+    expect(params.status(scope, ridgeSubdivisions)).toBe('pending');
+    expect(nextRidge.values.relief()).toBe(1.2);
+    expect(params.refresh(staged.trial)).toBe(true);
+    expect([ridge.values.relief(), nextRidge.values.relief()]).toEqual([1.8, 1.8]);
+    expect([basin.values.relief(), nextBasin.values.relief()]).toEqual([0.8, 0.8]);
+    expect(nextRidge.values.subdivisions).toBe(64);
+    params.publish(staged.trial);
+    expect(params.status(scope, ridgeSubdivisions)).toBe('pending');
+
+    const edited = prepare(scope);
+    const editedRidge = edited.bind('Ridge');
+    const renamed = edited.bind('Cove');
+    editedRidge.register();
+    renamed.register();
+    expect(editedRidge.values.subdivisions).toBe(80);
+    expect(renamed.values.relief()).toBe(0.6);
+    params.publish(edited.trial);
+    expect(params.status(scope, ridgeSubdivisions)).toBe('applied');
+    expect(params.status(scope, basinRelief)).toBeUndefined();
+    expect(params.componentControls(scope).map(({ instance }) => instance)).toEqual(['Ridge', 'Ridge', 'Cove', 'Cove']);
+    expect(params.componentControls({ ...scope })).toEqual([]);
+  });
 });
 
 describe('published cue parameter readers', () => {

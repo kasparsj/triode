@@ -1,5 +1,37 @@
 import { heightParameterKey } from './cue-source.js';
 
+const componentPrefix = 'component:';
+const componentOutputPrefix = output => componentPrefix + output.label + ':';
+
+export function readComponentOverrides(overrides) {
+  return new Map(Object.entries(overrides ?? {}).filter(([name]) => name.startsWith(componentPrefix)));
+}
+
+function componentValue(param, value) {
+  if (!Number.isFinite(value) || value < param.min || value > param.max) return param.value;
+  const steps = (value - param.min) / param.step;
+  return Math.abs(steps - Math.round(steps)) < 1e-8 ? value : param.value;
+}
+
+export function prepareComponentParameters(components, output, schema, instance, params, overrides) {
+  const identity = componentOutputPrefix(output) + schema.id + ':' + encodeURIComponent(instance);
+  const fields = schema.params.map(({ name: control, ...metadata }) => {
+    const name = identity + ':' + control;
+    const descriptor = { ...metadata, name, control, identity, instance, output: output.label };
+    const field = { descriptor, value: componentValue(descriptor, params?.[name] ?? overrides?.get(name)) };
+    if (descriptor.live) field.read = () => field.value;
+    return field;
+  });
+  return {
+    values: Object.fromEntries(fields.map(field => [field.descriptor.control, field.read ?? field.value])),
+    register() {
+      if (components.has(identity)) throw new Error('Duplicate component instance "' + instance + '" on ' + output.label);
+      components.set(identity, fields);
+      return () => { components.delete(identity); };
+    },
+  };
+}
+
 export function createCueParameters() {
   const published = new Map();
   const deformations = new Map();
@@ -21,13 +53,21 @@ export function createCueParameters() {
   function refresh(job) {
     if (!job.paramScope) return false;
     let changed = false;
+    const refreshReader = (name, reader) => {
+      const value = job.paramScope.values[name];
+      if (!Number.isFinite(value) || reader.value === value) return;
+      reader.value = value;
+      changed = true;
+    };
     for (const [output, readers] of job.liveReaders) {
       if (!job.graphs.has(output) && !job.heightRules?.has(output)) continue;
-      for (const [name, reader] of readers) {
-        const value = job.paramScope.values[name];
-        if (reader.value === value) continue;
-        reader.value = value;
-        changed = true;
+      for (const [name, reader] of readers) refreshReader(name, reader);
+    }
+    for (const { components } of job.graphs.values()) {
+      for (const fields of components?.values() ?? []) {
+        for (const field of fields) {
+          if (field.read) refreshReader(field.descriptor.name, field);
+        }
       }
     }
     return changed;
@@ -35,7 +75,7 @@ export function createCueParameters() {
 
   function capture(job, output, height = false) {
     const combined = height && job.graphs.has(output);
-    const readers = combined ? new Map() : job.liveReaders.get(output) ?? new Map();
+    const readers = new Map(combined ? [] : job.liveReaders.get(output));
     const sceneFootprint = job.paramFootprints?.get(output.label);
     // Standalone rules also accept indirect writes that the source analysis cannot classify.
     const footprint = height ? job.paramFootprints?.get(heightParameterKey(output.label)) ??
@@ -50,7 +90,18 @@ export function createCueParameters() {
     if (opaque) for (const name of job.paramReads) names.add(name);
     const snapshots = new Map();
     for (const name of names) if (Object.hasOwn(job.params, name)) snapshots.set(name, job.params[name]);
-    return { scope: job.paramScope, readers, snapshots };
+    const controls = [];
+    if (!height) {
+      for (const fields of job.graphs.get(output)?.components?.values() ?? []) {
+        for (const field of fields) {
+          const { name } = field.descriptor;
+          if (field.read) readers.set(name, field);
+          else snapshots.set(name, field.value);
+          controls.push({ ...field.descriptor, selectedValue: field.value });
+        }
+      }
+    }
+    return { scope: job.paramScope, readers, snapshots, controls };
   }
 
   function publish(job) {
@@ -59,6 +110,10 @@ export function createCueParameters() {
       const entry = capture(job, output);
       if (entry.readers.size || entry.snapshots.size) published.set(output, entry);
       else published.delete(output);
+      const overrides = job.paramScope?.componentOverrides;
+      for (const name of overrides?.keys() ?? []) {
+        if (name.startsWith(componentOutputPrefix(output))) overrides.delete(name);
+      }
     }
     for (const [output, rule] of job.heightRules ?? []) {
       const previous = deformations.get(output);
@@ -118,8 +173,12 @@ export function createCueParameters() {
     return Object.fromEntries([...sceneReaders, ...waveReaders].map(([name, reader]) => [name, reader.value]));
   }
 
+  function componentControls(scope) {
+    return [...published.values()].flatMap(entry => entry.scope === scope ? entry.controls : []);
+  }
+
   return {
-    declare, refresh, publish, status, update,
+    declare, refresh, publish, status, update, componentControls,
     recoverDeformation,
     retire(output) {
       published.delete(output);
