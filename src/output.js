@@ -149,22 +149,31 @@ export function prepareOutputFrame(renderer, outputs, graphs, { resetHistory, ca
   }
 
   function copyBorrowed(target) {
-    let copy = borrowed.get(target);
-    if (!copy) {
-      copy = clone(target);
-      renderer.initRenderTarget(target);
-      renderer.initRenderTarget(copy);
-      copyTarget(renderer, target, copy);
-      borrowed.set(target, copy);
-      const textures = colorTextures(copy);
-      colorTextures(target).forEach((texture, index) => view.textures.set(texture, textures[index]));
-    }
+    const existing = borrowed.get(target);
+    if (existing) return existing.copy;
+
+    const copy = clone(target);
+    const entry = { copy, invalidated: false, invalidate: () => { entry.invalidated = true; } };
+    borrowed.set(target, entry);
+    // Three also emits dispose when resizing replaces a target's backing.
+    target.addEventListener('dispose', entry.invalidate);
+    renderer.initRenderTarget(target);
+    renderer.initRenderTarget(copy);
+    copyTarget(renderer, target, copy);
+    const textures = colorTextures(copy);
+    colorTextures(target).forEach((texture, index) => view.textures.set(texture, textures[index]));
     return copy;
+  }
+
+  function releaseBorrowed() {
+    for (const [target, { invalidate }] of borrowed) target.removeEventListener('dispose', invalidate);
+    borrowed.clear();
   }
 
   function dispose() {
     if (released) return;
     released = true;
+    releaseBorrowed();
     for (const target of owned) target.dispose();
     owned.clear();
   }
@@ -219,14 +228,17 @@ export function prepareOutputFrame(renderer, outputs, graphs, { resetHistory, ca
           throw new Error('Output changed during scratch frame');
         }
       }
-      for (const [target, copy] of borrowed) {
-        if (target.width !== copy.width || target.height !== copy.height) throw new Error('Target resized during scratch frame');
+      for (const [target, { copy, invalidated }] of borrowed) {
+        if (invalidated || target.width !== copy.width || target.height !== copy.height || target.depth !== copy.depth) {
+          throw new Error('Target changed during scratch frame');
+        }
       }
       const written = slots.filter(({ working, target }) => working.read === target);
       for (const { write, target } of written) copyTarget(renderer, target, write);
-      for (const [target, copy] of borrowed) copyTarget(renderer, copy, target);
+      for (const [target, { copy }] of borrowed) copyTarget(renderer, copy, target);
       for (const { history } of written) swapHistory(history);
       published = true;
+      releaseBorrowed();
     },
     dispose,
   };
@@ -358,7 +370,14 @@ export default class Output {
       this.textureTarget = target;
       this.ownedTargets ??= new Set();
       this.ownedTargets.add(target);
+      let { width, height, depth } = target;
       const retire = () => {
+        // setSize releases the old allocation after updating the dimensions.
+        // This Output still owns the target and any backing allocated for it later.
+        if (target.width !== width || target.height !== height || target.depth !== depth) {
+          ({ width, height, depth } = target);
+          return;
+        }
         target.removeEventListener('dispose', retire);
         this.ownedTargets.delete(target);
         if (this.textureTarget === target) this.textureTarget = undefined;

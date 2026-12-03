@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Color, Vector4 } from 'three';
+import { Color, RenderTarget, Vector4 } from 'three';
 import Output, { prepareOutputFrame, prepareOutputGraph, resolveReadTarget, resolveTexture } from '../../src/output.js';
 
 describe('output history', () => {
@@ -280,6 +280,7 @@ describe('shared pass and scratch lifecycle', () => {
     const first = output([1, 11], [2, 22]);
     const second = output([3, 33], [4, 44]);
     const external = makeTarget([5, 55]);
+    const removeListener = vi.spyOn(external, 'removeEventListener');
     const disabled = vi.fn();
     const writer = vi.fn((_r, target) => { target.texture.values[0] = 8; });
     first.passes = [{ draw: disabled, enabled: false }, { draw: writer, renderTarget: external }];
@@ -291,6 +292,7 @@ describe('shared pass and scratch lifecycle', () => {
     const rejected = prepareOutputFrame(renderer, outputs, new Map());
     rejected.draw({});
     rejected.dispose();
+    expect(removeListener).toHaveBeenCalledTimes(1);
     expect(external.texture.values).toEqual([5, 55]);
     expect(first.history.read).toBe(before);
     expect(second.getTexture().values).toEqual([3, 33]);
@@ -299,7 +301,9 @@ describe('shared pass and scratch lifecycle', () => {
     const staged = prepareOutputFrame(renderer, outputs, new Map());
     staged.draw({});
     staged.publish();
+    expect(removeListener).toHaveBeenCalledTimes(2);
     staged.dispose();
+    expect(removeListener).toHaveBeenCalledTimes(2);
     expect(external.texture.values).toEqual([8, 55]);
     expect(first.history.read).toBe(before);
     expect(second.getTexture().values).toEqual([8, 44]);
@@ -308,6 +312,37 @@ describe('shared pass and scratch lifecycle', () => {
     first.dispose();
     expect(external.dispose).not.toHaveBeenCalled();
     expect(before.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['resize round trip', 'dispose'])('rejects a borrowed target %s before publishing any writes', operation => {
+    const { output, renderer } = lifecycleHarness();
+    const out = output([1, 2], [3, 4]);
+    const { read, write } = out.history;
+    const external = new RenderTarget(2, 1);
+    const externalTexture = Object.assign(external.texture, { values: [5, 6] });
+    const removeListener = vi.spyOn(external, 'removeEventListener');
+    out.passes = [
+      { draw: (_r, target) => { target.texture.values[0] = 8; } },
+      { draw: (_r, target) => { target.texture.values[0] = 9; }, renderTarget: external },
+    ];
+    const frame = prepareOutputFrame(renderer, [out], new Map());
+    try {
+      frame.draw({});
+      if (operation === 'resize round trip') {
+        external.setSize(3, 1);
+        external.setSize(2, 1);
+      } else {
+        external.dispose();
+      }
+      externalTexture.values = [10, 11];
+      expect(() => frame.publish()).toThrow('Target changed during scratch frame');
+      expect(externalTexture.values).toEqual([10, 11]);
+      expect(out.history.read).toBe(read);
+      expect(out.history.write).toBe(write);
+      expect(write.texture.values).toEqual([3, 4]);
+    } finally { frame.dispose(); }
+    expect(removeListener).toHaveBeenCalledTimes(1);
+    expect(removeListener).toHaveBeenCalledWith('dispose', expect.any(Function));
   });
 
   it('disposes abandoned prepared passes without touching installed passes or caller-owned targets', () => {
@@ -348,5 +383,44 @@ describe('shared pass and scratch lifecycle', () => {
     out.dispose();
     expect(owned.dispose).toHaveBeenCalledTimes(1);
     expect(borrowed.dispose).not.toHaveBeenCalled();
+  });
+
+  it.each(['replacement', 'output disposal'])('keeps a resized and reused tex target owned until %s', operation => {
+    const { output } = lifecycleHarness();
+    const out = output([1, 2]);
+    const owned = new RenderTarget(2, 1);
+    const replacement = new RenderTarget(2, 1);
+    const disposeOwned = vi.spyOn(owned, 'dispose');
+    const disposeReplacement = vi.spyOn(replacement, 'dispose');
+    const pass = { draw: (_r, target) => { target.texture.values = [6, 7]; } };
+    out.prepareGraph = () => prepareOutputGraph([pass]);
+    out.createFbo = vi.fn().mockReturnValueOnce(owned).mockReturnValueOnce(replacement);
+    const offscreen = { render: false, stop: false };
+    out.renderTexture({}, offscreen);
+    owned.setSize(3, 1);
+    out.renderTexture({}, { ...offscreen, renderTarget: owned });
+    expect(disposeOwned).toHaveBeenCalledTimes(1);
+    if (operation === 'replacement') {
+      out.renderTexture({}, offscreen);
+      expect(disposeOwned).toHaveBeenCalledTimes(2);
+    }
+    out.dispose();
+    expect(disposeOwned).toHaveBeenCalledTimes(2);
+    expect(disposeReplacement).toHaveBeenCalledTimes(operation === 'replacement' ? 1 : 0);
+  });
+
+  it('does not dispose an owned tex target again after the caller releases it', () => {
+    const { output } = lifecycleHarness();
+    const out = output([1, 2]);
+    const owned = new RenderTarget(2, 1);
+    const dispose = vi.spyOn(owned, 'dispose');
+    out.prepareGraph = () => prepareOutputGraph([{ draw: vi.fn() }]);
+    out.createFbo = vi.fn().mockReturnValueOnce(owned).mockReturnValueOnce(new RenderTarget(2, 1));
+    out.renderTexture({}, { render: false });
+    owned.setSize(3, 1);
+    owned.dispose();
+    out.renderTexture({}, { render: false });
+    out.dispose();
+    expect(dispose).toHaveBeenCalledTimes(2);
   });
 });
