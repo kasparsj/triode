@@ -1,4 +1,5 @@
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { threejsExampleSource } from "../../site/playground-r3f/threejs-source.js";
 
 const archiveRevision = "d8a4d2c56928e287ae580e32d1c45dcb357a039c";
 const repo = "https://github.com/kasparsj/triode";
@@ -48,7 +49,7 @@ const entries = [
 ];
 
 export const exampleCatalog = entries.map(([id, technique, description, archive]) => {
-  const { label, reference } = presets.get(id) ?? {};
+  const { label, reference, referenceCredit } = presets.get(id) ?? {};
   if (!label || !techniques.includes(technique)) throw new Error(`Invalid gallery example: ${id}`);
   const source = reference
     ? `site/playground-r3f/threejs/${id.slice(0, -4)}.js`
@@ -56,7 +57,7 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
       ? "site/playground/examples.js"
       : "site/playground-r3f/example-ports.js";
   return {
-    id, label, technique, description, archive, source, reference,
+    id, label, technique, description, archive, source, reference, referenceCredit,
     kind: id === "feedback-kaleid" ? "Hydra" : "JSX",
     image: `assets/examples/${id}.webp`,
   };
@@ -87,11 +88,13 @@ export function renderExampleCards({ base = "", entries = exampleCatalog, source
   return entries.map((entry) => `
     <article class="sketch-card" data-sketch="${escapeHtml(entry.id)}" data-technique="${escapeHtml(entry.technique)}"${sourceTreeUrl
       ? ` data-source="${escapeHtml(sourceHref(sourceTreeUrl, entry.source))}"`
-      : ""}${entry.reference ? ` data-reference="https://github.com/mrdoob/three.js/blob/r157/examples/${escapeHtml(entry.reference)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
-      <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}">
+      : ""}${entry.reference ? ` data-reference="${escapeHtml(threejsExampleSource(entry.reference))}"` : ""}${entry.referenceCredit ? ` data-reference-credit="${escapeHtml(entry.referenceCredit)}"` : ""}${entry.archive ? ` data-archive="${escapeHtml(entry.archive)}"` : ""}>
+      <a href="${base}examples/index.html?example=${encodeURIComponent(entry.id)}" aria-labelledby="sketch-title-${escapeHtml(entry.id)}"${entry.reference ? ` aria-describedby="sketch-origin-${escapeHtml(entry.id)}"` : ""}>
         <img alt="" src="${base}${escapeHtml(entry.image)}" width="543" height="411" loading="lazy" decoding="async">
         <h3 id="sketch-title-${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</h3>
-        <p class="sketch-tags">${escapeHtml(entry.technique)} · ${entry.kind}</p>
+        <p class="sketch-tags"${entry.reference ? ` id="sketch-origin-${escapeHtml(entry.id)}"` : ""}>${escapeHtml(entry.technique)} · ${entry.kind}${entry.reference
+          ? ' <strong class="sketch-origin">Three.js adaptation</strong>'
+          : ""}</p>
         <p class="sketch-description">${escapeHtml(entry.description)}</p>
       </a>
     </article>`).join("");
@@ -168,9 +171,13 @@ export function renderExamples({ sourceTreeUrl }) {
                    aria-describedby="sketch-editor-note">Open in Playground</a>
                 <span class="sketch-editor-note" id="sketch-editor-note">Opens in a new tab.</span>
                 <button class="gallery-quiet sketch-copy-short" type="button" data-copy-link>Copy link</button>
+                <div class="sketch-attribution" hidden>
+                  <p>Adapted from Three.js r157 · © 2010–2023 three.js authors<span data-reference-credit></span></p>
+                  <a class="gallery-quiet" data-reference-link>Original Three.js source</a>
+                  <a class="gallery-quiet" href="../assets/licenses/threejs-r157.txt">MIT license</a>
+                </div>
               </div>
               <a class="gallery-quiet" data-source-link>View source</a>
-              <a class="gallery-quiet" data-reference-link hidden>Three.js r157 reference</a>
             </section>
             <section class="gallery-panel sketch-learn">
               <h2>Learn how it works</h2>

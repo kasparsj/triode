@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Line, LineSegments, RenderTarget } from 'three';
+import { DataTexture, Line, LineSegments, RenderTarget } from 'three';
 import { vec4 } from 'three/tsl';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { createSamples, fieldCoordinates, pathCoordinates, readSamples, segmentCoordinates } from '../../src/lib/drawing-samples.js';
-import { createDisplacedMaterial, createSignalDrawing } from '../../src/tsl/scene-material.js';
+import { createDisplacedMaterial, createMaterialTexture, createSignalDrawing } from '../../src/tsl/scene-material.js';
 import { tslTransforms } from '../../src/tsl/transforms.js';
 
 const generator = createSignalFactory(tslTransforms);
@@ -165,6 +165,32 @@ it('keeps signal updates and disposal local to each consumer of the same source'
   }
   expect(disposeMarkers).toHaveBeenCalledTimes(1);
   expect(disposeMarkerCoordinates).toHaveBeenCalledTimes(1);
+});
+
+it('refreshes a live material sample while retaining its UV mapping', () => {
+  const first = new RenderTarget(2, 2);
+  const resized = new RenderTarget(4, 8);
+  const data = new DataTexture();
+  let current = first.texture;
+  const source = { getTexture: () => current };
+  try {
+    const { node, update } = createMaterialTexture(source);
+    const originalUV = node.uvNode;
+    expect(node.value).toBe(first.texture);
+    expect(node.updateMatrix).toBe(false);
+    expect(originalUV.nodes[1]).toMatchObject({ method: 'oneMinus' });
+    expect(createMaterialTexture(source, { flipY: false }).node.uvNode.nodes[1]).toMatchObject({ components: 'y' });
+    expect(createMaterialTexture(data).node.uvNode.nodes[1]).toMatchObject({ components: 'y' });
+
+    current = resized.texture;
+    update();
+    expect(node.value).toBe(resized.texture);
+    expect(node.uvNode).toBe(originalUV);
+  } finally {
+    first.dispose();
+    resized.dispose();
+    data.dispose();
+  }
 });
 
 it('samples live height and color textures independently', () => {

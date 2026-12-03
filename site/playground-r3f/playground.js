@@ -6,6 +6,7 @@ import { compileCue, cueDestinations, cueLocation, cueParameterFootprints, cueRa
 import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
+import { threejsExampleSource } from "./threejs-source.js";
 
 const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
 const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx"]);
@@ -44,6 +45,9 @@ const els = {
   main: document.querySelector(".playground-page"),
   exampleDetails: document.getElementById("example-details"),
   exampleSelect: document.getElementById("example-select"),
+  exampleAttribution: document.getElementById("example-attribution"),
+  exampleCredit: document.getElementById("example-credit"),
+  exampleUpstream: document.getElementById("example-upstream"),
   runButton: document.getElementById("run-btn"),
   resetButton: document.getElementById("reset-btn"),
   copyLinkButton: document.getElementById("copy-link-btn"),
@@ -521,6 +525,15 @@ const loadExample = (exampleId, options = {}) => {
   els.exampleDetails.href = editorExamples.includes(nextExample)
     ? "../examples/index.html?example=" + encodeURIComponent(nextExample.id)
     : "../legacy-playground/examples/index.html";
+  els.exampleAttribution.hidden = !nextExample.reference;
+  if (nextExample.reference) {
+    els.exampleUpstream.href = threejsExampleSource(nextExample.reference);
+  } else {
+    els.exampleUpstream.removeAttribute("href");
+  }
+  els.exampleCredit.textContent = nextExample.referenceCredit
+    ? " · Original example by " + nextExample.referenceCredit
+    : "";
   renderControls();
   updateParameterStatus();
   els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
@@ -679,7 +692,9 @@ applyPanel(els.main.dataset.panel);
 
 async function initialize() {
   for (const [label, examples] of [
-    ["Playground", editorExamples], ["Original sketches", archivedExamples],
+    ["Playground", editorExamples.filter(({ reference }) => !reference)],
+    ["Three.js adaptations", editorExamples.filter(({ reference }) => reference)],
+    ["Original sketches", archivedExamples],
   ]) {
     const group = document.createElement("optgroup");
     group.label = label;

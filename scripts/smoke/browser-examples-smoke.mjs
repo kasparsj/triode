@@ -7,6 +7,7 @@ import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
+import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +18,7 @@ const PAGE_TIMEOUT_MS = 45000;
 const RENDER_SETTLE_MS = 450;
 const PLAYGROUND_SETTLE_MS = 300;
 const texturedBoxId = "textured-box-jsx";
+const upstreamExamples = "https://github.com/mrdoob/three.js/blob/181e04eea8b569dc09048f9dc644310ed6b745a6/examples/";
 const forcedWebgl2 = process.argv.includes("--force-webgl2");
 const expectedBackend = forcedWebgl2 ? "webgl2"
   : process.argv.includes("--require-webgpu") ? "webgpu" : undefined;
@@ -561,6 +563,8 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
   const page = await browser.newPage();
   const status = page.locator("#status");
   const speed = page.getByRole("slider", { name: "Rotation Speed" });
+  const count = page.getByRole("slider", { name: "Visible instances" });
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
   const step = 1000 / 60;
   const indices = [0, 123, 999];
   const position = i => [4.5 - Math.floor(i / 100), 4.5 - Math.floor(i / 10) % 10, 4.5 - i % 10];
@@ -582,7 +586,7 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
 
   try {
     await page.addInitScript(() => {
-      window.observeTriodePlayground = runtime => {
+      window.observeTriodePlayground = (runtime, host) => {
         const tick = runtime.tick.bind(runtime);
         runtime.tick = () => {
           if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
@@ -603,6 +607,8 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
               grid: Array.from({ length: count }, (_, i) =>
                 Array.from(matrices.subarray(i * 16 + 12, i * 16 + 15))),
               count,
+              capacity: mesh.instanceMatrix.count,
+              commit: host.inspect(runtime.o[0]).commit,
               sameScene: pass === initial.pass && mesh === initial.mesh
                 && geometry === initial.geometry && camera === initial.camera,
               camera: { position: camera.position.toArray(), fov: camera.fov, far: camera.far },
@@ -622,10 +628,11 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
     for (const [name, value] of Object.entries({ min: "0", max: "3", step: "0.05" })) {
       assert.equal(await speed.getAttribute(name), value);
     }
+    const sampleLattice = (milliseconds, frames = 1, sampleIndices = indices) => page.evaluate(
+      ({ milliseconds, frames, sampleIndices }) => window.sampleLattice(milliseconds, frames, sampleIndices),
+      { milliseconds, frames, sampleIndices });
     const sample = async (milliseconds = step, frames = 1) => {
-      const poses = await page.evaluate(
-        ({ milliseconds, frames, indices }) => window.sampleLattice(milliseconds, frames, indices),
-        { milliseconds, frames, indices });
+      const poses = await sampleLattice(milliseconds, frames);
       for (const pose of poses) {
         checkRenderer(pose.rendering);
         assert.ok(pose.sameScene, "Slider changes retain the pass, mesh, Suzanne geometry and camera");
@@ -662,9 +669,56 @@ const checkDynamicInstancing = async (browser, baseUrl) => {
       }
       advancing.push(poses.map(pose => pose.rotation[1]));
     }
+
+    const run = async () => {
+      const previous = await status.textContent();
+      await editor.press("Control+Shift+Enter");
+      await waitForCueStatus(page, previous);
+    };
+    await count.fill("0");
+    const countRow = page.locator('[data-parameter="count"]');
+    assert.equal(await countRow.getAttribute("data-parameter-state"), "pending");
+    const [beforeRun] = await sample(0);
+    checkPose(beforeRun, phase);
+    await run();
+    const [empty] = await sampleLattice(0, 1, []);
+    assert.equal(empty.count, 0);
+    assert.equal(empty.capacity, 1000);
+    assert.equal(empty.sameScene, false);
+
+    await count.fill("1000");
+    assert.equal(await countRow.getAttribute("data-parameter-state"), "pending");
+    const [stillEmpty] = await sampleLattice(0, 1, []);
+    assert.equal(stillEmpty.count, 0);
+    await run();
+    const [restored] = await sampleLattice(step);
+    assert.equal(restored.count, 1000);
+    assert.equal(restored.capacity, 1000);
+    assert.notEqual(restored.commit, empty.commit);
+    assert.deepEqual(restored.grid, before.grid);
+    checkPose(restored, 2 / 60);
+
+    const source = await editor.inputValue();
+    const poseMarker = "instance.rotation.z =";
+    assert.ok(source.includes(poseMarker), "Expected the editable per-instance pose");
+    const error = page.locator("#error:visible");
+    await editor.fill(source.replace(poseMarker, `throw new Error("Rejected lattice pose");\n${poseMarker}`));
+    await editor.press("Control+Shift+Enter");
+    await error.filter({ hasText: "Rejected lattice pose" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const [retained] = await sampleLattice(0);
+    assert.deepEqual(retained, restored, "A trial pose failure preserves the previous lattice and phase");
+
+    await editor.fill(source);
+    await run();
+    const [{ commit, ...recovered }] = await sampleLattice(step);
+    assert.notEqual(commit, restored.commit);
+    assert.deepEqual(recovered.rotation, restored.rotation, "A corrected rerun starts at the same cue-local phase");
+    assert.deepEqual(recovered.instances, restored.instances);
     assert.equal(await page.locator("#error:not([hidden])").count(), 0);
     console.log(JSON.stringify({ preset: "dynamic-instancing-jsx", rendering: before.rendering,
-      count: before.count, pausedFrames: 6, heldY: before.rotation[1], resumedY: advancing[0], doubledY: advancing[1] }));
+      count: before.count, pausedFrames: 6, heldY: before.rotation[1], resumedY: advancing[0], doubledY: advancing[1],
+      runCounts: [empty.count, restored.count], capacity: restored.capacity,
+      retainedCommit: retained.commit, recoveredCommit: commit, recoveredY: recovered.rotation[1] }));
   } finally {
     await page.close();
   }
@@ -732,11 +786,141 @@ const checkTrailSwitch = async (browser, baseUrl) => {
   }
 };
 
+const checkPlaygroundAttribution = async (browser, baseUrl) => {
+  const adapted = editorExamples.filter(({ reference }) => reference);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const picker = page.getByRole("combobox", { name: "Example", exact: true });
+  const credit = page.locator("#example-attribution");
+  const source = credit.getByRole("link", { name: "Original Three.js source" });
+  const license = credit.getByRole("link", { name: "MIT license" });
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const drawRange = "draw-range-jsx";
+  const drawRangeSource = upstreamExamples + "webgl_buffergeometry_drawrange.html";
+  const namedCredits = new Map([
+    [drawRange, "fernandojsg"],
+    ["morph-targets-jsx", "Discover three.js"],
+  ]);
+  try {
+    const url = selectedBackend(new URL(`${baseUrl}/playground/index.html`));
+    url.searchParams.set("example", drawRange);
+    await page.goto(url.href);
+    await credit.waitFor();
+    assert.equal(await picker.inputValue(), drawRange);
+    assert.equal(await source.getAttribute("href"), drawRangeSource);
+    assert.match(await credit.innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
+
+    const group = picker.locator('optgroup[label="Three.js adaptations"] option');
+    assert.deepEqual(await group.evaluateAll(options => options.map(option => option.value)),
+      adapted.map(({ id }) => id));
+    for (const { id, reference } of adapted) {
+      await picker.selectOption(id);
+      assert.equal(await source.getAttribute("href"), upstreamExamples + reference, id);
+      const author = namedCredits.get(id);
+      assert.equal(await credit.locator("#example-credit").textContent(),
+        author ? " · Original example by " + author : "", id);
+    }
+
+    await picker.selectOption(drawRange);
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    const copyLink = page.getByRole("button", { name: "Copy link", exact: true });
+    await copyLink.focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await source.evaluate(link => link === document.activeElement));
+    await page.keyboard.press("Tab");
+    assert.ok(await license.evaluate(link => link === document.activeElement));
+    const bounds = await credit.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.height > 28);
+    const response = await page.request.get(await license.evaluate(link => link.href));
+    assert.equal(response.status(), 200);
+    assert.match(await response.text(), /Copyright © 2010-2023 three\.js authors/);
+
+    await page.getByRole("button", { name: "Code", exact: true }).click();
+    const preset = await editor.inputValue();
+    const edited = preset + "\n// Attribution smoke draft\n";
+    await editor.fill(edited);
+    page.once("dialog", dialog => dialog.accept());
+    await picker.selectOption(texturedBoxId);
+    assert.equal(await credit.isVisible(), false);
+    assert.equal(await page.locator("#example-upstream").getAttribute("href"), null);
+    await page.goBack();
+    await credit.waitFor();
+    assert.equal(await editor.inputValue(), edited);
+    assert.equal(await source.getAttribute("href"), drawRangeSource);
+    await page.getByRole("button", { name: "Reset sketch", exact: true }).click();
+    assert.equal(await editor.inputValue(), preset);
+    assert.equal(await source.getAttribute("href"), drawRangeSource);
+
+    console.log(`Playground attribution passed (${adapted.length} adaptations, mobile keyboard, draft history)`);
+  } finally {
+    await page.close();
+  }
+};
+
+const checkGalleryAttribution = async (browser, baseUrl) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const cards = page.locator(".examples-grid .sketch-card");
+  const viewer = page.locator("#sketch-viewer");
+  const source = viewer.getByRole("link", { name: "Original Three.js source" });
+  const license = viewer.getByRole("link", { name: "MIT license" });
+  const origin = "Three.js adaptation";
+  try {
+    const url = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
+    await page.goto(url.href);
+    const entries = await cards.evaluateAll(elements => elements.map(card => ({
+      id: card.dataset.sketch,
+      source: card.dataset.reference ?? null,
+      origin: card.querySelector(".sketch-origin")?.textContent ?? null,
+    })));
+    assert.deepEqual(new Map(entries.map(({ id, ...entry }) => [id, entry])),
+      new Map(editorExamples.map(({ id, reference }) => [id, {
+        source: reference ? upstreamExamples + reference : null,
+        origin: reference ? origin : null,
+      }])));
+
+    await page.getByRole("searchbox", { name: "Search sketches" }).fill(origin);
+    assert.equal(await cards.filter({ visible: true }).count(), editorExamples.filter(({ reference }) => reference).length);
+    const drawRange = page.getByRole("link", { name: "BufferGeometry Draw Range" });
+    await drawRange.locator(".sketch-origin").waitFor();
+    assert.match(await drawRange.getAttribute("aria-describedby"), /^sketch-origin-draw-range-jsx$/);
+    await drawRange.click();
+    await viewer.locator(".sketch-origin").waitFor();
+    assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_buffergeometry_drawrange.html");
+    assert.match(await viewer.locator(".sketch-attribution").innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goBack();
+    await drawRange.locator(".sketch-origin").waitFor();
+    await page.getByRole("link", { name: "Morph Targets", exact: true }).click();
+    await viewer.locator(".sketch-origin").waitFor();
+    assert.match(await viewer.locator(".sketch-attribution").innerText(), /Discover three\.js/);
+    assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_morphtargets.html");
+    await source.focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await license.evaluate(link => link === document.activeElement));
+    const notice = await page.request.get(await license.evaluate(link => link.href));
+    assert.equal(notice.status(), 200);
+    assert.match(await notice.text(), /Copyright © 2010-2023 three\.js authors/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+    url.searchParams.set("example", texturedBoxId);
+    await page.goto(url.href);
+    await viewer.getByRole("heading", { name: "Textured Box", exact: true }).waitFor();
+    assert.equal(await viewer.locator(".sketch-origin").count(), 0);
+    assert.equal(await viewer.locator(".sketch-attribution").isVisible(), false);
+    console.log("Examples gallery attribution passed (all cards, search, desktop and mobile viewers)");
+  } finally {
+    await page.close();
+  }
+};
+
 const checkGalleryIndex = async (browser, baseUrl) => {
   const page = await browser.newPage();
   try {
     await page.context().addInitScript(() => {
-      window.observeTriodePlayground = runtime => { window.triodeRendering = runtime.rendering; };
+      window.observeTriodePlayground = (runtime, host) => {
+        window.triodeRendering = runtime.rendering;
+        window.inspectGalleryBox = () => host.inspect(runtime.o[0]);
+      };
       const getContext = window.HTMLCanvasElement.prototype.getContext;
       window.galleryCanvasContexts = new WeakMap();
       window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
@@ -799,22 +983,30 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     await editor.getByRole("spinbutton", { name: "Spin Y value" }).fill("0.025");
     await status.filter({ hasText: "Parameters applied (live)" }).waitFor();
     await editor.getByRole("spinbutton", { name: "Frequency value" }).fill("12");
-    await editor.locator("#parameter-status").filter({ hasText: /Parameters pending.*Frequency/ }).waitFor();
+    const liveBox = await editor.evaluate(() => window.inspectGalleryBox());
+    assert.equal(liveBox.liveParams.frequency, 12);
+    assert.equal(liveBox.commit, 1);
+    const parameterStatus = editor.locator("#parameter-status");
+    assert.equal(await parameterStatus.textContent(), "");
+    await editor.getByRole("spinbutton", { name: "Noise Scale value" }).fill("3");
+    await parameterStatus.filter({ hasText: /Parameters pending.*Noise Scale/ }).waitFor();
     await field.fill(draft);
     await field.selectText();
     await editor.getByRole("button", { name: "Run", exact: true }).click();
     await status.filter({ hasText: "Scene committed (2)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    assert.equal(await parameterStatus.textContent(), "");
     await editor.getByRole("button", { name: "Copy Link" }).click();
     const shared = new URL(editor.url());
     assert.equal(shared.searchParams.get("example"), texturedBoxId);
     assert.equal(shared.searchParams.get("code"), draft);
-    assert.deepEqual(JSON.parse(shared.searchParams.get("params")), { frequency: 12, spinY: 0.025 });
+    assert.deepEqual(JSON.parse(shared.searchParams.get("params")), { frequency: 12, noiseScale: 3, spinY: 0.025 });
 
     await editor.goto(shared.href);
     await status.filter({ hasText: "Shared sketch loaded" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
     assert.equal(await field.inputValue(), draft);
     assert.equal(await editor.getByRole("spinbutton", { name: "Spin Y value" }).inputValue(), "0.025");
     assert.equal(await editor.getByRole("spinbutton", { name: "Frequency value" }).inputValue(), "12");
+    assert.equal(await editor.getByRole("spinbutton", { name: "Noise Scale value" }).inputValue(), "3");
     await field.press("Control+Shift+Enter");
     await status.filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
     assert.equal(await editor.locator("#stage-output-label").textContent(), "Output o0");
@@ -1284,6 +1476,140 @@ const checkDrawingCues = async (browser, baseUrl) => {
   }
 };
 
+const checkParticleLinks = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  const status = page.locator("#status");
+  const editor = page.getByRole("textbox", { name: "Scene cue" });
+  const read = (checkLimit = false) => page.evaluate(checkLimit => window.readParticleLinks(checkLimit), checkLimit);
+
+  try {
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = (runtime, host) => {
+        const tick = runtime.tick.bind(runtime);
+        runtime.tick = () => {
+          if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
+        };
+        const output = runtime.o[0];
+        const group = () => output.passes[0]?.scene?.getObjectByName("particle-links");
+        window.readParticleLinks = checkLimit => {
+          tick(0);
+          const scene = group();
+          if (!scene) return null;
+          const [, dots, links] = scene.children;
+          const { start, count: vertices } = links.geometry.drawRange;
+          let maxDegree;
+          if (checkLimit) {
+            const endpoints = links.geometry.getAttribute("position").array;
+            const degrees = new Map();
+            for (let i = 0; i < vertices; i++) {
+              const offset = (start + i) * 3;
+              const point = endpoints.subarray(offset, offset + 3).join(",");
+              degrees.set(point, (degrees.get(point) ?? 0) + 1);
+            }
+            maxDegree = Math.max(0, ...degrees.values());
+          }
+          return { rendering: runtime.rendering, commit: host.inspect(output).commit,
+            count: dots.count, capacity: dots.material.positionNode.value.count, start, vertices, maxDegree,
+            dotsVisible: dots.visible, linksVisible: links.visible };
+        };
+        window.watchParticleDisposals = () => {
+          const [box, dots, links] = group().children;
+          const resources = {
+            boxGeometry: box.geometry, boxMaterial: box.material,
+            dotPositions: dots.material.positionNode.value, dotMaterial: dots.material,
+            linkGeometry: links.geometry, linkMaterial: links.material,
+          };
+          const disposals = Object.fromEntries(Object.keys(resources).map(name => [name, 0]));
+          for (const [name, resource] of Object.entries(resources)) {
+            resource.addEventListener("dispose", () => { disposals[name]++; });
+          }
+          window.readParticleDisposals = () => disposals;
+        };
+      };
+    });
+    await page.goto(selectedBackend(new URL(`${baseUrl}/playground/index.html?example=draw-range-jsx`)).href);
+    await waitForCueStatus(page, "");
+    const initial = await read();
+    checkRenderer(initial.rendering);
+    assert.equal(initial.count, 500);
+    assert.equal(initial.capacity, 1000);
+    assert.equal(initial.start, 0);
+    assert.ok(initial.vertices > 0);
+    assert.ok(initial.dotsVisible && initial.linksVisible);
+
+    const setLive = async (name, value, checkLimit = false) => {
+      await page.getByRole("slider", { name, exact: true }).fill(String(value));
+      assert.equal(await status.textContent(), "Parameters applied (live)");
+      const current = await read(checkLimit);
+      assert.equal(current.commit, initial.commit, `${name} updates without replacing the scene`);
+      assert.equal(current.start, 0);
+      return current;
+    };
+    assert.equal((await setLive("Link distance", 0)).vertices, 0);
+    assert.equal((await setLive("Link distance", 1.5)).vertices, initial.vertices);
+    assert.equal((await setLive("Connections per particle", 0)).vertices, initial.vertices);
+    assert.equal((await setLive("Limit connections", 1)).vertices, 0);
+    const limited = await setLive("Connections per particle", 2, true);
+    assert.ok(limited.vertices > 0 && limited.vertices < initial.vertices);
+    assert.equal(limited.maxDegree, 2);
+    assert.equal((await setLive("Show dots", 0)).dotsVisible, false);
+    const hidden = await setLive("Show links", 0);
+    assert.equal(hidden.linksVisible, false);
+    assert.equal(hidden.vertices, 0);
+    const shown = await setLive("Show links", 1);
+    assert.equal(shown.linksVisible, true);
+    assert.equal(shown.vertices, limited.vertices);
+    assert.equal((await setLive("Show dots", 1)).dotsVisible, true);
+
+    const retire = async (action) => {
+      const previous = await status.textContent();
+      await page.evaluate(() => window.watchParticleDisposals());
+      await action();
+      await waitForCueStatus(page, previous);
+      await page.waitForFunction(() => Object.values(window.readParticleDisposals()).every(count => count > 0),
+        null, { timeout: 5000 }).catch(async error => {
+        const disposals = await page.evaluate(() => window.readParticleDisposals());
+        throw new Error(`Particle retirement failed: ${JSON.stringify(disposals)}`, { cause: error });
+      });
+      const disposals = await page.evaluate(() => window.readParticleDisposals());
+      assert.ok(Object.values(disposals).every(count => count === 1), JSON.stringify(disposals));
+      return disposals;
+    };
+    const run = () => editor.press("Control+Shift+Enter");
+    const runCount = async (before, count) => {
+      await page.getByRole("slider", { name: "Particles", exact: true }).fill(String(count));
+      assert.equal(await page.locator('[data-parameter="count"]').getAttribute("data-parameter-state"), "pending");
+      assert.equal((await read()).count, before);
+      const disposals = await retire(run);
+      const result = await read();
+      assert.equal(result.count, count);
+      assert.equal(result.capacity, 1000);
+      return { result, disposals };
+    };
+    const empty = await runCount(initial.count, 0);
+    assert.equal(empty.result.dotsVisible, false);
+    assert.equal(empty.result.vertices, 0);
+    const full = await runCount(0, 1000);
+    assert.equal(full.result.dotsVisible, true);
+    assert.ok(full.result.vertices > 0);
+    const rerun = await retire(run);
+    const repeated = await read();
+    assert.notEqual(repeated.commit, full.result.commit);
+    assert.equal(repeated.vertices, full.result.vertices, "A rerun starts with the same seeded links");
+
+    page.on("dialog", dialog => dialog.accept());
+    const switched = await retire(() => page.locator("#example-select").selectOption("textured-box-jsx"));
+    assert.equal(await read(), null);
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(JSON.stringify({ rendering: initial.rendering, score: "particle links", maxDegree: limited.maxDegree,
+      counts: [initial.count, empty.result.count, full.result.count],
+      disposals: [empty.disposals, full.disposals, rerun, switched] }));
+  } finally {
+    await page.close();
+  }
+};
+
 const checkTextureCues = async (browser, baseUrl) => {
   const page = await browser.newPage();
   const errors = attachErrorCollectors(page, baseUrl);
@@ -1291,10 +1617,16 @@ const checkTextureCues = async (browser, baseUrl) => {
   const editor = page.getByRole("textbox", { name: "Scene cue" });
   const snapshots = () => page.evaluate(() => window.textureCueSnapshot());
   const disposals = () => page.evaluate(() => window.smokeTextureDisposals);
+  const shadowFrames = () => page.evaluate(() => window.terrainShadowFrames());
 
   try {
     await page.addInitScript(() => {
       window.observeTriodePlayground = (runtime, host) => {
+        const tick = runtime.tick.bind(runtime);
+        window.resumeTerrainTicks = () => { runtime.tick = tick; };
+        runtime.tick = () => {
+          if (document.getElementById("status").textContent.startsWith("Preparing")) tick(0);
+        };
         const ids = new WeakMap();
         let next = 0;
         window.textureCueSnapshot = () => ({
@@ -1305,6 +1637,30 @@ const checkTextureCues = async (browser, baseUrl) => {
             return ids.get(pass);
           })),
         });
+        window.terrainShadowFrames = async () => {
+          const scene = runtime.o[0].passes[0].scene;
+          const shadowCamera = scene.getObjectByProperty("isDirectionalLight", true).shadow.camera;
+          const { renderer } = runtime;
+          const draw = renderer.render;
+          let shadowDraws = 0;
+          renderer.render = function (scene, camera) {
+            if (camera === shadowCamera) shadowDraws++;
+            return draw.call(this, scene, camera);
+          };
+          try {
+            const frames = [];
+            for (let frame = 0; frame < 3; frame++) {
+              // Three.js renders each shadow camera at most once per animation frame.
+              await new Promise(requestAnimationFrame);
+              shadowDraws = 0;
+              tick(1000 / 60);
+              frames.push(shadowDraws);
+            }
+            return frames;
+          } finally {
+            renderer.render = draw;
+          }
+        };
       };
     });
     const url = new URL(`${baseUrl}/playground/index.html?example=terrain-displacement-jsx`);
@@ -1329,6 +1685,38 @@ const checkTextureCues = async (browser, baseUrl) => {
     assert.deepEqual(painted.passes[2], terrain.passes[2]);
     assert.equal(painted.planeCommit, terrain.planeCommit);
 
+    const [staticHeight, ...displayCues] = otherCues;
+    const animatedHeight = "osc(2, 0.2, 0).out(o2);";
+    const runHeight = async (source) => {
+      const previous = await status.textContent();
+      await runCueBlock(editor, [stripes, source, ...displayCues].join("\n\n"), source);
+      await waitForCueStatus(page, previous);
+      const result = await snapshots();
+      assert.deepEqual(result.passes.slice(0, 2), painted.passes.slice(0, 2));
+      assert.equal(result.planeCommit, terrain.planeCommit);
+      return result.passes[2];
+    };
+    assert.deepEqual((await shadowFrames()).slice(1), [0, 0], "Static height caches the shadow map");
+    const animated = await runHeight(animatedHeight);
+    assert.notDeepEqual(animated, painted.passes[2]);
+    const animatedShadows = await shadowFrames();
+    assert.deepEqual(animatedShadows, [1, 1, 1], "Animated height renders the shadow map each frame");
+    const restored = await runHeight(staticHeight);
+    assert.notDeepEqual(restored, animated);
+    const restoredShadows = await shadowFrames();
+    assert.deepEqual(restoredShadows, [1, 0, 0], "Restoring static height refreshes and then caches the shadow map");
+    await page.evaluate(() => window.resumeTerrainTicks());
+
+    previous = await status.textContent();
+    const displacement = "params.displacement * 0.9";
+    const display = [stripes, staticHeight, ...displayCues].join("\n\n")
+      .replace("params.displacement", displacement);
+    await runCueBlock(editor, display, displacement);
+    await waitForCueStatus(page, previous);
+    const redisplayed = await snapshots();
+    assert.notEqual(redisplayed.planeCommit, terrain.planeCommit);
+    assert.deepEqual(redisplayed.passes.slice(1), [painted.passes[1], restored]);
+
     previous = await status.textContent();
     await editor.fill(`const shared = dataTexture(new Uint8Array([0, 60, 180, 255]), { width: 2, height: 2 });
 window.smokeTextureDisposals = 0;
@@ -1339,7 +1727,7 @@ src(shared).out(o2);`);
     await waitForCueStatus(page, previous);
     const shared = await snapshots();
     assert.notDeepEqual(shared.passes[1], painted.passes[1]);
-    assert.notDeepEqual(shared.passes[2], painted.passes[2]);
+    assert.notDeepEqual(shared.passes[2], restored);
     assert.equal(await disposals(), 0);
 
     previous = await status.textContent();
@@ -1357,7 +1745,8 @@ src(shared).out(o2);`);
     await waitForCueStatus(page, previous, "Scene cleared");
     assert.equal(await disposals(), 1);
     assert.deepEqual(errors, [], errors.join("\n"));
-    console.log(JSON.stringify({ rendering: terrain.rendering, score: "texture cues", disposals: await disposals() }));
+    console.log(JSON.stringify({ rendering: terrain.rendering, score: "texture cues", disposals: await disposals(),
+      animatedShadows, restoredShadows }));
   } finally {
     await page.close();
   }
@@ -1394,6 +1783,11 @@ const checkFinalCues = async (browser, baseUrl) => {
         const { o, renderer, presentation } = runtime;
         let old;
         let first;
+        let captureBackdrop = false;
+        let backdrop;
+        const pixel = document.createElement("canvas");
+        pixel.width = pixel.height = 1;
+        const pixels = pixel.getContext("2d", { willReadFrequently: true });
         const sample = (output, x, y) => {
           const target = output.history.read;
           return renderer.readRenderTargetPixelsAsync(target, Math.floor(target.width * x),
@@ -1402,6 +1796,14 @@ const checkFinalCues = async (browser, baseUrl) => {
         const draw = presentation.draw.bind(presentation);
         presentation.draw = (...args) => {
           draw(...args);
+          if (captureBackdrop) {
+            const { canvas } = runtime;
+            backdrop = [0.1, 0.9].flatMap(y => [0.1, 0.9].map(x => {
+              pixels.drawImage(canvas, Math.floor(canvas.width * x), Math.floor(canvas.height * y), 1, 1, 0, 0, 1, 1);
+              return Array.from(pixels.getImageData(0, 0, 1, 1).data);
+            }));
+            captureBackdrop = false;
+          }
           if (!old || o[1].passes[0] === old) return;
           old = null;
           first = Promise.all([o[0], o[1]].map(output => sample(output, 0.1, 0.1)))
@@ -1412,6 +1814,9 @@ const checkFinalCues = async (browser, baseUrl) => {
           watchSeed() { old = o[1].passes[0]; first = null; },
           hasSeed: () => Boolean(first),
           seed: () => first,
+          watchBackdrop() { backdrop = undefined; captureBackdrop = true; },
+          backdrop: () => backdrop,
+          size: () => [runtime.canvas.width, runtime.canvas.height],
           scenes: () => o.map(output => host.inspect(output).commit),
           display: () => runtime.output.label,
         };
@@ -1440,6 +1845,49 @@ const checkFinalCues = async (browser, baseUrl) => {
     assert.notEqual(after[1], before[1], "The torus source publishes");
     assert.equal(after[2], before[2], "The shared sphere and backdrop scene stays published");
     assert.equal(await page.evaluate(() => window.finalCueProbe.display()), "o2");
+
+    // At 3:1 the corner samples are outside the sphere grid.
+    const resizeBackdrop = async (size) => {
+      await page.locator("#stage-frame").evaluate((frame, [width, height]) => {
+        Object.assign(frame.style, { width: `${width}px`, height: `${height}px` });
+      }, size);
+      await page.waitForFunction(([width, height]) => {
+        const [w, h] = window.finalCueProbe.size();
+        return w === width * window.devicePixelRatio && h === height * window.devicePixelRatio;
+      }, size, { timeout: PAGE_TIMEOUT_MS });
+    };
+    const paintBackdrop = async (blue) => {
+      const source = `renderScene(<mesh><planeGeometry args={[2, 2]} /><nodeMaterial
+        vertexNode={TSL.vec4(TSL.positionLocal.xy, 0, 1)}
+        fragmentNode={TSL.vec4(TSL.step(0.5, TSL.uv().y).mul(0.75).add(0.0625),
+          TSL.step(0.5, TSL.uv().x).mul(0.75).add(0.0625), ${blue}, 1)} /></mesh>, o1);`;
+      const previous = await page.evaluate(() => window.finalCueProbe.scenes());
+      await run(source, "renderScene");
+      const current = await page.evaluate(() => window.finalCueProbe.scenes());
+      assert.notEqual(current[1], previous[1]);
+      assert.equal(current[2], after[2], "Replacing the producer keeps the backdrop scene published");
+    };
+    const checkBackdrop = async (blue) => {
+      await page.evaluate(() => window.finalCueProbe.watchBackdrop());
+      const capture = await page.waitForFunction(() => window.finalCueProbe.backdrop(), null, { timeout: PAGE_TIMEOUT_MS });
+      const actual = await capture.jsonValue();
+      const expected = [[232, 71], [232, 232], [71, 71], [71, 232]];
+      for (const [index, color] of actual.entries()) {
+        const target = [...expected[index], blue, 255];
+        assert.ok(color.every((value, channel) => Math.abs(value - target[channel]) <= 2),
+          `Backdrop corner ${index}: ${color} should match ${target}`);
+      }
+      return actual;
+    };
+    await resizeBackdrop([540, 180]);
+    await paintBackdrop(0.25);
+    const corners = await checkBackdrop(137);
+    await resizeBackdrop([672, 224]);
+    await checkBackdrop(137);
+    await paintBackdrop(0.0625);
+    const resizedCorners = await checkBackdrop(71);
+    console.log(JSON.stringify({ rendering: await page.evaluate(() => window.finalCueProbe.rendering),
+      score: "output texture corners", corners, resizedCorners }));
     assert.deepEqual(errors, [], errors.join("\n"));
   } finally {
     await page.close();
@@ -1470,10 +1918,37 @@ const main = async () => {
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
 
   try {
-    await checkDynamicInstancing(browser, baseUrl);
-    if (process.argv.includes("--dynamic-instancing-only")) return;
+    if (process.argv.includes("--particle-links-only")) {
+      await checkParticleLinks(browser, baseUrl);
+      return;
+    }
+    if (process.argv.includes("--texture-cues-only")) {
+      await checkTextureCues(browser, baseUrl);
+      await checkFinalCues(browser, baseUrl);
+      return;
+    }
+    if (process.argv.includes("--attribution-only")) {
+      await checkPlaygroundAttribution(browser, baseUrl);
+      await checkGalleryAttribution(browser, baseUrl);
+      return;
+    }
+    const rehearsalOnly = process.argv.includes("--live-cue-rehearsals-only");
+    if (!rehearsalOnly) {
+      await checkDynamicInstancing(browser, baseUrl);
+      if (process.argv.includes("--dynamic-instancing-only")) return;
+      await checkPlaygroundAttribution(browser, baseUrl);
+      await checkGalleryAttribution(browser, baseUrl);
+    }
+    await checkLiveCueRehearsals(browser, baseUrl, {
+      selectedBackend,
+      checkRenderer,
+      waitForCueStatus,
+      runCueBlock,
+    });
+    if (rehearsalOnly) return;
     await checkTrailSwitch(browser, baseUrl);
     await checkDrawingCues(browser, baseUrl);
+    await checkParticleLinks(browser, baseUrl);
     await checkTextureCues(browser, baseUrl);
     await checkFinalCues(browser, baseUrl);
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);

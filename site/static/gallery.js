@@ -208,7 +208,8 @@ function openViewer(card) {
   const archive = card.dataset.archive;
   const original = viewer.querySelector(".sketch-original");
   viewer.querySelector("h1").textContent = title;
-  viewer.querySelector(".sketch-tags").textContent = card.querySelector(".sketch-tags").textContent;
+  const tags = card.querySelector(".sketch-tags").cloneNode(true);
+  viewer.querySelector(".sketch-tags").replaceChildren(...tags.childNodes);
   viewer.querySelector(".sketch-summary").textContent = card.querySelector(".sketch-description").textContent;
   const editor = new URL("../playground/index.html", location.href);
   editor.searchParams.set("example", id);
@@ -217,9 +218,15 @@ function openViewer(card) {
   }
   viewer.querySelector("[data-editor-link]").href = editor.href;
   viewer.querySelector("[data-source-link]").href = card.dataset.source;
-  const referenceLink = viewer.querySelector("[data-reference-link]");
-  referenceLink.hidden = !card.dataset.reference;
-  if (card.dataset.reference) referenceLink.href = card.dataset.reference;
+  const attribution = viewer.querySelector(".sketch-attribution");
+  const { reference, referenceCredit } = card.dataset;
+  const referenceLink = attribution.querySelector("[data-reference-link]");
+  attribution.hidden = !reference;
+  if (reference) referenceLink.href = reference;
+  else referenceLink.removeAttribute("href");
+  attribution.querySelector("span[data-reference-credit]").textContent = referenceCredit
+    ? " · Original example by " + referenceCredit
+    : "";
   if (archive) {
     viewer.querySelector("[data-archive-link]").href =
       `../legacy-playground/examples/${archive.replace(/\.js$/, ".html")}`;

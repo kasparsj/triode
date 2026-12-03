@@ -2,6 +2,7 @@ export const morphTargets = {
   id: "morph-targets-jsx",
   label: "Morph Targets",
   reference: "webgl_morphtargets.html",
+  referenceCredit: "Discover three.js",
   params: [
     { name: "spherify", label: "Spherify", min: 0, max: 1, step: 0.01, value: 0 },
     { name: "twist", label: "Twist", min: 0, max: 1, step: 0.01, value: 0 },
