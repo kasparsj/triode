@@ -288,6 +288,7 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
 // lines and points may cover little area while still spanning the stage.
 // Fog Lattice additionally requires motion because its floor alone spans the stage.
 const visibilityCases = {
+  "mandelbrot":                ["zoom", 1.2, 8, 24],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
@@ -315,6 +316,7 @@ const visibilityCases = {
 };
 
 const liveVisibilityControls = new Set([
+  "mandelbrot",
   "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
   "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
   "dynamic-water-geometry-jsx", "draw-range-jsx",

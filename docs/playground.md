@@ -20,7 +20,7 @@ Run `npm run build` and `npm run site:build` to build the site locally. With the
 
 Use `screencap()` to download a PNG. Run `vidRecorder.start()` and `vidRecorder.stop()` in separate cues to download a WebM recording. `s0.initScreen()` requests a display source through the browser picker.
 
-Use `await s0.initExtension(url, readParameters)` to sample frames from a compatible hosted sketch. The optional callback returns the sketch's parameters as an object of scalar values. The Playground requests a new frame when those values change. Once the source is ready, use `src(s0).out(o0)`. Run `s0.clear()` to close the sketch.
+Use `await s0.initExtension(url, readParameters)` to sample frames from a compatible hosted sketch. The optional callback returns the sketch's parameters as an object of scalar values. The Playground requests a new frame when those values change. The sketch must keep the same frame size until it reconnects. Once the source is ready, use `src(s0).out(o0)`. Run `s0.clear()` to close the sketch.
 
 The Mandelbrot example uses the [standalone Triode Extensions sketch](https://kasparsj.github.io/triode-extensions/mandelbrot/), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 

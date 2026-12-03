@@ -983,7 +983,7 @@ export async function createSceneHost(runtime, onError) {
         const ready = pending.then(() => undefined);
         ready.catch(() => {});
         return ready;
-      });
+      }, error => onError(cueError(error, 'Media')));
     }
     scope.renderScene = (tree, output = runtime.o[0], options = {}) => {
       if (!runtime.o.includes(output)) throw new Error('Expected a Triode scene output');
@@ -1469,6 +1469,7 @@ export async function createSceneHost(runtime, onError) {
       disposeMedia(sourceOwners.get(slot));
       applyMedia(slot, resource);
       sourceOwners.set(slot, resource);
+      resource?.start?.();
     }
     for (const [name, definition] of job.functions) {
       functions.set(name, definition);

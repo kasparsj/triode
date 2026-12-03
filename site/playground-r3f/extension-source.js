@@ -25,7 +25,7 @@ function sameParameters(previous, next) {
     Object.keys(next).every(key => Object.hasOwn(previous, key) && Object.is(previous[key], next[key]));
 }
 
-export async function connectExtension(signal, address, readParameters) {
+export async function connectExtension(signal, address, readParameters, reportError) {
   signal.throwIfAborted();
   const url = extensionUrl(address);
   if (readParameters !== undefined && typeof readParameters !== 'function') {
@@ -53,6 +53,7 @@ export async function connectExtension(signal, address, readParameters) {
     let lastParameters;
     let animation;
     let timeout;
+    let frameUpdated;
 
     function release() {
       if (!active) return;
@@ -68,7 +69,7 @@ export async function connectExtension(signal, address, readParameters) {
     function fail(error) {
       if (!active) return;
       release();
-      if (ready) console.warn('[triode] Extension stopped rendering.', error);
+      if (ready) reportError(new Error(`The hosted sketch stopped. Run the cue to reconnect. ${error.message}`, { cause: error }));
       else reject(error);
     }
 
@@ -96,6 +97,11 @@ export async function connectExtension(signal, address, readParameters) {
       requestFrame();
     }
 
+    function start(onFrame) {
+      frameUpdated = onFrame;
+      if (active && readParameters) animation = requestAnimationFrame(update);
+    }
+
     channel.port1.onmessage = ({ data }) => {
       const bitmap = data?.bitmap;
       try {
@@ -107,9 +113,10 @@ export async function connectExtension(signal, address, readParameters) {
             !bitmap.width || !bitmap.height || bitmap.width > maxDimension || bitmap.height > maxDimension) {
           throw new Error('The extension returned an invalid frame.');
         }
-        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-          Object.assign(canvas, { width: bitmap.width, height: bitmap.height });
+        if (ready && (canvas.width !== bitmap.width || canvas.height !== bitmap.height)) {
+          throw new Error('The hosted sketch changed its frame size.');
         }
+        if (!ready) Object.assign(canvas, { width: bitmap.width, height: bitmap.height });
         context.clearRect(0, 0, canvas.width, canvas.height);
         context.drawImage(bitmap, 0, 0);
         clearTimeout(timeout);
@@ -118,9 +125,9 @@ export async function connectExtension(signal, address, readParameters) {
           ready = true;
           // Once prepared, the media slot owns the resource through release().
           listeners.abort();
-          if (readParameters) animation = requestAnimationFrame(update);
-          resolve({ canvas, release });
+          resolve({ canvas, start, release });
         }
+        frameUpdated?.();
       } catch (error) {
         fail(error);
       } finally {
