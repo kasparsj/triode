@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
-import { editorExamples } from "../../site/playground-r3f/example-ports.js";
+import { editorExamples, textureLayoutSketchUrl } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
@@ -286,9 +286,10 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
 // Each case specifies a representative control edit, a minimum percentage of
 // contrasting pixels, and a minimum percentage span on both stage axes. Sparse
 // lines and points may cover little area while still spanning the stage.
-// Fog Lattice additionally requires motion because its floor alone spans the stage.
+// The last value, when present, is the minimum percentage of moving pixels.
 const visibilityCases = {
   "mandelbrot":                ["zoom", 1.2, 8, 24],
+  "texture-layout":            ["density", 8, 4, 20, 0.5],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
@@ -317,6 +318,7 @@ const visibilityCases = {
 
 const liveVisibilityControls = new Set([
   "mandelbrot",
+  "texture-layout",
   "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
   "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
   "dynamic-water-geometry-jsx", "draw-range-jsx",
@@ -379,6 +381,7 @@ function installPlaygroundCapture({ fixedTrail = false } = {}) {
     }
 
     window.readPresetDisplay = () => runtime.output.label;
+    window.readPresetSource = () => runtime.s[0].src?.toDataURL();
     const graphIds = new WeakMap();
     let nextGraphId = 0;
     window.readPresetGraphs = () => runtime.o.map(({ passes }) => passes.map(pass => {
@@ -488,11 +491,19 @@ const runVisibilityChecks = async (browser, baseUrl) => {
         failures.push(`- ${id} ${variant}: expected at least two frames with ${minContrast}% contrasting pixels and ${minSpan}% span on both stage axes`);
       }
       if (minMotion !== undefined && !samples.slice(1).every(({ motionPercent }) => motionPercent >= minMotion)) {
-        failures.push(`- ${id} ${variant}: expected at least ${minMotion}% of pixels to change between each sampled image of the rotating lattice`);
+        failures.push(`- ${id} ${variant}: expected at least ${minMotion}% of pixels to change between sampled frames`);
       }
     };
 
     try {
+      const localSketch = process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL;
+      if (id === "texture-layout" && localSketch) {
+        await page.route(`${textureLayoutSketchUrl}**`, async (route) => {
+          const asset = route.request().url().slice(textureLayoutSketchUrl.length);
+          const response = await route.fetch({ url: new URL(asset, localSketch).href });
+          await route.fulfill({ response });
+        });
+      }
       await page.addInitScript(installPlaygroundCapture);
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== texturedBoxId) url.searchParams.set("example", id);
@@ -513,6 +524,8 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       const readDisplay = () => page.evaluate(() => window.readPresetDisplay());
       const before = await readGraphs();
       const output = await readDisplay();
+      const sourceFrame = id === "texture-layout" ? await page.evaluate(() => window.readPresetSource()) : null;
+      if (id === "texture-layout") assert.match(sourceFrame, /^data:image\/png/);
       await numberInput.fill(String(value));
       assert.equal(await numberInput.inputValue(), String(value));
       if (liveVisibilityControls.has(id)) {
@@ -536,6 +549,12 @@ const runVisibilityChecks = async (browser, baseUrl) => {
           if (destinations.has(`o${slot}`)) assert.notDeepEqual(passes, before[slot]);
           else assert.deepEqual(passes, before[slot]);
         }
+      }
+      if (sourceFrame) {
+        await page.waitForFunction((previous) => {
+          const current = window.readPresetSource();
+          return current && current !== previous;
+        }, sourceFrame, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
       }
       assert.equal(await readDisplay(), output, `${id} keeps its display selection`);
       await checkVisibility(`${control}:${value}`);
