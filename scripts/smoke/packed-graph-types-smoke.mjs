@@ -26,8 +26,10 @@ try {
 
   const consumerCode = `${snippet}
 import type { TriodeSynthApi } from 'triode';
+import { mandelbrotTransform } from 'triode/extensions/mandelbrot';
 declare const synth: TriodeSynthApi;
 synth.solid3(synth.vec3(0.5, 0.3, 0.8));
+synth.setFunction(mandelbrotTransform);
 
 const { generators: { only } } = createSignalFactory([{ name: 'only', type: 'src' }]);
 // @ts-expect-error This factory did not register the built-in blend method.
@@ -119,8 +121,17 @@ const invalidBindings: SignalFunctionBindings = { coordinates: { isNode: true } 
   writeFileSync(join(consumer, "run-emitter.mjs"), `
 import assert from 'node:assert/strict';
 import { createSignalFactory, transformDefinitions } from 'triode/graph';
+import { mandelbrotTransform } from 'triode/extensions/mandelbrot';
 import { emitSignalFunction } from 'triode/tsl';
 import { glslFn, wgslFn } from 'three/tsl';
+
+const extensionFactory = createSignalFactory(transformDefinitions);
+assert.equal(extensionFactory.generators.mandelbrot, undefined);
+const mandelbrot = extensionFactory.setFunction(mandelbrotTransform);
+const [fractal] = mandelbrot().toGraph().operations;
+assert.equal(fractal.name, 'mandelbrot');
+assert.deepEqual(fractal.inputs.map(({ value }) => value.value), [100, 2, [-1, 0]]);
+assert.equal(createSignalFactory(transformDefinitions).generators.mandelbrot, undefined);
 
 const { generators: { src } } = createSignalFactory(transformDefinitions, { textureReference: value => value });
 const graph = src('o0').toGraph();

@@ -10,6 +10,7 @@ const techniques = ["Geometry", "Textures", "Feedback", "Lines", "Points"];
 const entries = [
   ["textured-box-jsx", "Geometry", "Wrap a Hydra signal around a spinning JSX mesh.", "box-tex.js"],
   ["feedback-kaleid", "Feedback", "Fold a kaleidoscopic signal back into its own output."],
+  ["mandelbrot", "Textures", "Explore the Mandelbrot set with live controls for iterations, zoom, and center."],
   ["scene-texture-bridge-jsx", "Textures", "Use one scene's output as the texture for another scene."],
   ["line-loop-thread-jsx", "Lines", "Draw a thread through noise-driven positions and layer its trail.", "lineloop/thread.js"],
   ["torus-pulse-jsx", "Geometry", "Animate a textured ring with spin and rhythmic scaling."],
@@ -64,7 +65,7 @@ export const exampleCatalog = entries.map(([id, technique, description, archive]
   }
   return {
     id, label, technique, description, archive, source, reference, referenceCredit,
-    kind: id === "feedback-kaleid" ? "Hydra" : "JSX",
+    kind: ["feedback-kaleid", "mandelbrot"].includes(id) ? "Hydra" : "JSX",
     image: `assets/examples/${id}.webp`,
   };
 });

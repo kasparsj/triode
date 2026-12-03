@@ -491,7 +491,45 @@ async function checkRepeatPlane() {
   );
 }
 
+async function checkMandelbrot() {
+  await open("mandelbrot", { zoom: 3 });
+  await waitForFrames();
+  const before = await read();
+  const outside = await sample(0, 0.1);
+  const inside = await sample(0, 0.7);
+  const escaped = await sample(0, 0.98);
+  assert.ok(outside[0] < 0.1 && outside[3] > 0.99, `Outside color: ${outside}`);
+  assert.deepEqual(inside, [1, 1, 1, 1]);
+  assert.ok(escaped[0] > 0 && escaped[0] < 1);
+  assert.equal(escaped[0], escaped[1]);
+  assert.equal(escaped[1], escaped[2]);
+
+  await numeric("Iterations").fill("0");
+  await status("Parameters applied (live)");
+  await waitForFrames();
+  assert.deepEqual(await sample(0, 0.1), [1, 1, 1, 1]);
+
+  await numeric("Iterations").fill("100");
+  await numeric("Zoom").fill("0.5");
+  await numeric("Center X").fill("0");
+  await numeric("Center Y").fill("1.4");
+  await status("Parameters applied (live)");
+  await waitForFrames();
+  const after = await read();
+  assert.deepEqual(after.outputs[0].liveParams, {
+    iterations: 100,
+    zoom: 0.5,
+    centerX: 0,
+    centerY: 1.4,
+  });
+  assert.ok((await sample(0, 0.7))[0] < 0.1);
+  assertSamePasses(before, after);
+  assert.equal(after.attempts.length, before.attempts.length);
+  console.log("Mandelbrot rendered the fractal and applied all four controls live.");
+}
+
 try {
+  await checkMandelbrot();
   await checkDraft();
   await checkStagedReaders();
   await checkBridge();

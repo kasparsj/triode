@@ -21,3 +21,20 @@ Use the CPU-side color, vector, matrix and coordinate helpers on `triode.synth` 
 In the Playground, `tex()` and `texture()` create offscreen textures for use by that cue. Use `out()` to change a live output.
 
 A failed Playground cue keeps the previous scene, output histories, display selection and source bindings. Use **Open GLSL archive** in the Playground to run a sketch with raw GLSL transforms, `ShaderMaterial`, or composer effects.
+
+## Optional Mandelbrot source
+
+Open [Mandelbrot in the Playground](https://kasparsj.github.io/triode/playground/index.html?example=mandelbrot) to change the iteration limit, zoom, and center while the sketch runs. A smaller zoom value shows a smaller region in more detail.
+
+In another Playground sketch, run `setFunction(mandelbrotTransform)` before calling `mandelbrot()`. In a browser project that bundles Triode as a module, import the same definition.
+
+```js
+import Triode from 'triode';
+import { mandelbrotTransform } from 'triode/extensions/mandelbrot';
+
+const triode = await Triode.create({ detectAudio: false });
+triode.synth.setFunction(mandelbrotTransform);
+triode.synth.mandelbrot(100, 2, [-1, 0]).out();
+```
+
+For the original sketch's iteration sweep, pass `({ time }) => (time * 20) % 100` as the first argument. The shader runs at most 1,000 iterations per pixel.

@@ -11,6 +11,10 @@
       "types": "./src/index.d.ts",
       "import": "./src/package-entry.js"
     },
+    "./extensions/mandelbrot": {
+      "types": "./src/extensions/mandelbrot.d.ts",
+      "import": "./src/extensions/mandelbrot.js"
+    },
     "./graph": {
       "types": "./src/graph/index.d.ts",
       "import": "./src/graph/index.js"

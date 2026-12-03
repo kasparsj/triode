@@ -7,6 +7,7 @@ import { createMipmappedSampler, ScenePass } from './scene-pass.js';
 import { stageCandidateFrame, validateCandidateFrame } from './output-frame.js';
 import { createSignalFactory } from '../../src/graph/index.js';
 import { normalizeOutput } from '../../src/graph/signal.js';
+import { mandelbrotTransform } from '../../src/extensions/mandelbrot.js';
 import { createSamples, fieldCoordinates, pathCoordinates, readSamples, segmentCoordinates } from '../../src/lib/drawing-samples.js';
 import { resolveTexture } from '../../src/output.js';
 import { createDataTexture } from '../../src/three/tx.js';
@@ -778,7 +779,7 @@ export async function createSceneHost(runtime, onError) {
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
       React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
-      useOutputTexture, HeightShadows, TerrainSurface, ColumnField,
+      useOutputTexture, HeightShadows, TerrainSurface, ColumnField, mandelbrotTransform,
       Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
     function claim(destination) {

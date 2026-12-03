@@ -27,6 +27,24 @@ const lighting = `
 `;
 
 export const editorExamples = [
+  {
+    id: 'mandelbrot',
+    label: 'Mandelbrot',
+    params: [
+      { name: 'iterations', label: 'Iterations', min: 0, max: 1000, step: 1, value: 100 },
+      { name: 'zoom', label: 'Zoom', min: 0.001, max: 5, step: 0.001, value: 2 },
+      { name: 'centerX', label: 'Center X', min: -2.5, max: 1, step: 0.001, value: -1 },
+      { name: 'centerY', label: 'Center Y', min: -1.5, max: 1.5, step: 0.001, value: 0 },
+    ],
+    code: `// Register the optional source for this sketch.
+setFunction(mandelbrotTransform);
+const iterations = liveParam("iterations", o0);
+const zoom = liveParam("zoom", o0);
+const centerX = liveParam("centerX", o0);
+const centerY = liveParam("centerY", o0);
+mandelbrot(iterations, zoom, [centerX, centerY]).out(o0);
+render(o0);`,
+  },
   port('scene-texture-bridge', `
 renderScene(
   <PointField shape="square" width={Math.floor(params.grid)} height={Math.floor(params.grid)}
