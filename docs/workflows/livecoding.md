@@ -61,7 +61,7 @@ H.render(H.o0);
 Use the interactive playground for fast recipe edits and sharable links:
 
 - [Playground Guide](../playground.md)
-- Published page: `https://kasparsj.github.io/triode/playground/index.html`
+- Published page: `https://triode.live/playground/index.html`
 
 ## Rehearse mesh motion
 
@@ -84,7 +84,7 @@ Open Torus Pulse. Its scene block wraps the torus in `<Motion>` and publishes it
 
 ## Rehearse Polygon Rings
 
-Open [Polygon Rings](https://kasparsj.github.io/triode/playground/index.html?example=polygon-rings-jsx). Use Alt+Enter to run the block under the cursor. A blank line separates each cue.
+Open [Polygon Rings](https://triode.live/playground/index.html?example=polygon-rings-jsx). Use Alt+Enter to run the block under the cursor. A blank line separates each cue.
 
 1. In the drawing block, change the count in `draw("loop", 3, …)` to `5` and run it. The same path now draws a pentagon.
 2. Set the count to `100` and `harmonic` to `0.12`. Run again to see the seventh harmonic reshape the ring. Change `"loop"` to `"dots"` and run once more. Dots also accept a rectangular field such as `[50, 50]`.

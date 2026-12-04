@@ -162,7 +162,7 @@ const validateRecipeDeepLinks = async () => {
   );
   const content = await fs.readFile(recipesPath, "utf8");
   const links = content.matchAll(
-    /\]\(https:\/\/kasparsj\.github\.io\/triode\/playground\/index\.html\?example=([a-z0-9-]+)\)/g,
+    /\]\(https:\/\/triode\.live\/playground\/index\.html\?example=([a-z0-9-]+)\)/g,
   );
   const linkedIds = new Set(Array.from(links, (match) => match[1]));
 

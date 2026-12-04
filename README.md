@@ -25,9 +25,9 @@ triode is a Three.js-powered runtime for Hydra-style live coding. The Playground
 
 ## Project Site
 
-- GitHub Pages publishes docs and runnable examples from this repository.
-- Interactive playground: `https://kasparsj.github.io/triode/playground/index.html`
-- Versioned docs are published under `/docs/latest/` and `/docs/vX.Y.Z/`.
+- [Project site](https://triode.live/)
+- [Interactive playground](https://triode.live/playground/index.html)
+- [Latest documentation](https://triode.live/docs/latest/). Versioned docs are published under `/docs/vX.Y.Z/`.
 - Local site build output: `site-dist/`
 - Local builds use the bundled d8a4d2c archive for original sketches and rollback. Its path and SHA-256 are in the [Playground guide](./docs/playground.md).
 

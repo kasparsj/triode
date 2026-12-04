@@ -103,13 +103,13 @@ The instance name keys its controls within the draft and scene output. A geometr
 
 ## Instanced Columns
 
-Open [Instanced Columns](https://kasparsj.github.io/triode/playground/index.html?example=instanced-columns-jsx) and choose a **Height rule**. The cue shows the noise programs, lights, material, and camera for Shaded Landscape, City, and Oscillator Columns. The **Columns** parameter group owns the layout and height controls. Press **Ctrl+Shift+Enter** to apply those changes. The stock Oscillator Columns surface uses Hydra `osc(...)`.
+Open [Instanced Columns](https://triode.live/playground/index.html?example=instanced-columns-jsx) and choose a **Height rule**. The cue shows the noise programs, lights, material, and camera for Shaded Landscape, City, and Oscillator Columns. The **Columns** parameter group owns the layout and height controls. Press **Ctrl+Shift+Enter** to apply those changes. The stock Oscillator Columns surface uses Hydra `osc(...)`.
 
 `<ColumnField>` builds on `<Instances>` and keys its controls by the field name and the scene output. The default `centered` layout centers rows and spaces each axis by its box size. `fractional` uses `sqrt(count)` as the index width, with 0.02-unit cubes and steps. City uses this layout with its fixed height rule. `spaced` steps by 1.4 times the larger box dimension and offsets both axes by half the index width. If camera framing depends on the field size, pass the same field configuration to `columnFieldLayout(field, o0)` and to the JSX element in that cue.
 
 The `sample(x, z, { heightMin, heightMax, noiseScale })` callback returns a height multiplier or `{ height, color }`. A material goes inside the element, and `geometry={layout => ...}` can supply geometry using the layout's `box` dimensions. [ColumnField source](../site/playground-r3f/components/column-field.jsx)
 
-In the [Column Field Rehearsal](https://kasparsj.github.io/triode/playground/index.html?example=column-field-rehearsal-jsx), two fields each have their own scene and controls. The Compose cue layers both outputs through Hydra.
+In the [Column Field Rehearsal](https://triode.live/playground/index.html?example=column-field-rehearsal-jsx), two fields each have their own scene and controls. The Compose cue layers both outputs through Hydra.
 
 1. Change **Ridge → Count**. The stage stays put until Run. Put the caret in the **Ridge** cue and press **Alt+Enter**. Only the left field changes.
 2. Replace Ridge's sample callback with `sample={() => 0.6}` and run the Ridge cue again. Towers keeps its own height rule and moving Hydra material.
