@@ -2,7 +2,9 @@ import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
 import { runCue } from "./cue-runner.js";
 import { editorExamples } from "./example-ports.js";
-import { connectMandelbrotNavigation } from "./mandelbrot-navigation.js";
+import {
+  configureMandelbrotZoom, connectMandelbrotNavigation, createMandelbrotLandmarks,
+} from "./mandelbrot-navigation.js";
 
 export function mountGalleryStage(frame, id, onError) {
   const example = editorExamples.find((preset) => preset.id === id);
@@ -20,6 +22,7 @@ export function mountGalleryStage(frame, id, onError) {
   let stopped = false;
   let retirement;
   let disconnectNavigation;
+  let mandelbrotControls;
 
   function dimensions() {
     const { width, height } = frame.getBoundingClientRect();
@@ -82,12 +85,24 @@ export function mountGalleryStage(frame, id, onError) {
 
     if (stopped) return;
     if (paramScope) {
-      disconnectNavigation = connectMandelbrotNavigation(canvas, example.params, () => paramScope.values, values => {
+      mandelbrotControls = document.createElement("div");
+      mandelbrotControls.className = "sketch-mandelbrot-controls";
+      const zoomLabel = document.createElement("label");
+      const zoomInput = document.createElement("input");
+      zoomLabel.append("Zoom", zoomInput);
+      const zoom = configureMandelbrotZoom(zoomInput, example.params.find(({ name }) => name === "zoom"));
+      zoom.sync(paramScope.values.zoom);
+      const updateView = values => {
         for (const [name, value] of Object.entries(values)) {
           paramScope.values[name] = value;
           host.updateLiveParam(paramScope, name, value);
         }
-      });
+        zoom.sync(paramScope.values.zoom);
+      };
+      zoomInput.addEventListener("input", () => updateView({ zoom: zoom.read() }));
+      mandelbrotControls.append(zoomLabel, createMandelbrotLandmarks(updateView, "gallery-quiet"));
+      frame.after(mandelbrotControls);
+      disconnectNavigation = connectMandelbrotNavigation(canvas, example.params, () => paramScope.values, updateView);
     }
     return runtime.isRenderingAll ? "" : runtime.output.label;
   });
@@ -96,6 +111,7 @@ export function mountGalleryStage(frame, id, onError) {
     if (retirement) return retirement;
     stopped = true;
     disconnectNavigation?.();
+    mandelbrotControls?.remove();
     resize?.disconnect();
     canvas.removeEventListener("webglcontextlost", contextLost);
     canvas.remove();

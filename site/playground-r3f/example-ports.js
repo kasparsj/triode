@@ -36,11 +36,11 @@ export const editorExamples = [
     label: 'Mandelbrot',
     gallery: {
       order: 1.5, technique: 'Textures', kind: 'Hydra', hosted: mandelbrotSketchUrl,
-      description: 'Scroll over the Mandelbrot set to zoom and drag to pan. Open in Playground to adjust iterations, zoom, and center.',
+      description: 'Scroll over the Mandelbrot set to zoom, drag to pan, or jump to a landmark. Open in Playground to edit coordinates and iterations.',
     },
     params: [
       { name: 'iterations', label: 'Iterations', min: 0, max: 1000, step: 1, value: 100 },
-      { name: 'zoom', label: 'Zoom', min: 0.001, max: 5, step: 0.001, value: 2 },
+      { name: 'zoom', label: 'Zoom', min: 1e-8, max: 5, step: 0.001, value: 2 },
       { name: 'centerX', label: 'Center X', min: -2.5, max: 1, step: 0.001, value: -1 },
       { name: 'centerY', label: 'Center Y', min: -1.5, max: 1.5, step: 0.001, value: 0 },
     ],
@@ -50,7 +50,7 @@ const zoom = liveParam("zoom", o0);
 const centerX = liveParam("centerX", o0);
 const centerY = liveParam("centerY", o0);
 await s0.initExtension("${mandelbrotSketchUrl}", () => ({
-  iterations: iterations(), zoom: zoom(), centerX: centerX(), centerY: centerY(),
+  iterations: iterations(), zoom: zoom(), centerX: centerX(), centerY: centerY(), palette: "smooth",
 }));
 src(s0).out(o0);
 render(o0);`,
