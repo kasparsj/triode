@@ -94,7 +94,7 @@ render(o0);`,
     id: 'waveform-scope',
     label: 'Waveform Scope',
     gallery: {
-      order: 1.875, technique: 'Feedback', kind: 'Hydra', hosted: waveformScopeSketchUrl,
+      order: 2.5, technique: 'Feedback', kind: 'Hydra', hosted: waveformScopeSketchUrl,
       description: 'Blend two sine waves into a texture and let previous traces fade into a moving trail.',
     },
     params: [
