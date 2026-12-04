@@ -298,8 +298,19 @@ export async function checkAudioBandHistory(
       !(await preview.screenshot()).equals(still),
       "The gallery feedback displays the live texture",
     );
+    await gallery
+      .getByRole("button", { name: "Fullscreen", exact: true })
+      .click();
+    const presentation = gallery.getByRole("dialog");
+    await presentation
+      .getByRole("button", { name: "Pause audio", exact: true })
+      .waitFor();
     await pause(gallery, 0);
     await play(gallery, 0);
+    await presentation
+      .getByRole("button", { name: "Exit fullscreen", exact: true })
+      .click();
+    await presentation.waitFor({ state: "hidden" });
     const editorHref = await gallery
       .getByRole("link", { name: "Open in Playground" })
       .getAttribute("href");
@@ -430,10 +441,10 @@ export async function checkAudioBandHistory(
       name: "Example",
       exact: true,
     });
-    const select = async (preset) => {
+    const select = async (preset, prefix) => {
       const previous = await status.textContent();
       await picker.selectOption(preset);
-      await waitForCueStatus(editor, previous);
+      await waitForCueStatus(editor, previous, prefix);
     };
     const resources = () =>
       editor.evaluate(() => window.bandHistoryProbe.resources());
@@ -473,9 +484,21 @@ export async function checkAudioBandHistory(
     );
     await select(id);
     await play(editor, 4);
+    await select("textured-box", "Original sketch loaded");
+    await closed(editor, 4);
+    assert.deepEqual(
+      await resources(),
+      {
+        sourceTextures: [null, installed.sourceTextures[1]],
+        feedbackPasses: 0,
+      },
+      "An archived selection still retires the audio preset",
+    );
+    await select(id);
+    await play(editor, 5);
     await editor.getByRole("button", { name: "Shutdown", exact: true }).click();
     await editor.getByText("Shut down", { exact: true }).waitFor();
-    await closed(editor, 4);
+    await closed(editor, 5);
     assert.deepEqual(editorErrors, []);
     console.log(
       `Audio Band History passed in Examples and Playground (${rendering.backend})`,

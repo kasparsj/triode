@@ -51,6 +51,7 @@ const presentation = mountPresentation(stage, enterPresentation, (active) => {
   sourceRequest?.abort();
   sourceRequest = undefined;
   source.hidden = !active;
+  live?.setPresentation(active);
   if (active) {
     sourceToggle.setAttribute("aria-pressed", "true");
     void loadSource(currentCard.dataset.sketch);

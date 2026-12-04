@@ -13,7 +13,6 @@ export const historyLength = 160;
 export const audioBandHistory = {
   id: 'audio-band-history',
   label: 'Audio Band History',
-  retireOnPresetSwitch: true,
   gallery: {
     order: 2.6, technique: 'Feedback', kind: 'Hydra',
     source: 'site/playground-r3f/audio-band-history.js',

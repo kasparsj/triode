@@ -1462,23 +1462,7 @@ export async function createSceneHost(runtime, onError) {
       }
       if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
-    for (const output of retiringOutputs(job)) {
-      const previous = committed.get(output);
-      if (previous) remove(previous);
-      committed.delete(output);
-      const host = cameras.get(output);
-      if (host) {
-        host.controls?.dispose();
-        host.controls = null;
-        // A disjoint cue may already have prepared a scene for this slot.
-        host.retired = true;
-      }
-      output.stop();
-      presetOwners.delete(output);
-      liveParameters.retire(output);
-      replaceTextureOwners([output]);
-      suzanneAsset.release(output);
-    }
+    for (const output of retiringOutputs(job)) retireOutput(output);
     if (job.graphs.size) mount();
     for (const [slot, { resource }] of job.media) {
       disposeMedia(sourceOwners.get(slot));
@@ -1536,16 +1520,48 @@ export async function createSceneHost(runtime, onError) {
     ), { preset, presetDestinations: [output.label], keepPreset: Boolean(preset) });
   }
 
-  function releaseSource(slot, src) {
+  function retireOutput(output) {
+    const previous = committed.get(output);
+    if (previous) remove(previous);
+    committed.delete(output);
+    const host = cameras.get(output);
+    if (host) {
+      host.controls?.dispose();
+      host.controls = null;
+      // A disjoint cue may already have prepared a scene for this slot.
+      host.retired = true;
+    }
+    output.stop();
+    presetOwners.delete(output);
+    liveParameters.retire(output);
+    replaceTextureOwners([output]);
+    suzanneAsset.release(output);
+  }
+
+  function retirePreset(preset, slot, src) {
     if (drawingJob) {
-      queueMicrotask(() => releaseSource(slot, src));
+      queueMicrotask(() => retirePreset(preset, slot, src));
       return;
     }
     const resource = sourceOwners.get(slot);
-    if (!resource || resource.src !== src) return;
-    sourceOwners.delete(slot);
-    disposeMedia(resource);
-    applyMedia(slot, null);
+    let changed = false;
+    if (resource && resource.src === src) {
+      sourceOwners.delete(slot);
+      disposeMedia(resource);
+      applyMedia(slot, null);
+      changed = true;
+    }
+    for (const [output, owner] of presetOwners) {
+      if (owner !== preset) continue;
+      feedbackSources.delete(output);
+      retireOutput(output);
+      changed = true;
+    }
+    if (changed) {
+      // Prepared cues must validate against the current source and output state.
+      publication++;
+      historyVersion++;
+    }
   }
 
   function resize(width, height) {
@@ -1612,7 +1628,7 @@ export async function createSceneHost(runtime, onError) {
   }
 
   return {
-    admit: admissions.admit, run, clear, releaseSource, resize, shutdown, inspect,
+    admit: admissions.admit, run, clear, retirePreset, resize, shutdown, inspect,
     parameterStatus: liveParameters.status, updateLiveParam: liveParameters.update, componentControls: liveParameters.componentControls,
   };
 }

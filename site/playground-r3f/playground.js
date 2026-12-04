@@ -637,7 +637,7 @@ const loadExample = (exampleId, options = {}) => {
   for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
   if (audioBands) {
     audioBands.dispose();
-    host?.releaseSource(state.runtime.s[0], audioBands.canvas);
+    host?.retirePreset(audioBandHistory, state.runtime.s[0], audioBands.canvas);
   }
   audioBands = nextExample === audioBandHistory ? createAudioBandControls("playground-quiet") : undefined;
   if (audioBands) els.stageCaption.append(audioBands.controls);

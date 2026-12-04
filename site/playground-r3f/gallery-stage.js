@@ -40,6 +40,12 @@ export function mountGalleryStage(frame, id, onError) {
     report(new Error("The preview lost its graphics context"));
   }
 
+  function setPresentation(active) {
+    if (!audioBands) return;
+    const toolbar = active ? frame.querySelector(".sketch-presentation-actions") : frame.nextElementSibling;
+    toolbar.prepend(audioBands.controls);
+  }
+
   function tick(now) {
     if (stopped) return;
     try {
@@ -91,7 +97,7 @@ export function mountGalleryStage(frame, id, onError) {
 
     if (stopped) return;
     if (audioBands) {
-      frame.nextElementSibling.prepend(audioBands.controls);
+      setPresentation(frame.hasAttribute("data-presentation"));
       audioBands.setAvailable(true);
     }
     if (paramScope) {
@@ -145,5 +151,5 @@ export function mountGalleryStage(frame, id, onError) {
     return retirement;
   }
 
-  return { ready, stop };
+  return { ready, stop, setPresentation };
 }
