@@ -1,4 +1,5 @@
 import { playgroundExamples } from '../playground/examples.js';
+import { bandLimitedFbm } from './band-limited-fbm.js';
 import { afterimage } from './threejs/afterimage.js';
 import { renderToTexture } from './threejs/render-to-texture.js';
 import { geometryColors } from './threejs/geometry-colors.js';
@@ -942,4 +943,5 @@ render(o0);`,
   dynamicWaterGeometry,
   drawRange,
   splineExtrusion,
+  bandLimitedFbm,
 ];
