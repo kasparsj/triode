@@ -13,6 +13,7 @@ import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
 import { checkColumnFields } from "./column-fields.mjs";
 import { checkBandLimitedFbm } from "./band-limited-fbm.mjs";
+import { checkAudioBandHistory } from "./audio-band-history.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2603,6 +2604,9 @@ const main = async () => {
   const browserType = process.argv.includes("--firefox") ? firefox : chromium;
   const browser = await browserType.launch(browserType === chromium ? {
     headless: true, ...(process.env.TRIODE_BROWSER && { channel: process.env.TRIODE_BROWSER }),
+    ...(expectedBackend === "webgpu" && process.platform === "linux" && {
+      args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=vulkan", "--disable-vulkan-surface"],
+    }),
   } : { firefoxUserPrefs: { "dom.webgpu.enabled": false, "webgl.force-enabled": true } });
   const checkTerrainPilot = () => checkTerrainComponentPilot(browser, baseUrl, {
     selectedBackend, checkRenderer, waitForCueStatus, runCueBlock,
@@ -2613,8 +2617,16 @@ const main = async () => {
   const checkFbm = () => checkBandLimitedFbm(browser, baseUrl, {
     selectedBackend, checkRenderer, waitForCueStatus, attachErrorCollectors,
   });
+  const thumbnail = process.argv.includes("--audio-band-history-thumbnail");
+  const checkAudioBands = () => checkAudioBandHistory(browser, baseUrl, {
+    selectedBackend, checkRenderer, waitForCueStatus, attachErrorCollectors, thumbnail,
+  });
 
   try {
+    if (thumbnail || process.argv.includes("--audio-band-history-only")) {
+      await checkAudioBands();
+      return;
+    }
     if (process.argv.includes("--band-limited-fbm-only")) {
       await checkFbm();
       return;
@@ -2687,6 +2699,7 @@ const main = async () => {
     await checkTerrainPilot();
     await checkColumns();
     await checkFbm();
+    await checkAudioBands();
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkWaveformGallery(browser, baseUrl);
     await checkFluidBlueGallery(browser, baseUrl);

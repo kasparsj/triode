@@ -32,6 +32,12 @@ The Image Palette example samples a strip of colors from the bundled image to pa
 
 The Waveform Scope example uses a blend of two sine waves as a texture in a feedback loop. Frequency ratio, Amplitude mix, and Phase (degrees) reshape the trace while the trail keeps moving. The [standalone Triode Extensions viewer](https://kasparsj.github.io/triode-extensions/waveform-scope/) shows the trace by itself and is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
+**Audio Band History** starts silent. Press **Play audio** for an original 4.8-second loop. **Pause audio** holds the trace and the loop position. Play resumes both. Switching sketches, a cue error, or shutting down releases the audio session. Returning to the sketch starts with an empty history and waits for Play.
+
+The five bands cover 40–160, 160–500, 500–1500, 1500–4000, and 4000–8000 Hz. Each band includes its lower bound and excludes its upper bound. The analyser reads the playback signal every 40 ms. Each trace holds up to 160 samples, or about 6.4 seconds, with new samples on the right. To change the feedback effect in the Playground, edit and run the second cue block. It uses the history canvas through `src(s0)`. The example was inspired by [kasparsj/hy's FFT example](https://github.com/kasparsj/hy/blob/a9f40c7af4563f07f337dada044c599a543d7c89/examples/fft/fft-wav-scope-live.js).
+
+After building the site, run `npm run test:smoke:browser:examples:chromium -- --audio-band-history-thumbnail` to regenerate the gallery WebP from the history canvas at fixed sample times using a 48 kHz offline render of the loop.
+
 The Fluid Blue example displays an animated dye simulation from Triode Extensions. The preset sends elapsed time in 1/30-second increments so the sketch keeps moving with steady controls. Speed scales how fast the simulation runs. Viscosity smooths the flow as it evolves. Change Reset (toggle) in either direction to restart from the same pattern with your current settings. Set Speed to 0 to hold the pattern. Run `s0.clear()` to close the hosted sketch if you no longer need its source. [Standalone Fluid Blue viewer](https://kasparsj.github.io/triode-extensions/fluid-blue/) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
 All original 3D preset IDs and gallery URLs resolve to source and runnable demos from d8a4d2c. The JSX ports of those presets use the original ID with a `-jsx` suffix. Feedback Kaleid keeps its original ID.

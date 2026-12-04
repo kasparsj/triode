@@ -5,6 +5,7 @@ import { createSceneHost } from "./scene-host.jsx";
 import { cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
 import { runCue } from "./cue-runner.js";
 import { editorExamples } from "./example-ports.js";
+import { audioBandHistory, createAudioBandControls } from "./audio-band-history.js";
 import { cueError } from "./cue-bindings.js";
 import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
@@ -32,6 +33,8 @@ let invocation = 0;
 let hasWorkingOutput = false;
 let parameterScope;
 let disconnectMandelbrot;
+let audioBands;
+let audioErrorInvocation = 0;
 const controlSetters = new Map();
 
 const URL_KEYS = Object.freeze({
@@ -65,6 +68,7 @@ const els = {
   status: document.getElementById("status"),
   shareStatus: document.getElementById("share-status"),
   controls: document.getElementById("controls"),
+  stageCaption: document.querySelector(".stage-caption"),
   code: document.getElementById("code-editor"),
   canvas: document.getElementById("playground-canvas"),
   error: document.getElementById("error"),
@@ -630,6 +634,9 @@ const loadExample = (exampleId, options = {}) => {
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : defaultExample);
+  audioBands?.dispose();
+  audioBands = nextExample === audioBandHistory ? createAudioBandControls("playground-quiet") : undefined;
+  if (audioBands) els.stageCaption.append(audioBands.controls);
   for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
   revision++;
   state.explicitCode = hasCodeOverride;
@@ -699,7 +706,13 @@ function showLoadedStatus(draft) {
     : "Original sketch loaded. Open the legacy Playground to run it.");
 }
 
+function disableAudioAfterError() {
+  audioErrorInvocation = invocation;
+  audioBands?.setAvailable(false);
+}
+
 function report(cause, range, source, initiatingRevision) {
+  disableAudioAfterError();
   const error = cueError(cause, "Evaluation");
   setStatus(error.stage + ": " + error.message, true);
   const location = range ? cueLocation(source, range[0]) + " · Draft " + initiatingRevision + "\n" : "";
@@ -741,6 +754,7 @@ async function runSketch(gesture) {
   const sourceRevision = revision;
   const attempt = ++invocation;
   const example = state.selectedExample;
+  const activeAudio = audioBands;
   const entry = draftEntry;
   const preset = editorExamples.includes(example) ? example : undefined;
   const wholeSource = range[0] === 0 && range[1] === source.length;
@@ -780,7 +794,10 @@ async function runSketch(gesture) {
         const parameterPlan = cueParameterFootprints(source, range, destinations);
         return {
           parameterPlan,
-          bindings: { params: values, [parameterPlan.recorder]: recordKey },
+          bindings: {
+            params: values, [parameterPlan.recorder]: recordKey,
+            ...(activeAudio && { audioBandCanvas: activeAudio.canvas }),
+          },
           options: {
             preset, presetDestinations: isPreset ? [...destinations] : presetDestinations,
             replacePreset: isPreset, keepPreset: Boolean(retainedCues), params, paramScope: paramOwner,
@@ -792,11 +809,20 @@ async function runSketch(gesture) {
     });
     syncComponentControls();
     updateParameterStatus();
+    if (activeAudio && activeAudio === audioBands) {
+      // Disjoint cues can commit after a newer cue updates the editor status.
+      if (state.runtime.s[0].src !== activeAudio.canvas) activeAudio.setAvailable(false);
+      else if (attempt > audioErrorInvocation) activeAudio.setAvailable(true);
+    }
     if (attempt !== invocation) return;
     hasWorkingOutput = true;
     setStatus("Scene committed (" + id + ")");
   } catch (error) {
     if (attempt === invocation) report(error, range, source, sourceRevision);
+    else if (activeAudio && activeAudio === audioBands) {
+      const cancellation = lease?.signal.reason;
+      if (!cancellation || (error !== cancellation && error?.cause !== cancellation)) disableAudioAfterError();
+    }
   } finally {
     retainedCues?.delete(lease);
   }
@@ -814,6 +840,8 @@ async function shutdown() {
   invocation++;
   flushPendingDraft();
   listeners.abort();
+  audioBands?.dispose();
+  audioBands = undefined;
   disconnectMandelbrot?.();
   resizeObserver?.disconnect();
   clearTimeout(state.shareStatusTimeoutId);
@@ -857,6 +885,7 @@ async function initialize() {
 
   listen(window, "pagehide", (event) => {
     flushPendingDraft();
+    audioBands?.stop();
     if (!event.persisted) void shutdown();
   });
   document.addEventListener("click", (event) => {
