@@ -39,6 +39,26 @@ npm run site:build:versioned
 
 ## Quickstart
 
+Open the [Playground](https://triode.live/playground/index.html), replace the editor contents with this sketch, and press Ctrl+Shift+Enter.
+
+```jsx
+renderScene(
+  <mesh>
+    <boxGeometry />
+    <TriodeMaterial signal={osc(8, 0.1, 0.8).rotateDeg(45)} />
+  </mesh>,
+  o0,
+  { cameraPosition: [2, 2, 3], controls: true },
+);
+render(o0);
+```
+
+`TriodeMaterial` maps the animated Hydra pattern onto the cube. Drag the canvas to orbit it.
+
+For more on JSX scenes and live texture routing, see the [Playground guide](./docs/playground.md), [component reference](./docs/reference/playground-components.md), and [examples index](./docs/reference/examples-index.md).
+
+### Browser embedding
+
 Load the distribution in a browser and run a Hydra-style synth:
 
 ```html
@@ -51,8 +71,6 @@ Load the distribution in a browser and run a Hydra-style synth:
 ```
 
 For browser bundlers, import `Triode` from `triode` and call the same functions on `triode.synth`. Use `makeGlobal: false` when embedding in a host application.
-
-For JSX scenes and live texture routing, see the [Playground guide](./docs/playground.md), [component reference](./docs/reference/playground-components.md), and [examples index](./docs/reference/examples-index.md).
 
 #### Vite note
 
