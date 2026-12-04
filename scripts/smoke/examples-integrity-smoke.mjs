@@ -206,7 +206,7 @@ const validateMaintainedCatalog = async () => {
   }
 
   const entries = new Map(exampleCatalog.map(entry => [entry.id, entry]));
-  for (const [id, kind] of [["mandelbrot", "Hydra"], ["texture-layout", "JSX"]]) {
+  for (const [id, kind] of [["mandelbrot", "Hydra"], ["texture-layout", "JSX"], ["fluid-blue", "Hydra"]]) {
     const hosted = entries.get(id);
     assert.equal(hosted.kind, kind);
     assert.equal(hosted.hosted, presets.get(id).gallery.hosted);

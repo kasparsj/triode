@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- A Fluid Blue example with an animated dye simulation from Triode Extensions and live speed, viscosity, and reset controls.
 - A Waveform Scope example that blends two sine waves into a hosted texture and draws a moving feedback trail with live controls.
 - A Texture Layout example that wraps a hosted mosaic around a rotating box, with live seed and grid density controls.
 - A Terrain Component Pilot that gives two reusable terrain surfaces independent controls and routes their shared Hydra inputs through one JSX scene into feedback.
