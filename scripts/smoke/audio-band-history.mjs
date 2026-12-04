@@ -429,6 +429,11 @@ export async function checkAudioBandHistory(
     await run("src(s0).out(o0); render(o0);");
     await finishCue();
     await closed(editor, 1);
+    await editor
+      .locator("#error")
+      .filter({ hasText: "Audio Band History test cue failed" })
+      .waitFor();
+    assert.match(await status.textContent(), /^Scene committed/);
     assert.ok(
       await playButton(editor).isDisabled(),
       "A genuine disjoint cue failure disables Play until a later cue commits",

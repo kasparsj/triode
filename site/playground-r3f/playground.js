@@ -709,15 +709,11 @@ function showLoadedStatus(draft) {
     : "Original sketch loaded. Open the legacy Playground to run it.");
 }
 
-function disableAudioAfterError() {
+function report(cause, range, source, initiatingRevision, { updateStatus = true } = {}) {
   audioErrorInvocation = invocation;
   audioBands?.setAvailable(false);
-}
-
-function report(cause, range, source, initiatingRevision) {
-  disableAudioAfterError();
   const error = cueError(cause, "Evaluation");
-  setStatus(error.stage + ": " + error.message, true);
+  if (updateStatus) setStatus(error.stage + ": " + error.message, true);
   const location = range ? cueLocation(source, range[0]) + " · Draft " + initiatingRevision + "\n" : "";
   showError(location + error.message);
   if (error.stage === "Deformation") updateParameterStatus();
@@ -824,7 +820,9 @@ async function runSketch(gesture) {
     if (attempt === invocation) report(error, range, source, sourceRevision);
     else if (activeAudio && activeAudio === audioBands) {
       const cancellation = lease?.signal.reason;
-      if (!cancellation || (error !== cancellation && error?.cause !== cancellation)) disableAudioAfterError();
+      if (!cancellation || (error !== cancellation && error?.cause !== cancellation)) {
+        report(error, range, source, sourceRevision, { updateStatus: false });
+      }
     }
   } finally {
     retainedCues?.delete(lease);
