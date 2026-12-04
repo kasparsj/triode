@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
-import { editorExamples, textureLayoutSketchUrl } from "../../site/playground-r3f/example-ports.js";
+import { editorExamples, textureLayoutSketchUrl, waveformScopeSketchUrl } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
@@ -24,11 +24,23 @@ const upstreamExamples = "https://github.com/mrdoob/three.js/blob/181e04eea8b569
 const forcedWebgl2 = process.argv.includes("--force-webgl2");
 const expectedBackend = forcedWebgl2 ? "webgl2"
   : process.argv.includes("--require-webgpu") ? "webgpu" : undefined;
-const textureLayoutTestUrl = process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL;
+const hostedTestUrls = [
+  [textureLayoutSketchUrl, process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL],
+  [waveformScopeSketchUrl, process.env.TRIODE_WAVEFORM_SCOPE_TEST_URL],
+].filter(([, local]) => local);
 
 function hostedAssetUrl(url) {
-  if (!textureLayoutTestUrl || !url.startsWith(textureLayoutSketchUrl)) return url;
-  return new URL(url.slice(textureLayoutSketchUrl.length), textureLayoutTestUrl).href;
+  const [hosted, local] = hostedTestUrls.find(([prefix]) => url.startsWith(prefix)) ?? [];
+  return local ? new URL(url.slice(hosted.length), local).href : url;
+}
+
+async function routeHostedAssets(page) {
+  for (const [hosted] of hostedTestUrls) {
+    await page.route(`${hosted}**`, async (route) => {
+      const response = await route.fetch({ url: hostedAssetUrl(route.request().url()) });
+      await route.fulfill({ response });
+    });
+  }
 }
 
 function checkRenderer(rendering) {
@@ -296,6 +308,7 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
 const visibilityCases = {
   "mandelbrot":                ["zoom", 1.2, 8, 24],
   "texture-layout":            ["density", 8, 4, 20, 0.5],
+  "waveform-scope":             ["frequencyRatio", 4, 1, 25, 0.2],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
@@ -325,6 +338,7 @@ const visibilityCases = {
 const liveVisibilityControls = new Set([
   "mandelbrot",
   "texture-layout",
+  "waveform-scope",
   "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
   "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
   "dynamic-water-geometry-jsx", "draw-range-jsx",
@@ -463,13 +477,16 @@ function installPlaygroundCapture({ fixedTrail = false } = {}) {
   };
 }
 
-const runVisibilityChecks = async (browser, baseUrl) => {
+const runVisibilityChecks = async (browser, baseUrl, only) => {
   const parameterizedPresets = editorExamples.filter(({ params }) => params.length > 0);
   assert.deepEqual(Object.keys(visibilityCases).sort(), parameterizedPresets.map(({ id }) => id).sort());
   const failures = [];
   for (const { id, params } of parameterizedPresets) {
+    if (only && id !== only) continue;
     const [control, value, minContrast, minSpan, minMotion] = visibilityCases[id];
     const componentControl = id === "instanced-columns-jsx";
+    const sourceEdits = id === "texture-layout" ? [["seed", 43]]
+      : id === "waveform-scope" ? [["mix", 0.8], ["phase", 90]] : null;
     const parameterKey = componentControl ? "component:o0:column-field:Columns:" + control : control;
     const page = await browser.newPage();
     const runtimeErrors = attachErrorCollectors(page, baseUrl);
@@ -502,12 +519,7 @@ const runVisibilityChecks = async (browser, baseUrl) => {
     };
 
     try {
-      if (id === "texture-layout" && textureLayoutTestUrl) {
-        await page.route(`${textureLayoutSketchUrl}**`, async (route) => {
-          const response = await route.fetch({ url: hostedAssetUrl(route.request().url()) });
-          await route.fulfill({ response });
-        });
-      }
+      if (sourceEdits) await routeHostedAssets(page);
       await page.addInitScript(installPlaygroundCapture);
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== texturedBoxId) url.searchParams.set("example", id);
@@ -528,8 +540,9 @@ const runVisibilityChecks = async (browser, baseUrl) => {
       const readDisplay = () => page.evaluate(() => window.readPresetDisplay());
       const before = await readGraphs();
       const output = await readDisplay();
-      const sourceFrame = id === "texture-layout" ? await page.evaluate(() => window.readPresetSource()) : null;
-      if (id === "texture-layout") assert.match(sourceFrame, /^data:image\/png/);
+      const readSource = () => page.evaluate(() => window.readPresetSource());
+      const sourceFrame = sourceEdits ? await readSource() : null;
+      if (sourceEdits) assert.match(sourceFrame, /^data:image\/png/);
       await numberInput.fill(String(value));
       assert.equal(await numberInput.inputValue(), String(value));
       if (liveVisibilityControls.has(id)) {
@@ -554,20 +567,23 @@ const runVisibilityChecks = async (browser, baseUrl) => {
           else assert.deepEqual(passes, before[slot]);
         }
       }
-      if (sourceFrame) {
+      if (sourceEdits) {
         const waitForSourceChange = (previous) => page.waitForFunction((old) => {
           const current = window.readPresetSource();
           return current && current !== old;
         }, previous, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
         await waitForSourceChange(sourceFrame);
-        const densityFrame = await page.evaluate(() => window.readPresetSource());
-        await page.locator('[data-parameter="seed"] input[type="number"]').fill("43");
-        await waitForSourceChange(densityFrame);
-        assert.equal(await status.textContent(), "Parameters applied (live)");
-        assert.deepEqual(await readGraphs(), before, `${id} retains published passes while changing seed`);
+        for (const [name, nextValue] of sourceEdits) {
+          const previousFrame = await readSource();
+          await page.locator(`[data-parameter="${name}"] input[type="number"]`).fill(String(nextValue));
+          await waitForSourceChange(previousFrame);
+          assert.equal(await status.textContent(), "Parameters applied (live)");
+          assert.deepEqual(await readGraphs(), before, `${id} retains published passes while changing ${name}`);
+        }
       }
       assert.equal(await readDisplay(), output, `${id} keeps its display selection`);
-      await checkVisibility(`${control}:${value}`);
+      const edits = [[control, value], ...(sourceEdits ?? [])];
+      await checkVisibility(edits.map(([name, nextValue]) => `${name}:${nextValue}`).join(", "));
 
       const draft = source.trimEnd() + "\n// Reopened draft";
       await field.fill(draft);
@@ -1118,6 +1134,52 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     assert.equal(recovered.searchParams.get("example"), "textured-box");
     assert.equal(recovered.searchParams.get("code"), code);
     assert.equal(recovered.searchParams.get("params"), params);
+  } finally {
+    await page.close();
+  }
+};
+
+const checkWaveformGallery = async (browser, baseUrl) => {
+  const page = await browser.newPage();
+  const errors = attachErrorCollectors(page, baseUrl);
+  try {
+    await routeHostedAssets(page);
+    await page.goto(selectedBackend(new URL(`${baseUrl}/examples/index.html`)).href);
+    await page.getByRole("link", { name: "Waveform Scope", exact: true }).click();
+    const stage = page.locator('.sketch-stage[data-preview-state="playing"]');
+    const canvas = stage.getByLabel("Waveform Scope live preview");
+    await canvas.waitFor({ timeout: PAGE_TIMEOUT_MS });
+    if (expectedBackend) {
+      assert.ok(await canvas.evaluate((surface, backend) => Boolean(surface.getContext(backend)), expectedBackend));
+    }
+    const viewer = page.locator("#sketch-viewer");
+    assert.equal(await viewer.getByRole("link", { name: "Triode Extensions" }).getAttribute("href"),
+      waveformScopeSketchUrl);
+    assert.ok(await viewer.getByRole("link", { name: "CC BY-NC-SA 4.0" }).isVisible());
+    const still = viewer.getByAltText("Still from Waveform Scope");
+    assert.equal(await still.getAttribute("src"), `${waveformScopeSketchUrl}preview.webp`);
+    await still.evaluate(image => image.decode());
+
+    const screenshot = await canvas.screenshot();
+    const contrast = await page.evaluate(async (png) => {
+      const image = new window.Image();
+      image.src = png;
+      await image.decode();
+      const copy = document.createElement("canvas");
+      copy.width = image.width;
+      copy.height = image.height;
+      const context = copy.getContext("2d");
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, copy.width, copy.height);
+      let tracePixels = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 1] > 100 && data[i + 2] > 100 && data[i + 1] > data[i] + 30) tracePixels++;
+      }
+      return tracePixels / (copy.width * copy.height);
+    }, `data:image/png;base64,${screenshot.toString("base64")}`);
+    assert.ok(contrast > 0.005 && contrast < 0.4, `Expected a colored trace over black, got ${contrast}`);
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(`Waveform Scope gallery passed (${expectedBackend ?? "automatic backend"}, hosted preview and live trace)`);
   } finally {
     await page.close();
   }
@@ -2382,6 +2444,12 @@ const main = async () => {
   });
 
   try {
+    if (process.argv.includes("--waveform-scope-only")) {
+      const failures = await runVisibilityChecks(browser, baseUrl, "waveform-scope");
+      assert.deepEqual(failures, [], failures.join("\n"));
+      await checkWaveformGallery(browser, baseUrl);
+      return;
+    }
     if (process.argv.includes("--column-fields-only")) {
       await checkColumns();
       return;
@@ -2432,6 +2500,7 @@ const main = async () => {
     await checkTerrainPilot();
     await checkColumns();
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
+    await checkWaveformGallery(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);
     await checkPresetOwnership(browser, baseUrl);
