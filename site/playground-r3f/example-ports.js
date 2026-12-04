@@ -36,7 +36,7 @@ export const editorExamples = [
     label: 'Mandelbrot',
     gallery: {
       order: 1.5, technique: 'Textures', kind: 'Hydra', hosted: mandelbrotSketchUrl,
-      description: 'Explore the Mandelbrot set with live controls for iterations, zoom, and center.',
+      description: 'Scroll over the Mandelbrot set to zoom and drag to pan. Open in Playground to adjust iterations, zoom, and center.',
     },
     params: [
       { name: 'iterations', label: 'Iterations', min: 0, max: 1000, step: 1, value: 100 },

@@ -24,7 +24,7 @@ Use `screencap()` to download a PNG. Run `vidRecorder.start()` and `vidRecorder.
 
 Use `await s0.initExtension(url, readParameters)` to sample frames from a compatible hosted sketch. The optional callback returns the sketch's parameters as an object of scalar values. The Playground requests a new frame when those values change. The sketch must keep the same frame size until it reconnects. Once the source is ready, use `src(s0).out(o0)`. Run `s0.clear()` to close the sketch.
 
-The Mandelbrot example uses the [standalone Triode Extensions sketch](https://kasparsj.github.io/triode-extensions/mandelbrot/), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+In the Mandelbrot example, scroll over the preview to zoom at the pointer and drag to pan. In the Playground, the Zoom, Center X, and Center Y controls follow the view. The example uses the [standalone Triode Extensions sketch](https://kasparsj.github.io/triode-extensions/mandelbrot/), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
 The Texture Layout example wraps a seeded mosaic around a rotating box. Seed and Grid density update the texture while the box keeps spinning. The [standalone Triode Extensions sketch](https://kasparsj.github.io/triode-extensions/texture-layout/) uses the same generator and is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
