@@ -32,6 +32,24 @@ synth.solid3(synth.vec3(0.5, 0.3, 0.8));
 const { generators: { only } } = createSignalFactory([{ name: 'only', type: 'src' }]);
 // @ts-expect-error This factory did not register the built-in blend method.
 only().blend(only());
+
+const offscreen = { label: 'offscreen' };
+const staged = createSignalFactory<'stage'>(transformDefinitions, {
+  defaultOutput: offscreen,
+  outputPolicy: {
+    out(chain, output, settings) {
+      const graph: SignalGraph<'stage'> = chain.toGraph();
+      if (output === offscreen && settings.staticTexture) graph.operations.length;
+    },
+    tex: () => offscreen,
+  },
+  observeStep(definition, inputs) {
+    const name: string = definition.name;
+    const args: readonly unknown[] = inputs;
+  },
+});
+const stagedChain = staged.generators.solid().render(offscreen).blend(staged.generators.solid());
+const texture: unknown = stagedChain.texture({ output: offscreen }, { stop: false });
 `;
   writeFileSync(join(consumer, "consumer.ts"), consumerCode);
   writeFileSync(join(consumer, "emitter.ts"), `${emitter}

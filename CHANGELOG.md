@@ -29,6 +29,7 @@
   - `npm run format:check`
 
 ### Changed
+- Points Waves and Terrain Displacement use reusable Playground components, with the sketch keeping control of texture routing and camera setup.
 - Instanced Columns uses a reusable JSX column field with grouped layout and height controls. The Column Field Rehearsal shows two fields with independent controls.
 - Dots Noise, Color Smear, Dense White Dots, Single Dot, and Scrolling Dots Storm use shorter `draw("dots", …)` cues in the Playground.
 - Textured Box is the default Playground sketch and replaces Hydra texture and JSX cube and Box over Yellow. The [Common Recipes](docs/recipes/common-recipes.md#layer-the-textured-box-over-yellow-noise) show how to layer the cube over yellow noise.

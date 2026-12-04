@@ -1,6 +1,10 @@
 export const renderToTexture = {
   id: "render-to-texture-jsx",
   label: "Render to Texture",
+  gallery: {
+    order: 31, technique: "Textures",
+    description: "Render two tori once and wrap the live image around a grid of spheres.",
+  },
   reference: "webgl_rtt.html",
   params: [
     { name: "motion", label: "Animate", min: 0, max: 1, step: 1, value: 1 },

@@ -89,8 +89,8 @@ export function createSignalPass(graph, registry, resolveTexture, previousOutput
   });
   const quad = createQuad(asColor(compiled));
   return {
-    draw(renderer, target, frame) {
-      compiled.update({ ...frame, width: target.width, height: target.height });
+    draw(renderer, target, frame, view) {
+      compiled.update({ ...frame, width: target.width, height: target.height }, view);
       quad.draw(renderer, target);
     },
     dispose: quad.dispose,

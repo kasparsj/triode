@@ -2,7 +2,8 @@ import { DataUtils, Mesh } from 'three';
 import { playgroundExamples as legacyExamples } from "../playground/examples.js";
 import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
-import { compileCue, cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
+import { cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
+import { runCue } from "./cue-runner.js";
 import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
 import { readComponentOverrides } from "./cue-parameters.js";
@@ -15,8 +16,6 @@ const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", 
 const retainedCueExamples = new Set([terrainPilotId, "column-field-rehearsal-jsx"]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...editorExamples, ...archivedExamples];
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const evaluate = new AsyncFunction("scope", "source", "with (scope) { return eval(source); }");
 const listeners = new AbortController();
 const listen = (target, type, handler) =>
   target.addEventListener(type, handler, { signal: listeners.signal });
@@ -82,6 +81,8 @@ const state = {
   selectedExample: defaultExample,
   values: {},
   componentControls: [],
+  legacyControls: [],
+  legacyDraft: false,
   shareStatusTimeoutId: null,
   explicitCode: false,
   reviewBeforeRun: false,
@@ -148,8 +149,10 @@ const setShareStatus = (text, isError = false) => {
   }
 };
 
+const paramDescriptors = (example) => [...example.params, ...(example.legacyParams ?? [])];
+
 const toParamState = (example) => {
-  return example.params.reduce((acc, param) => {
+  return paramDescriptors(example).reduce((acc, param) => {
     acc[param.name] = param.value;
     return acc;
   }, {});
@@ -184,7 +187,7 @@ const applyParamOverrides = (overrides) => {
     return;
   }
 
-  state.selectedExample.params.forEach((param) => {
+  paramDescriptors(state.selectedExample).forEach((param) => {
     if (!(param.name in overrides)) {
       return;
     }
@@ -197,7 +200,8 @@ const applyParamOverrides = (overrides) => {
 
 const collectParamOverrides = () => {
   const overrides = Object.fromEntries(parameterScope?.componentOverrides ?? []);
-  for (const param of [...state.selectedExample.params, ...state.componentControls]) {
+  const legacy = state.legacyDraft ? state.selectedExample.legacyParams : state.legacyControls;
+  for (const param of [...state.selectedExample.params, ...legacy, ...state.componentControls]) {
     const value = asNumber(state.values[param.name]);
     if (!isSameNumber(value, param.value)) {
       overrides[param.name] = value;
@@ -436,6 +440,11 @@ const createControl = (param) => {
     revision++;
     state.rawParams = null;
     state.values[param.name] = value;
+    // Keep an explicit saved component value in sync with edits to its old control.
+    const overrides = parameterScope?.componentOverrides;
+    if (param.componentAlias && overrides?.has(param.componentAlias)) {
+      overrides.set(param.componentAlias, value);
+    }
     const live = rendererReady && host?.updateLiveParam(parameterScope, param.name, value);
     if (live && host.parameterStatus(parameterScope, param.name) === "live" &&
       els.status.dataset.state !== "error" && !els.status.textContent.startsWith("Preparing cue")) {
@@ -503,7 +512,7 @@ const createControl = (param) => {
 
 const renderControls = () => {
   els.controls.replaceChildren();
-  state.selectedExample.params.forEach((param) => {
+  [...state.selectedExample.params, ...state.legacyControls].forEach((param) => {
     els.controls.appendChild(createControl(param));
   });
   const instances = new Map();
@@ -536,6 +545,11 @@ const renderControls = () => {
 
 function syncComponentControls() {
   const next = host.componentControls(parameterScope);
+  const legacy = state.selectedExample.legacyParams?.filter(({ name, componentAlias }) =>
+    host.parameterStatus(parameterScope, name) ||
+    (state.legacyDraft && !next.some((control) => control.name === componentAlias))) ?? [];
+  const legacyChanged = legacy.length !== state.legacyControls.length
+    || legacy.some((param, i) => param !== state.legacyControls[i]);
   const previous = state.componentControls;
   const changed = next.length !== previous.length || next.some((param, i) => param.name !== previous[i].name);
   const previousDefaults = new Map(previous.map(({ name, value }) => [name, value]));
@@ -546,13 +560,14 @@ function syncComponentControls() {
   if (consumedOverrides) parameterScope.componentOverrideCount = overrideCount;
   if (consumedOverrides || defaultsChanged) state.rawParams = null;
   state.componentControls = next;
+  state.legacyControls = legacy;
   if (changed) {
     const names = new Set(next.map(param => param.name));
     for (const { name } of previous) if (!names.has(name)) delete state.values[name];
     for (const { name, selectedValue } of next) state.values[name] ??= selectedValue;
-    renderControls();
   }
-  if (changed || consumedOverrides || defaultsChanged) queueShareSync();
+  if (changed || legacyChanged) renderControls();
+  if (changed || legacyChanged || consumedOverrides || defaultsChanged) queueShareSync();
 }
 
 const loadExample = (exampleId, options = {}) => {
@@ -576,8 +591,11 @@ const loadExample = (exampleId, options = {}) => {
   state.selectedExample = nextExample;
   state.values = toParamState(nextExample);
   state.componentControls = [];
-  applyParamOverrides(paramOverrides);
-  const componentOverrides = readComponentOverrides(paramOverrides);
+  state.legacyDraft = hasCodeOverride && Boolean(nextExample.usesLegacyControls?.(codeOverride));
+  state.legacyControls = state.legacyDraft ? nextExample.legacyParams : [];
+  const overrides = nextExample.normalizeSavedControls?.(paramOverrides, state.legacyDraft) ?? paramOverrides;
+  applyParamOverrides(overrides);
+  const componentOverrides = readComponentOverrides(overrides);
   const retainedCues = retainedCueExamples.has(nextExample.id) ? new Set() : undefined;
   parameterScope = { values: state.values, initial: currentParams(), retainedCues,
     componentOverrides, componentOverrideCount: componentOverrides.size };
@@ -679,18 +697,12 @@ async function runSketch(gesture) {
   els.status.dataset.sourceRevision = sourceRevision;
   els.status.dataset.range = range.join(":");
   try {
-    const destinations = cueDestinations(source, range, gesture);
     let presetDestinations = [];
-    if (isPreset) presetDestinations = [...destinations];
-    else if (preset && (wholeSource || retainedCues)) {
+    if (!isPreset && preset && (wholeSource || retainedCues)) {
       // Independent cues keep ownership of their stock destinations.
       const stockSource = preset.code.trimStart();
       presetDestinations = [...cueDestinations(stockSource, [0, stockSource.length], "buffer")];
     }
-    lease = host.admit(destinations);
-    retainedCues?.add(lease);
-    const plan = cueParameterFootprints(source, range, destinations);
-    const compiled = compileCue(source, range, gesture, plan);
     const recordKey = (site, key) => {
       if ((key !== null && typeof key === "object") || typeof key === "function") {
         // The property access will coerce this value. Avoid running its code twice.
@@ -704,11 +716,24 @@ async function runSketch(gesture) {
       }
       return key;
     };
-    const id = await host.run(lease, (scope) =>
-      evaluate(Object.assign(scope, { params: values, [plan.recorder]: recordKey }), "(async () => {\n" + compiled + "\n})()"),
-    { preset, presetDestinations, replacePreset: isPreset, keepPreset: Boolean(retainedCues), params, paramScope: paramOwner,
-      paramFootprints: plan.footprints, paramReads: reads, computedParamReads, draftEntry: entry,
-      resetTrailHistory: isPreset && trailHistoryExamples.has(example.id) });
+    const id = await runCue(host, {
+      source, range, gesture,
+      prepare(destinations, admitted) {
+        lease = admitted;
+        retainedCues?.add(lease);
+        const parameterPlan = cueParameterFootprints(source, range, destinations);
+        return {
+          parameterPlan,
+          bindings: { params: values, [parameterPlan.recorder]: recordKey },
+          options: {
+            preset, presetDestinations: isPreset ? [...destinations] : presetDestinations,
+            replacePreset: isPreset, keepPreset: Boolean(retainedCues), params, paramScope: paramOwner,
+            paramFootprints: parameterPlan.footprints, paramReads: reads, computedParamReads, draftEntry: entry,
+            resetTrailHistory: isPreset && trailHistoryExamples.has(example.id),
+          },
+        };
+      },
+    });
     syncComponentControls();
     updateParameterStatus();
     if (attempt !== invocation) return;
@@ -792,6 +817,7 @@ async function initialize() {
     revision++;
     state.explicitCode = false;
     state.rawCode = null;
+    state.legacyDraft = Boolean(state.selectedExample.usesLegacyControls?.(els.code.value));
     queueShareSync();
   });
   listen(els.code, "keydown", (event) => {

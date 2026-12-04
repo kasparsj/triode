@@ -19,6 +19,15 @@ render(o0);
 export const drawRange = {
   id: "draw-range-jsx",
   label: "BufferGeometry Draw Range",
+  gallery: {
+    order: 38, technique: "Lines",
+    description: "Change link distance and neighbor limits while the particles move.",
+    componentGuide: {
+      source: "particle-links.jsx",
+      section: "particlelinks",
+      step: "Set Link distance to zero in the Playground, then raise it again. The links disappear and return while the particles keep moving.",
+    },
+  },
   reference: "webgl_buffergeometry_drawrange.html",
   referenceCredit: "fernandojsg",
   params: [

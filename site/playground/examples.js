@@ -300,6 +300,12 @@ stage({ name: "lineloop-thread", key: "lineloop-thread" })
   {
     id: "feedback-kaleid",
     label: "Feedback Kaleid",
+    gallery: {
+      order: 1, technique: "Feedback",
+      description: "Fold a kaleidoscopic signal back into its own output.",
+      source: "site/playground/examples.js",
+      kind: "Hydra",
+    },
     params: [
       {
         name: "freq",

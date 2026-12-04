@@ -28,7 +28,7 @@ function validFade(value) {
   return value;
 }
 
-export function bindTrail(scope, outputs, attachSampler, report) {
+export function bindTrail(scope, outputs, beforeDraw, report) {
   scope.trail = (source, { fade = 0.05 } = {}) => {
     if (!outputs.includes(source)) throw new TypeError('trail expects a source output');
     if (typeof fade !== 'function') validFade(fade);
@@ -42,7 +42,7 @@ export function bindTrail(scope, outputs, attachSampler, report) {
           .layer(scope.src(source)).out(output);
         if (live) {
           let reported = false;
-          attachSampler(output, (frame, published) => {
+          beforeDraw(output, (frame, published) => {
             try {
               current = validFade(fade(frame));
               reported = false;

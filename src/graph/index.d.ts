@@ -29,11 +29,17 @@ export interface SignalGraph<Reference = unknown> {
 
 export interface SignalOutput<Reference = unknown> {
   setGraph(graph: SignalGraph<Reference>, options?: Record<string, unknown>): void;
+  renderTexture?(graph: SignalGraph<Reference>, options?: Record<string, unknown>): unknown;
 }
+
+type SignalDestination<Reference> = SignalOutput<Reference> | Record<string, unknown>;
 
 export class Signal<Reference = unknown> {
   toGraph(): SignalGraph<Reference>;
-  out(output?: SignalOutput<Reference> | Record<string, unknown>, options?: Record<string, unknown>): this;
+  out(output?: SignalDestination<Reference>, options?: Record<string, unknown>): this;
+  render(output?: SignalDestination<Reference>, options?: Record<string, unknown>): this;
+  tex(output?: SignalDestination<Reference>, options?: Record<string, unknown>): unknown;
+  texture(output?: SignalDestination<Reference>, options?: Record<string, unknown>): unknown;
   [transform: string]: unknown;
 }
 
@@ -54,8 +60,13 @@ declare const builtInCatalog: unique symbol;
 type BuiltInDefinitions = SignalTransformDefinition[] & { readonly [builtInCatalog]: true };
 
 interface SignalFactoryOptions<Reference> {
-  defaultOutput?: SignalOutput<Reference>;
+  defaultOutput?: SignalDestination<Reference>;
   textureReference?: (value: unknown) => Reference;
+  outputPolicy?: {
+    out(chain: Signal<Reference>, output: SignalDestination<Reference> | undefined, settings: Record<string, unknown>): void;
+    tex(chain: Signal<Reference>, output: SignalDestination<Reference> | undefined, settings: Record<string, unknown>): unknown;
+  };
+  observeStep?: (definition: SignalTransformDefinition, inputs: readonly unknown[]) => void;
 }
 interface SignalFactory<Reference, Chain extends Signal<Reference>> {
   generators: Record<string, (...args: unknown[]) => Chain>;

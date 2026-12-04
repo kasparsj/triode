@@ -62,13 +62,29 @@ try {
   await waitStatus("Scene committed");
   const bundle = await page.locator('script[type="module"]').getAttribute("src");
   const js = await (await page.request.get(new URL(bundle, page.url()).href)).body();
+  // This rehearsal needs a foreground on o2 regardless of the default preset.
+  const material = "osc().rotateDeg(noise(1).mult(45))";
+  const starter = `const cube = React.createRef();
+renderScene(<>
+  <ambientLight intensity={0.65} />
+  <directionalLight position={[2, 3, 4]} intensity={0.9} />
+  <mesh ref={cube}>
+    <boxGeometry />
+    <TriodeMaterial signal={${material}} lighting="phong" />
+  </mesh>
+  <Spin target={cube} y={0.8} />
+</>, o2, { clearAlpha: 0, controls: true });`;
+  const previous = await status.textContent();
+  await editor.fill(starter);
+  await editor.press("Control+Shift+Enter");
+  await page.waitForFunction((before) => {
+    const text = document.querySelector("#status").textContent;
+    return text.startsWith("Scene committed") && text !== before;
+  }, previous);
   const start = Date.now();
   const initial = await state();
   assert.equal(new Set(initial.targets.flat()).size, 8);
-  const spinBinding = 'y={liveParam("spin", o2)}';
-  const starterScene = (await editor.inputValue()).split("\n\n")[1];
-  assert.ok(starterScene.includes(spinBinding));
-  const starter = starterScene.replace(spinBinding, "y={0.8}");
+  assert.ok(initial.scene.mesh);
   const records = [];
   async function at(second) {
     const remaining = start + second * 1000 - Date.now();
@@ -101,7 +117,7 @@ try {
     "Scene committed", (_, after) => assert.equal(after.display, "o1"));
   await cue(10, "Audience palette input 7", "osc(7, 0.12).color(0.2, 0.5, 0.95).out(o1);",
     "Scene committed", (_, after) => assert.equal(after.display, "o1"));
-  await cue(20, "Material edit", starter.replace("osc().rotateDeg(noise(1).mult(45))", "src(o1).color(0.8, 1, 0.4)"),
+  await cue(20, "Material edit", starter.replace(material, "src(o1).color(0.8, 1, 0.4)"),
     "Scene committed", (before, after) => assert.equal(after.scene.mesh, before.scene.mesh));
   await cue(30, "Foreground composite with trails",
     "src(o1).layer(src(o2)).blend(src(o0), 0.15).out(o0); render(o0);",

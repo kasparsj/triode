@@ -34,6 +34,7 @@
     "setResolution",
     "tick",
     "onFrame",
+    "setOutputFrameHook",
     "liveGlobals",
     "dispose"
   ],
@@ -273,6 +274,11 @@
       "name": "onFrame",
       "signature": "onFrame(callback: (dt: number, time: number) => void): void",
       "description": ""
+    },
+    {
+      "name": "setOutputFrameHook",
+      "signature": "setOutputFrameHook(hook: TriodeOutputFrameHook): () => void",
+      "description": "Install a frame hook for this renderer. The disposer removes only this installation."
     },
     {
       "name": "liveGlobals",
@@ -728,7 +734,7 @@
   },
   "counts": {
     "constructorOptions": 20,
-    "triodeRendererMembers": 14,
+    "triodeRendererMembers": 15,
     "triodeSynthMembers": 62,
     "transformChainMembers": 8,
     "modules": 7,

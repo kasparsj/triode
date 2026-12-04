@@ -10,14 +10,14 @@ import { dynamicWaterGeometry } from './threejs/dynamic-water-geometry.js';
 import { drawRange } from './threejs/draw-range.js';
 import { splineExtrusion } from './threejs/spline-extrusion.js';
 
-function port(id, code, controls = {}, extraParams = []) {
+function port(id, gallery, code, controls = {}, extraParams = []) {
   const original = playgroundExamples.find((example) => example.id === id);
   const params = original.params.map(param => ({ ...param, ...controls[param.name] }));
-  return { ...original, id: id + '-jsx', code, params: [...params, ...extraParams] };
+  return { ...original, id: id + '-jsx', gallery, code, params: [...params, ...extraParams] };
 }
 
-function motionPort(id, code) {
-  return { ...port(id, code), retireOnPresetSwitch: true };
+function motionPort(id, gallery, code) {
+  return { ...port(id, gallery, code), retireOnPresetSwitch: true };
 }
 
 const lighting = `
@@ -34,6 +34,10 @@ export const editorExamples = [
   {
     id: 'mandelbrot',
     label: 'Mandelbrot',
+    gallery: {
+      order: 1.5, technique: 'Textures', kind: 'Hydra', hosted: mandelbrotSketchUrl,
+      description: 'Explore the Mandelbrot set with live controls for iterations, zoom, and center.',
+    },
     params: [
       { name: 'iterations', label: 'Iterations', min: 0, max: 1000, step: 1, value: 100 },
       { name: 'zoom', label: 'Zoom', min: 0.001, max: 5, step: 0.001, value: 2 },
@@ -54,6 +58,10 @@ render(o0);`,
   {
     id: 'texture-layout',
     label: 'Texture Layout',
+    gallery: {
+      order: 1.75, technique: 'Textures', hosted: textureLayoutSketchUrl,
+      description: 'Wrap an atlas of mirrored pixel tiles around a spinning box. Change the seed or grid density to rearrange the mosaic.',
+    },
     params: [
       { name: 'seed', label: 'Seed', min: 0, max: 65535, step: 1, value: 42 },
       { name: 'density', label: 'Grid density', min: 4, max: 32, step: 1, value: 12 },
@@ -85,6 +93,10 @@ render(o0);`,
   {
     id: 'waveform-scope',
     label: 'Waveform Scope',
+    gallery: {
+      order: 1.875, technique: 'Feedback', kind: 'Hydra', hosted: waveformScopeSketchUrl,
+      description: 'Blend two sine waves into a texture and let previous traces fade into a moving trail.',
+    },
     params: [
       { name: 'frequencyRatio', label: 'Frequency ratio', min: 0.5, max: 8, step: 0.01, value: 2 },
       { name: 'mix', label: 'Amplitude mix', min: 0, max: 1, step: 0.01, value: 0.5 },
@@ -104,7 +116,10 @@ src(o0).scale(1.025).rotate(1.25).mult(solid(0.77, 0.84, 0.9, 0))
   .add(trace).out(o0);
 render(o0);`,
   },
-  port('scene-texture-bridge', `
+  port('scene-texture-bridge', {
+    order: 2, technique: 'Textures',
+    description: 'Use one scene\'s output as the texture for another scene.',
+  }, `
 renderScene(
   <PointField shape="square" width={Math.floor(params.grid)} height={Math.floor(params.grid)}
     position={gradient()} size={params.tileSize} color={cnoise(100).saturate(params.sat)} />,
@@ -123,7 +138,11 @@ renderScene(
 
 render(o2);
 `),
-  port('textured-box', `
+  port('textured-box', {
+    order: 0, technique: 'Geometry',
+    description: 'Wrap a Hydra signal around a spinning JSX mesh.',
+    archive: 'box-tex.js',
+  }, `
 const box = React.createRef();
 const spinX = liveParam("spinX", o0);
 const spinY = liveParam("spinY", o0);
@@ -143,7 +162,10 @@ renderScene(
 
 render(o0);
 `),
-  motionPort('torus-pulse', `
+  motionPort('torus-pulse', {
+    order: 4, technique: 'Geometry',
+    description: 'Animate a textured ring with spin and rhythmic scaling.',
+  }, `
 const spin = liveParam("spin", o1);
 const pulse = liveParam("pulse", o1);
 renderScene(
@@ -161,7 +183,11 @@ src(o1).out(o0);
 
 render(o0);
 `),
-  port('line-loop-thread', `
+  port('line-loop-thread', {
+    order: 3, technique: 'Lines',
+    description: 'Draw a thread through noise-driven positions and layer its trail.',
+    archive: 'lineloop/thread.js',
+  }, `
 const position = solid(noise(params.xScale, 0.65).x, noise(params.yScale, 0.55).y, noise(params.zScale, 0.3).z)
   .map(-1, 1, 0, 1);
 position.out(o1);
@@ -177,7 +203,10 @@ trail(o0, { fade: () => 0.6 * Math.sqrt(0.2 - persistence()) }).out(o2);
 
 render(o2);
 `, { segments: { value: 128 }, trail: { value: 0.12 } }),
-  port('points-trail', `
+  port('points-trail', {
+    order: 5, technique: 'Points',
+    description: 'Draw a field of moving cyan-to-violet points with feedback trails.',
+  }, `
 const grid = Math.floor(params.grid);
 const position = solid(
   noise(1, 0.24).map(-1, 1, -0.1, 1.1),
@@ -204,7 +233,11 @@ trail(o1, { fade: () => 2.2 * (0.2 - persistence()) }).out(o2);
 
 render(o2);
 `, { grid: { value: 60 }, sizeMin: { value: 1.5 }, sizeMax: { value: 5.5 }, colorSat: { value: 1.4 }, trail: { value: 0.12 } }),
-  port('terrain-displacement', `
+  port('terrain-displacement', {
+    order: 6, technique: 'Textures',
+    description: 'Use dots to color a plane and noise to shape its relief.',
+    archive: 'tex-map.js',
+  }, `
 const originalDots = params.terrainDots === 1;
 const dots = originalDots ? solid(snoise(10), snoise(20)).map(-1, 1, 0, 1) : solid(
   snoise(10).map(-1, 1, 0, 1),
@@ -237,11 +270,8 @@ renderScene(
       <planeGeometry args={[20, 20]} />
       <meshLambertMaterial color={[1, 1, 1]} />
     </mesh>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
-      <planeGeometry args={[2, 2, segments, segments]} />
-      <DisplacedMaterial source={o2} colorSource={o1}
-        amount={params.displacement} wireframe={wireframe} flatShading={!wireframe} />
-    </mesh>
+    <TerrainSurface name="Terrain" height={o2} paint={o1}
+      amount={params.displacement} segments={segments} wireframe={wireframe} castShadow receiveShadow />
   </>,
   o0,
   { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.85, orthographic: true, controls: true, autoRotate: true, shadows: true },
@@ -255,6 +285,11 @@ render(o0);
   {
     id: 'terrain-component-pilot-jsx',
     label: 'Terrain Component Pilot',
+    gallery: {
+      order: 7, technique: 'Textures',
+      description: 'Wire two terrain surfaces to shared Hydra inputs and feed the scene back into Hydra.',
+      source: 'site/playground-r3f/components/terrain-surface.jsx',
+    },
     params: [],
     retireOnPresetSwitch: true,
     code: `// Paint · Hydra → o1
@@ -280,7 +315,10 @@ src(o3).scale(1.02).blend(solid(0, 0, 0, 1), 0.09)
 render(o3);
 `,
   },
-  motionPort('orbit-cluster', `
+  motionPort('orbit-cluster', {
+    order: 8, technique: 'Geometry',
+    description: 'Arrange lit spheres in a rotating cluster.',
+  }, `
 const count = Math.max(1, Math.floor(params.count));
 const colors = Array.from({ length: count }, (_, i) =>
   new THREE.Color().setHSL((i * 0.61803398875 + 0.07) % 1, 0.7, 0.55));
@@ -311,6 +349,16 @@ render(o0);
   {
     id: 'instanced-columns-jsx',
     label: 'Instanced Columns',
+    gallery: {
+      order: 9, technique: 'Geometry',
+      description: 'Use two noise fields to create a landscape of shaded instanced columns.',
+      archive: 'box-instanced-grid.js',
+      componentGuide: {
+        source: 'column-field.jsx',
+        section: 'columnfield',
+        step: 'Choose City as the Height rule in the Playground. Place the caret on renderScene and choose Run, or press Ctrl+Shift+Enter to run the full buffer.',
+      },
+    },
     params: [
       { name: 'freq', label: 'Texture Freq', min: 1, max: 20, step: 0.1, value: 8 },
       { name: 'heightRule', label: 'Height rule', min: 0, max: 2, step: 1, value: 2,
@@ -366,6 +414,15 @@ render(o0);
   {
     id: 'column-field-rehearsal-jsx',
     label: 'Column Field Rehearsal',
+    gallery: {
+      order: 10, technique: 'Geometry',
+      description: 'Compose two independently editable column fields, including a Hydra oscillator material.',
+      componentGuide: {
+        source: 'column-field.jsx',
+        section: 'columnfield',
+        step: 'Change Ridge → Count in the Playground. Place the caret in the Ridge cue and choose Run or press Alt+Enter. Towers keeps playing.',
+      },
+    },
     params: [],
     retireOnPresetSwitch: true,
     code: `// Ridge · left field
@@ -399,6 +456,11 @@ render(o0);
   {
     id: 'stack-circle-jsx',
     label: 'Stack and Circle',
+    gallery: {
+      order: 11, technique: 'Geometry',
+      description: 'Stack unequal shapes by height or place them around a circle.',
+      archive: 'cmp-stack.js',
+    },
     params: [],
     code: `solid(0.06, 0.07, 0.1).out(o1);
 
@@ -424,6 +486,11 @@ render(o0);`,
   {
     id: 'bounded-noise-jsx',
     label: 'Bounded Noise',
+    gallery: {
+      order: 12, technique: 'Geometry',
+      description: 'Move 500 colored boxes through a bounded field of noise.',
+      archive: 'cmp-noise.js',
+    },
     params: [],
     code: `const min = [-2, -1, -2];
 const max = [2, 1, 2];
@@ -448,7 +515,11 @@ renderScene(<>
 
 render(o0);`,
   },
-  port('noise-lines', `
+  port('noise-lines', {
+    order: 13, technique: 'Lines',
+    description: 'Animate colored lines through a noise field.',
+    archive: 'lines/noise.js',
+  }, `
 const position = solid(
   noise(params.scaleX, 0.02).map(-1, 1, 0, 1),
   noise(params.scaleY, 0.03).map(-1, 1, 0, 1),
@@ -465,7 +536,10 @@ trail(o1, { fade: () => 0.2 - persistence() }).out(o0);
 
 render(o0);
 `, { trail: { value: 0.18 } }),
-  port('kaleid-plane', `
+  port('kaleid-plane', {
+    order: 14, technique: 'Textures',
+    description: 'Change a plane\'s kaleidoscope and modulation while the scene stays in view.',
+  }, `
 const pattern = osc(liveParam("freq", o0), liveParam("sync", o0), 0.3)
   .kaleid(liveParam("sides", o0)).modulate(noise(liveParam("modNoise", o0)), liveParam("modAmt", o0));
 renderScene(
@@ -481,7 +555,10 @@ renderScene(
 
 render(o0);
 `),
-  port('world-fog-lattice', `
+  port('world-fog-lattice', {
+    order: 15, technique: 'Geometry',
+    description: 'Use fog and lighting to give a rotating lattice depth.',
+  }, `
 const group = React.createRef();
 const grid = Math.max(1, Math.floor(params.grid));
 const spin = liveParam("spin", o0);
@@ -514,10 +591,12 @@ renderScene(
 
 render(o0);
 `),
-  port('dots-storm', `
+  port('dots-storm', {
+    order: 16, technique: 'Points',
+    description: 'Animate a dense cloud of procedural dots.',
+  }, `
 const grid = Math.floor(params.grid);
-const brightness = liveParam("brightness", o1);
-const gain = TSL.uniform(brightness());
+const { node: gain, update: updateGain } = bindNumericUniform(liveParam("brightness", o1));
 // Integer hashing keeps the palette consistent across renderers.
 const colors = (st) => {
   const cell = st.mul(480).div(params.colorScale).floor().toUVec2();
@@ -527,7 +606,7 @@ const colors = (st) => {
   return TSL.vec4(key.equal(0).select(blue, color).add(gain), 1);
 };
 function Brightness() {
-  useFrame(() => { gain.value = brightness(); });
+  useFrame(updateGain);
   return null;
 }
 const position = solid(
@@ -552,7 +631,10 @@ trail(o1, { fade: () => 0.6 * Math.sqrt(0.2 - persistence()) }).out(o2);
 
 render(o2);
 `, { grid: { value: 40 }, dotSize: { value: 5 }, colorScale: { max: 480, step: 1, value: 480 }, trail: { value: 0.12 } }),
-  port('repeat-plane', `
+  port('repeat-plane', {
+    order: 17, technique: 'Textures',
+    description: 'Tile a byte texture and mix in an oscillator.',
+  }, `
 const size = Math.floor(params.texSize);
 let seed = 134;
 const pixels = Uint8Array.from({ length: size * size }, () => {
@@ -576,6 +658,11 @@ render(o0);
   {
     id: 'squares-sky-jsx',
     label: 'Squares Sky',
+    gallery: {
+      order: 18, technique: 'Points',
+      description: 'Scroll 500 squares positioned by independent X and Y textures.',
+      archive: 'points/squares.js',
+    },
     params: [],
     code: `const x = Uint8Array.from({ length: 500 * 500 }, () => Math.floor(Math.random() * 256));
 src(dataTexture(x, { width: 500, height: 500, filter: "nearest", wrap: "clamp", flipY: false })).out(o1);
@@ -594,6 +681,11 @@ render(o0);`,
   {
     id: 'dots-storm-scroll-jsx',
     label: 'Scrolling Dots Storm',
+    gallery: {
+      order: 19, technique: 'Points',
+      description: 'Scroll a field of dots with noise on X and a random texture on Y.',
+      archive: 'points/dots.js',
+    },
     params: [],
     code: `const y = Uint8Array.from({ length: 50 * 50 }, () => Math.floor(Math.random() * 256));
 src(dataTexture(y, { width: 50, height: 50, filter: "nearest", wrap: "clamp", flipY: false })).out(o1);
@@ -609,6 +701,11 @@ render(o0);`,
   {
     id: 'dots-noise-jsx',
     label: 'Dots Noise',
+    gallery: {
+      order: 20, technique: 'Points',
+      description: 'Draw two axes of noise and fade the dots over time.',
+      archive: 'points/noise.js',
+    },
     params: [],
     code: `const pos = solid(noise(1, 0.03).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1))
 const size = noise(0.4).map(-1, 1, 1, 10)
@@ -621,6 +718,11 @@ render(o0)`,
   {
     id: 'grid-jsx',
     label: 'Gradient Grid',
+    gallery: {
+      order: 21, technique: 'Points',
+      description: 'Place square points on a gradient grid.',
+      archive: 'points/grid.js',
+    },
     params: [],
     code: `renderScene(<PointField shape="square" width={50} height={50} position={gradient()}
   size={5} color={gradient()} />, o1, { orthographic: "viewport", controls: true });
@@ -630,6 +732,11 @@ render(o1);`,
   {
     id: 'noise-flow-jsx',
     label: 'Noise Flow',
+    gallery: {
+      order: 22, technique: 'Points',
+      description: 'Orbit a translucent field of dots over green.',
+      archive: 'points/noise-flow.js',
+    },
     params: [],
     code: `const pos = gradient().add(noise().mult(0.1));
 const size = wnoise().map(0, 1, 5, 10);
@@ -644,6 +751,11 @@ render(o1);`,
   {
     id: 'polygon-rings-jsx',
     label: 'Polygon Rings',
+    gallery: {
+      order: 23, technique: 'Lines',
+      description: 'Change a polygon into a harmonic ring of lines or dots.',
+      archive: 'lineloop/lineloop.js',
+    },
     params: [],
     code: `const harmonic = 0;
 const path = solid(
@@ -657,6 +769,10 @@ render(o1);`,
   {
     id: 'shared-ring-jsx',
     label: 'Shared Ring',
+    gallery: {
+      order: 24, technique: 'Lines',
+      description: 'Build a closed path and mark its corners from the same ordered samples.',
+    },
     params: [],
     code: `const corners = 3;
 const position = solid(
@@ -678,6 +794,11 @@ render(o1);`,
   {
     id: 'sphere-rings-jsx',
     label: 'Sphere of Rings',
+    gallery: {
+      order: 25, technique: 'Lines',
+      description: 'Arrange two families of rings around a sphere.',
+      archive: 'lineloop/sphere.js',
+    },
     params: [],
     code: `const rings = 30;
 const radius = 0.15;
@@ -699,6 +820,11 @@ render(o1);`,
   {
     id: 'drawing-mix-jsx',
     label: 'Drawing Mix',
+    gallery: {
+      order: 26, technique: 'Lines',
+      description: 'Add or layer a drawing over a triangle and noise.',
+      archive: 'lines/lines.js',
+    },
     params: [],
     code: `renderScene(<Segments columns={100} position={gradient()}
   color={solid(0.35, 0.55, 0.75)} />, o1, { orthographic: "viewport" });
@@ -710,6 +836,11 @@ render(o0);`,
   {
     id: 'dots-smear-jsx',
     label: 'Color Smear',
+    gallery: {
+      order: 27, technique: 'Points',
+      description: 'Smear a field of color with a slow fade.',
+      archive: 'points/dots.js',
+    },
     params: [],
     code: `const pos = solid(pnoise(0.4, 0.1).map(-1, 1, -0.1, 1.1), noise(0.6, 0.03).map(-1, 1, -0.1, 1.1));
 const size = noise(0.4).mult(20);
@@ -723,6 +854,11 @@ render(o0);`,
   {
     id: 'dots-dense-jsx',
     label: 'Dense White Dots',
+    gallery: {
+      order: 28, technique: 'Points',
+      description: 'Scroll one axis through a dense field of white dots.',
+      archive: 'points/dots.js',
+    },
     params: [],
     code: `const x = noise(1, 0.01).map(-1, 1, -0.2, 1.2).scrollX(0, 0.01);
 const y = noise(2, 0.01).map(-1, 1, -0.2, 1.2);
@@ -735,6 +871,11 @@ render(o0);`,
   {
     id: 'single-dot-jsx',
     label: 'Single Dot',
+    gallery: {
+      order: 29, technique: 'Points',
+      description: 'Layer a single large dot over a white background.',
+      archive: 'points/dots.js',
+    },
     params: [],
     code: `draw("dots", 1, { position: solid(0.5, 0.5), size: 500, color: solid(1) }).out(o1);
 

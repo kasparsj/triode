@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createCueParameters, prepareComponentParameters, readComponentOverrides,
+  createCueParameters, initializeComponentStates, prepareComponentParameters, readComponentOverrides,
 } from '../../site/playground-r3f/cue-parameters.js';
+import {
+  createWaveState, normalizeWaveControls, usesLegacyWaveControls, wavesControls,
+} from '../../site/playground-r3f/waves-controls.js';
 
 const job = (paramScope, ...outputs) => ({
   paramScope, graphs: new Map(outputs.map(output => [output, {}])), liveReaders: new Map(),
@@ -31,11 +34,11 @@ describe('component parameter bindings', () => {
     };
   }
 
-  it('hydrates discovered fields, leaves invalid values at default and consumes only the published output seeds', () => {
+  it('hydrates discovered fields, leaves invalid values at default and consumes only published field seeds', () => {
     const params = createCueParameters();
     const componentOverrides = readComponentOverrides({
       [ridgeRelief]: 1.13, [basinRelief]: 2.5, [ridgeSubdivisions]: 43.5,
-      'component:o2:surface:Bank:relief': 1.2, speed: 2,
+      'component:o0:surface:Bank:relief': 1.4, 'component:o2:surface:Bank:relief': 1.2, speed: 2,
     });
     const scope = { values: {}, componentOverrides };
     const { trial, bind } = prepare(scope);
@@ -44,17 +47,17 @@ describe('component parameter bindings', () => {
     const basin = bind('Basin');
     basin.register();
     expect(() => bind('Ridge').register()).toThrow('Duplicate component instance "Ridge" on o0');
-    expect(componentOverrides.size).toBe(4);
+    expect(componentOverrides.size).toBe(5);
     expect(params.refresh(trial)).toBe(false);
     expect(ridge.values.relief()).toBe(1.13);
     expect(ridge.values.subdivisions).toBe(64);
     expect(basin.values.relief()).toBe(0.6);
     expect(params.componentControls(scope)).toEqual([]);
-    params.publish(job(scope, producer));
-    expect(componentOverrides.size).toBe(4);
+    params.publish(job(scope, output, producer));
+    expect(componentOverrides.size).toBe(5);
 
     params.publish(trial);
-    expect([...componentOverrides.keys()]).toEqual(['component:o2:surface:Bank:relief']);
+    expect([...componentOverrides.keys()]).toEqual(['component:o0:surface:Bank:relief', 'component:o2:surface:Bank:relief']);
     expect(params.componentControls(scope).map(({ name, selectedValue }) => [name, selectedValue])).toEqual([
       [ridgeRelief, 1.13], [ridgeSubdivisions, 64], [basinRelief, 0.6], ['component:o0:surface:Basin:subdivisions', 64],
     ]);
@@ -101,6 +104,97 @@ describe('component parameter bindings', () => {
     expect(params.status(scope, basinRelief)).toBeUndefined();
     expect(params.componentControls(scope).map(({ instance }) => instance)).toEqual(['Ridge', 'Ridge', 'Cove', 'Cove']);
     expect(params.componentControls({ ...scope })).toEqual([]);
+  });
+});
+
+describe('component state publication', () => {
+  const o0 = { label: 'o0' };
+  const o1 = { label: 'o1' };
+  const paramScope = {};
+  type StateTarget = { paramScope: object, components: Map<string, unknown> };
+  const scene = (scope = paramScope): StateTarget => ({ paramScope: scope, components: new Map() });
+  const bind = (target: StateTarget, output: { label: string }, name: string, side = 50) => {
+    const phase = { value: 0 };
+    const binding = prepareComponentParameters(target.components, output, wavesControls, name, {}, new Map());
+    const unregister = binding.register(createWaveState(phase, side));
+    return { phase, unregister };
+  };
+
+  it('initializes only same-scope matching instances from their latest phase and side', () => {
+    const committed = scene();
+    const alpha = bind(committed, o0, 'Alpha');
+    const beta = bind(committed, o0, 'Beta');
+    const otherOutput = bind(committed, o1, 'Alpha');
+    const staged = scene();
+    const nextAlpha = bind(staged, o0, 'Alpha', 40);
+    const nextBeta = bind(staged, o0, 'Beta');
+    const nextOutput = bind(staged, o1, 'Alpha');
+    const renamed = bind(staged, o0, 'Renamed');
+    expect(() => bind(staged, o0, 'Alpha')).toThrow('Duplicate component instance "Alpha" on o0');
+    // Components advance while the same cue waits for its final draw.
+    alpha.phase.value = 3;
+    beta.phase.value = 6;
+    otherOutput.phase.value = 9;
+    initializeComponentStates(staged, committed);
+    expect([nextAlpha.phase.value, nextBeta.phase.value, nextOutput.phase.value, renamed.phase.value]).toEqual([0, 6, 9, 0]);
+    expect(nextBeta.phase).not.toBe(beta.phase);
+    const reset = scene({});
+    const newScope = bind(reset, o0, 'Beta');
+    initializeComponentStates(reset, committed);
+    expect(newScope.phase.value).toBe(0);
+    expect([alpha.phase.value, beta.phase.value, otherOutput.phase.value]).toEqual([3, 6, 9]);
+  });
+
+  it('unregisters only its candidate binding, even if a replacement has the same identity', () => {
+    const committed = scene();
+    const active = bind(committed, o0, 'Alpha');
+    const staged = scene();
+    const abandoned = bind(staged, o0, 'Alpha');
+    const sibling = bind(staged, o1, 'Alpha');
+    active.phase.value = 3;
+    abandoned.unregister();
+    const replacement = bind(staged, o0, 'Alpha');
+    abandoned.unregister();
+    initializeComponentStates(staged, committed);
+    expect([abandoned.phase.value, replacement.phase.value, sibling.phase.value, active.phase.value]).toEqual([0, 3, 0, 3]);
+    replacement.unregister();
+    sibling.unregister();
+    expect(staged.components.size).toBe(0);
+    expect(committed.components.size).toBe(1);
+  });
+
+  it('migrates only the stock Wave aliases and leaves explicit component values in charge', () => {
+    const speed = 'component:o0:waves:Waves:speed';
+    const side = 'component:o0:waves:Waves:side';
+    const other = 'component:o1:waves:Waves:side';
+    const saved = Object.freeze({ speed: 0.35, side: 64, cameraHeight: 3.2, [other]: 30 });
+    expect(normalizeWaveControls(saved)).toEqual({ ...saved, [speed]: 0.35, [side]: 64 });
+    const mixed = { ...saved, [speed]: 0.5, [side]: 42 };
+    expect(normalizeWaveControls(mixed)).toEqual({ ...mixed, speed: 0.5, side: 42 });
+    expect(normalizeWaveControls(null)).toBeNull();
+  });
+
+  it('recognizes the inline legacy option regardless of layout and ignores commented examples', () => {
+    expect(usesLegacyWaveControls('renderScene(scene, o0, {\n  pointsWave: { phase, side },\n});')).toBe(true);
+    expect(usesLegacyWaveControls('renderScene(scene, o0, { pointsWave: { phase, side } });')).toBe(true);
+    expect(usesLegacyWaveControls('renderScene(<Waves name="Waves" />, o0);')).toBe(false);
+    expect(usesLegacyWaveControls('// pointsWave: { phase, side }')).toBe(false);
+    expect(usesLegacyWaveControls(`/*
+renderScene(scene, o0, {
+  pointsWave: { phase, side },
+});
+*/
+renderScene(<Waves name="Waves" />, o0);`)).toBe(false);
+  });
+
+  it('uses the old aliases without dropping explicit named overrides or synthesizing new ones', () => {
+    const stockSpeed = 'component:o0:waves:Waves:speed';
+    const stockSide = 'component:o0:waves:Waves:side';
+    const otherSide = 'component:o1:waves:Waves:side';
+    expect(normalizeWaveControls({ speed: 0.35, side: 64, [stockSpeed]: 0.75, [otherSide]: 20 }, true))
+      .toEqual({ speed: 0.75, side: 64, [stockSpeed]: 0.75, [otherSide]: 20 });
+    expect(normalizeWaveControls({ speed: 0.35, side: 64, [stockSide]: 42 }, true))
+      .toEqual({ speed: 0.35, side: 42, [stockSide]: 42 });
   });
 });
 
