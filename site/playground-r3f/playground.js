@@ -8,6 +8,7 @@ import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
 import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
+import { connectMandelbrotNavigation } from "./mandelbrot-navigation.js";
 import { threejsExampleSource } from "./threejs-source.js";
 
 const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
@@ -28,6 +29,7 @@ let revision = 0;
 let invocation = 0;
 let hasWorkingOutput = false;
 let parameterScope;
+let disconnectMandelbrot;
 
 const URL_KEYS = Object.freeze({
   example: "example",
@@ -617,6 +619,20 @@ const loadExample = (exampleId, options = {}) => {
     ? " · Original example by " + nextExample.referenceCredit
     : "";
   renderControls();
+  disconnectMandelbrot?.();
+  disconnectMandelbrot = nextExample.id === "mandelbrot"
+    ? connectMandelbrotNavigation(els.canvas, nextExample.params, () => {
+      const runtime = state.runtime;
+      if (rendererReady && !runtime._lost && !runtime.isRenderingAll && runtime.output === runtime.o[0] &&
+        host.parameterStatus(parameterScope, "zoom") === "live") return state.values;
+    }, values => {
+      for (const [name, value] of Object.entries(values)) {
+        const slider = document.getElementById(`param-${name}`);
+        slider.value = String(value);
+        slider.dispatchEvent(new Event("input"));
+      }
+    }) : undefined;
+  document.getElementById("mandelbrot-gestures").hidden = !disconnectMandelbrot;
   updateParameterStatus();
   els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
     !(hasCodeOverride && legacyExamples.includes(nextExample));
@@ -758,6 +774,7 @@ async function shutdown() {
   invocation++;
   flushPendingDraft();
   listeners.abort();
+  disconnectMandelbrot?.();
   resizeObserver?.disconnect();
   clearTimeout(state.shareStatusTimeoutId);
   for (const control of els.main.querySelectorAll("button:not([data-playground-panel]), select, textarea, input")) {

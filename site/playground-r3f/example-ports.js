@@ -36,13 +36,13 @@ export const editorExamples = [
     label: 'Mandelbrot',
     gallery: {
       order: 1.5, technique: 'Textures', kind: 'Hydra', hosted: mandelbrotSketchUrl,
-      description: 'Explore the Mandelbrot set with live controls for iterations, zoom, and center.',
+      description: 'Scroll over the Mandelbrot set to zoom and drag to pan. Open in Playground to adjust iterations, zoom, and center.',
     },
     params: [
       { name: 'iterations', label: 'Iterations', min: 0, max: 1000, step: 1, value: 100 },
-      { name: 'zoom', label: 'Zoom', min: 0.001, max: 5, step: 0.001, value: 2 },
-      { name: 'centerX', label: 'Center X', min: -2.5, max: 1, step: 0.001, value: -1 },
-      { name: 'centerY', label: 'Center Y', min: -1.5, max: 1.5, step: 0.001, value: 0 },
+      { name: 'zoom', label: 'Zoom', min: 0.001, max: 5, step: 0.000001, value: 2 },
+      { name: 'centerX', label: 'Center X', min: -2.5, max: 1, step: 0.000001, value: -1 },
+      { name: 'centerY', label: 'Center Y', min: -1.5, max: 1.5, step: 0.000001, value: 0 },
     ],
     code: `// Mandelbrot by Triode Extensions · CC BY-NC-SA 4.0
 const iterations = liveParam("iterations", o0);

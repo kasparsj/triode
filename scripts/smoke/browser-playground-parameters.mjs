@@ -548,22 +548,84 @@ async function checkMandelbrot() {
   const extension = page.locator('iframe[title="Triode extension"]');
   assert.equal(await extension.count(), 1);
 
+  const canvas = page.locator("#playground-canvas");
+  const { x, y, width, height } = await canvas.boundingBox();
+  const liveView = async () => (await read()).outputs[0].liveParams;
+  await page.mouse.move(x + width * 0.75, y + height * 0.25);
+  await page.mouse.wheel(0, -120);
+  await page.waitForFunction(
+    () => window.parameterProbe.inspect().outputs[0].liveParams.zoom < 0.5,
+  );
+  const zoomed = await liveView();
+  const inward = 0.5 - zoomed.zoom;
+  assert.ok(Math.abs(zoomed.centerX - inward * 0.5) < 0.003);
+  assert.ok(Math.abs(zoomed.centerY - (1 + inward * 0.375)) < 0.003);
+
+  await page.mouse.move(x + width * 0.5, y + height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(x + width * 0.625, y + height * 0.625, { steps: 4 });
+  const panned = await liveView();
+  assert.ok(
+    Math.abs(panned.centerX - (zoomed.centerX - zoomed.zoom * 0.25)) < 0.006,
+  );
+  assert.ok(
+    Math.abs(panned.centerY - (zoomed.centerY + zoomed.zoom * 0.1875)) < 0.006,
+  );
+  await page.mouse.move(x + width + 10, y + height * 0.625);
+  const outside = await liveView();
+  assert.ok(outside.centerX < panned.centerX);
+  await page.mouse.up();
+  await page.mouse.move(x + width * 0.5, y + height * 0.5);
+  assert.deepEqual(await liveView(), outside);
+  for (const [label, name] of [
+    ["Zoom", "zoom"],
+    ["Center X", "centerX"],
+    ["Center Y", "centerY"],
+  ]) {
+    assert.equal(Number(await numeric(label).inputValue()), outside[name]);
+  }
+  await page.waitForFunction((view) => {
+    const shared = JSON.parse(
+      new URL(location.href).searchParams.get("params"),
+    );
+    return Object.entries(view).every(
+      ([name, value]) => shared?.[name] === value,
+    );
+  }, outside);
+  const expected = Uint8ClampedArray.of(
+    50,
+    outside.zoom * 48,
+    96 + outside.centerX * 24 + outside.centerY * 48,
+    255,
+  );
+  await page.waitForFunction(async (bytes) => {
+    const color = await window.parameterProbe.sample(0, 0.5);
+    return color.every((value, i) => Math.round(value * 255) === bytes[i]);
+  }, Array.from(expected));
+  const navigated = await read();
+  assert.equal(navigated.attempts.length, before.attempts.length);
+  assertSamePasses(before, navigated);
+
   await numeric("Iterations").fill("0");
-  await status("Media: The hosted sketch stopped. Run the cue to reconnect. The hosted sketch changed its frame size.");
-  assert.deepEqual(await colorBytes(), [50, 24, 144, 255]);
+  await status(
+    "Media: The hosted sketch stopped. Run the cue to reconnect. The hosted sketch changed its frame size.",
+  );
+  assert.deepEqual(await colorBytes(), Array.from(expected));
   assert.equal(await extension.count(), 0);
   await numeric("Iterations").fill("100");
   await runBuffer();
   await status("Scene committed (2)");
   assert.equal(await extension.count(), 1);
-  assert.deepEqual(await colorBytes(), [25, 24, 144, 255]);
+  assert.deepEqual(await colorBytes(), [25, ...expected.slice(1)]);
 
   await editor.fill("s0.clear();\nsolid().out(o0);");
   await runBuffer();
   await status("Scene committed (3)");
   assert.equal(await extension.count(), 0);
   await page.unroute(mandelbrotSketchUrl);
-  console.log("The hosted sketch updated from all four controls and stopped when its source cleared.");
+  console.log(
+    "Mandelbrot controls, pointer-centered zoom, captured pan, and shared parameters updated the hosted sketch.",
+  );
 }
 
 try {
