@@ -359,6 +359,12 @@
   gap: 4px;
 }
 
+.mandelbrot-landmarks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 .params-component {
   display: grid;
   gap: 8px;
@@ -386,6 +392,10 @@
   grid-template-areas: "label number" "range number";
   gap: 2px 14px;
   align-items: center;
+}
+
+.param-row[data-precision="exact"] {
+  grid-template-columns: minmax(0, 1fr) min(50%, 174px);
 }
 
 .param-row label {

@@ -503,7 +503,11 @@ async function checkMandelbrot() {
         const [port] = ports;
         port.onmessage = async ({data}) => {
           if (data.type !== 'render') return;
-          const {iterations, zoom, centerX, centerY} = data.parameters;
+          const {iterations, zoom, centerX, centerY, palette} = data.parameters;
+          if (palette !== 'smooth') {
+            port.postMessage({type: 'error', message: 'Expected the smooth palette.'});
+            return;
+          }
           if (iterations === 0) {
             const bitmap = await createImageBitmap(new ImageData(2, 2));
             port.postMessage({type: 'frame', bitmap}, [bitmap]);
@@ -549,14 +553,36 @@ async function checkMandelbrot() {
   assert.equal(await extension.count(), 1);
 
   const zoomSlider = page.locator("#param-zoom");
-  await zoomSlider.press("ArrowRight");
-  assert.equal(await numeric("Zoom").inputValue(), "0.501");
+  await zoomSlider.press("Home");
+  assert.equal(Number(await numeric("Zoom").inputValue()), 5);
+  await zoomSlider.press("End");
+  assert.equal(Number(await numeric("Zoom").inputValue()), 1e-8);
   await zoomSlider.press("ArrowLeft");
+  const firstStep = Number(await numeric("Zoom").inputValue());
+  assert.ok(firstStep > 1e-8 && firstStep < 1.03e-8);
+  await zoomSlider.press("ArrowLeft");
+  const secondStep = Number(await numeric("Zoom").inputValue());
+  assert.ok(Math.abs(secondStep / firstStep - firstStep / 1e-8) < 1e-12);
+  await zoomSlider.press("ArrowRight");
+  assert.equal(Number(await numeric("Zoom").inputValue()), firstStep);
+  await numeric("Zoom").fill("0.5");
+  await numeric("Zoom").press("ArrowUp");
+  assert.equal(await numeric("Zoom").inputValue(), "0.501");
+  await numeric("Zoom").press("ArrowDown");
   assert.equal(await numeric("Zoom").inputValue(), "0.5");
 
   const canvas = page.locator("#playground-canvas");
   const { x, y, width, height } = await canvas.boundingBox();
   const liveView = async () => (await read()).outputs[0].liveParams;
+  const waitForShare = (view) =>
+    page.waitForFunction((wanted) => {
+      const shared = JSON.parse(
+        new URL(window.location.href).searchParams.get("params"),
+      );
+      return Object.entries(wanted).every(
+        ([name, value]) => shared?.[name] === value,
+      );
+    }, view);
   await page.mouse.move(x + width * 0.75, y + height * 0.25);
   await page.mouse.wheel(0, -120);
   await page.waitForFunction(
@@ -590,14 +616,7 @@ async function checkMandelbrot() {
   ]) {
     assert.equal(Number(await numeric(label).inputValue()), outside[name]);
   }
-  await page.waitForFunction((view) => {
-    const shared = JSON.parse(
-      new URL(window.location.href).searchParams.get("params"),
-    );
-    return Object.entries(view).every(
-      ([name, value]) => shared?.[name] === value,
-    );
-  }, outside);
+  await waitForShare(outside);
   const expected = Uint8ClampedArray.of(
     50,
     outside.zoom * 48,
@@ -624,13 +643,95 @@ async function checkMandelbrot() {
   assert.equal(await extension.count(), 1);
   assert.deepEqual(await colorBytes(), [25, ...expected.slice(1)]);
 
+  await page.getByRole("button", { name: "Miniature Mandelbrot" }).click();
+  assert.deepEqual(await liveView(), {
+    iterations: 300,
+    zoom: 0.027,
+    centerX: -1.754877666,
+    centerY: 0,
+  });
+  await page.getByRole("button", { name: "Full set" }).click();
+  assert.deepEqual(await liveView(), {
+    iterations: 100,
+    zoom: 2,
+    centerX: -1,
+    centerY: 0,
+  });
+  await page.getByRole("button", { name: "Seahorse Valley" }).press("Enter");
+  assert.deepEqual(await liveView(), {
+    iterations: 300,
+    zoom: 0.001,
+    centerX: -0.743643887037151,
+    centerY: 0.13182590420533,
+  });
+  await numeric("Zoom").fill("2.345678901234567e-8");
+  // A change smaller than the shared epsilon must also survive when it is near the preset default.
+  await numeric("Center Y").fill("8.76543210987654e-12");
+  const deep = await liveView();
+  assert.equal(deep.zoom, 2.345678901234567e-8);
+  assert.equal(deep.centerY, 8.76543210987654e-12);
+  await waitForShare(deep);
+  await canvas.scrollIntoViewIfNeeded();
+  const rect = await canvas.boundingBox();
+  const cursorX = Math.floor(rect.x + rect.width * 0.75);
+  const cursorY = Math.floor(rect.y + rect.height * 0.25);
+  const normalizedX = 2 * ((cursorX - rect.x) / rect.width - 0.5);
+  const normalizedY = 1.5 * (0.5 - (cursorY - rect.y) / rect.height);
+  await page.mouse.move(cursorX, cursorY);
+  await page.mouse.wheel(0, -120);
+  await page.waitForFunction(
+    (width) =>
+      window.parameterProbe.inspect().outputs[0].liveParams.zoom < width,
+    deep.zoom,
+  );
+  const deepZoom = await liveView();
+  assert.ok(
+    Math.abs(
+      deepZoom.centerX +
+        normalizedX * deepZoom.zoom -
+        (deep.centerX + normalizedX * deep.zoom),
+    ) < 5e-16,
+  );
+  assert.ok(
+    Math.abs(
+      deepZoom.centerY +
+        normalizedY * deepZoom.zoom -
+        (deep.centerY + normalizedY * deep.zoom),
+    ) < 5e-16,
+  );
+  await page.mouse.down();
+  for (let pixels = 1; pixels <= 3; pixels++) {
+    await page.mouse.move(cursorX + pixels, cursorY + pixels);
+    const moved = await liveView();
+    assert.ok(moved.centerX < deepZoom.centerX);
+    assert.ok(moved.centerY > deepZoom.centerY);
+    assert.ok(
+      Math.abs(
+        moved.centerX -
+          (deepZoom.centerX - (2 * pixels * deepZoom.zoom) / rect.width),
+      ) < 5e-16,
+    );
+    assert.ok(
+      Math.abs(
+        moved.centerY -
+          (deepZoom.centerY + (1.5 * pixels * deepZoom.zoom) / rect.height),
+      ) < 5e-16,
+    );
+  }
+  await page.mouse.up();
+  const deepPanned = await liveView();
+  await waitForShare(deepPanned);
+  await page.goto(page.url());
+  await status("Scene committed (1)");
+  assert.deepEqual(await liveView(), deepPanned);
+
   await editor.fill("s0.clear();\nsolid().out(o0);");
   await runBuffer();
-  await status("Scene committed (3)");
+  await status("Scene committed (2)");
   assert.equal(await extension.count(), 0);
   await page.unroute(mandelbrotSketchUrl);
   console.log(
-    "Mandelbrot controls, pointer-centered zoom, captured pan, and shared parameters updated the hosted sketch.",
+    "Mandelbrot palette, logarithmic keyboard zoom, landmarks, and exact deep navigation and share links passed.",
   );
 }
 

@@ -343,6 +343,30 @@
   margin-top: 7px;
 }
 
+.sketch-mandelbrot-controls {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.sketch-mandelbrot-controls label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sketch-mandelbrot-controls input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--brand);
+}
+
+.mandelbrot-landmarks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 .sketch-copy-wide,
 .sketch-caption [data-preview-action]:not([hidden]),
 .sketch-caption [data-preview-action][hidden] + [data-enter-presentation] {

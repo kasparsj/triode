@@ -8,7 +8,9 @@ import { editorExamples } from "./example-ports.js";
 import { cueError } from "./cue-bindings.js";
 import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
-import { connectMandelbrotNavigation } from "./mandelbrot-navigation.js";
+import {
+  configureMandelbrotZoom, connectMandelbrotNavigation, createMandelbrotLandmarks,
+} from "./mandelbrot-navigation.js";
 import { threejsExampleSource } from "./threejs-source.js";
 
 const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
@@ -100,6 +102,12 @@ const asNumber = (value) => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 const isSameNumber = (left, right) => Math.abs(left - right) <= FLOAT_EPSILON;
+
+const isMandelbrotViewParam = (name) =>
+  state.selectedExample.id === "mandelbrot" && (name === "zoom" || name === "centerX" || name === "centerY");
+
+const isSameParamNumber = (name, left, right) =>
+  isMandelbrotViewParam(name) ? left === right : isSameNumber(left, right);
 
 const canvasSize = () => {
   const { width, height } = document.querySelector("#stage-frame").getBoundingClientRect();
@@ -206,7 +214,7 @@ const collectParamOverrides = () => {
   const legacy = state.legacyDraft ? state.selectedExample.legacyParams : state.legacyControls;
   for (const param of [...state.selectedExample.params, ...legacy, ...state.componentControls]) {
     const value = asNumber(state.values[param.name]);
-    if (!isSameNumber(value, param.value)) {
+    if (!isSameParamNumber(param.name, value, param.value)) {
       overrides[param.name] = value;
     }
   }
@@ -438,7 +446,7 @@ const createControl = (param) => {
 
   const setValue = (value) => {
     if (!Number.isFinite(value) || value < param.min || value > param.max ||
-      isSameNumber(value, state.values[param.name])) return;
+      isSameParamNumber(param.name, value, state.values[param.name])) return;
     if (!rendererReady) autoRunOnReady = false;
     revision++;
     state.rawParams = null;
@@ -473,40 +481,63 @@ const createControl = (param) => {
   slider.min = String(param.min);
   slider.max = String(param.max);
   slider.step = String(param.step);
-  slider.value = String(state.values[param.name]);
+  const exact = isMandelbrotViewParam(param.name);
+  const zoom = exact && param.name === "zoom" ? configureMandelbrotZoom(slider, param) : undefined;
+  if (exact) wrapper.dataset.precision = "exact";
 
   const number = document.createElement("input");
   number.type = "number";
   number.setAttribute("aria-label", labelText + " value");
   number.min = String(param.min);
   number.max = String(param.max);
-  number.step = String(param.step);
+  number.step = exact ? "any" : String(param.step);
   number.value = String(state.values[param.name]);
 
+  const syncSlider = () => {
+    const value = state.values[param.name];
+    if (zoom) zoom.sync(value);
+    else slider.value = String(value);
+  };
   const updateTrack = () => {
-    const progress = (Number(slider.value) - param.min) / Math.max(param.max - param.min, FLOAT_EPSILON);
+    const min = Number(slider.min);
+    const progress = (slider.valueAsNumber - min) / Math.max(Number(slider.max) - min, FLOAT_EPSILON);
     slider.style.setProperty("--progress", (100 * progress) + "%");
   };
+  syncSlider();
   updateTrack();
 
   controlSetters.set(param.name, (value) => {
     setValue(value);
-    slider.value = number.value = String(state.values[param.name]);
+    number.value = String(state.values[param.name]);
+    syncSlider();
     updateTrack();
   });
 
   slider.addEventListener("input", () => {
-    setValue(slider.valueAsNumber);
-    number.value = slider.value;
+    setValue(zoom ? zoom.read() : slider.valueAsNumber);
+    if (zoom) zoom.sync(state.values[param.name]);
+    number.value = zoom ? String(state.values[param.name]) : slider.value;
     updateTrack();
   });
 
   number.addEventListener("input", () => {
     if (!number.validity.valid) return;
-    setValue(number.valueAsNumber);
-    slider.value = String(state.values[param.name]);
+    // Firefox rounds valueAsNumber even when the input still holds the full value.
+    setValue(exact ? Number.parseFloat(number.value) : number.valueAsNumber);
+    syncSlider();
     updateTrack();
   });
+
+  if (exact) {
+    number.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const value = state.values[param.name];
+      const step = zoom ? Math.min(param.step, value * 0.05) : param.step;
+      const direction = event.key === "ArrowUp" ? 1 : -1;
+      controlSetters.get(param.name)(clamp(value + direction * step, param.min, param.max));
+    });
+  }
 
   number.addEventListener("blur", () => {
     number.value = String(state.values[param.name]);
@@ -522,6 +553,9 @@ const createControl = (param) => {
 const renderControls = () => {
   els.controls.replaceChildren();
   controlSetters.clear();
+  if (state.selectedExample.id === "mandelbrot") {
+    els.controls.append(createMandelbrotLandmarks(setMandelbrotView, "playground-quiet"));
+  }
   [...state.selectedExample.params, ...state.legacyControls].forEach((param) => {
     els.controls.appendChild(createControl(param));
   });
@@ -552,6 +586,10 @@ const renderControls = () => {
     groups.get(param.group).append(createControl(param));
   }
 };
+
+function setMandelbrotView(view) {
+  for (const [name, value] of Object.entries(view)) controlSetters.get(name)(value);
+}
 
 function syncComponentControls() {
   const next = host.componentControls(parameterScope);
@@ -633,11 +671,7 @@ const loadExample = (exampleId, options = {}) => {
       const runtime = state.runtime;
       if (rendererReady && !runtime._lost && !runtime.isRenderingAll && runtime.output === runtime.o[0] &&
         host.parameterStatus(parameterScope, "zoom") === "live") return state.values;
-    }, values => {
-      for (const [name, value] of Object.entries(values)) {
-        controlSetters.get(name)(value);
-      }
-    }) : undefined;
+    }, setMandelbrotView) : undefined;
   document.getElementById("mandelbrot-gestures").hidden = !disconnectMandelbrot;
   updateParameterStatus();
   els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
@@ -682,7 +716,7 @@ function updateParameterStatus() {
   for (const row of els.controls.querySelectorAll("[data-parameter]")) {
     const name = row.dataset.parameter;
     const status = rendererReady ? host?.parameterStatus(parameterScope, name) : undefined;
-    const untracked = isSameNumber(parameterScope.initial[name], state.values[name]) ? "applied" : "pending";
+    const untracked = isSameParamNumber(name, parameterScope.initial[name], state.values[name]) ? "applied" : "pending";
     row.dataset.parameterState = status ?? untracked;
     if (row.dataset.parameterState === "pending") pending.push(row.dataset.parameterLabel);
   }
