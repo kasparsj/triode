@@ -12,6 +12,7 @@ import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
 import { checkColumnFields } from "./column-fields.mjs";
+import { checkBandLimitedFbm } from "./band-limited-fbm.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -315,6 +316,7 @@ const visibilityCases = {
   "image-palette":              ["swatchCount", 2, 20, 40],
   "waveform-scope":             ["frequencyRatio", 4, 1, 25, 0.2],
   "fluid-blue":                 ["viscosity", 0.8, 8, 50, 0.2],
+  "band-limited-fbm":           ["scale", 10, 0.6, 8],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
@@ -2608,8 +2610,15 @@ const main = async () => {
   const checkColumns = () => checkColumnFields(browser, baseUrl, {
     selectedBackend, checkRenderer, waitForCueStatus, runCueBlock,
   });
+  const checkFbm = () => checkBandLimitedFbm(browser, baseUrl, {
+    selectedBackend, checkRenderer, waitForCueStatus, attachErrorCollectors,
+  });
 
   try {
+    if (process.argv.includes("--band-limited-fbm-only")) {
+      await checkFbm();
+      return;
+    }
     if (process.argv.includes("--waveform-scope-only")) {
       const failures = await runVisibilityChecks(browser, baseUrl, "waveform-scope");
       assert.deepEqual(failures, [], failures.join("\n"));
@@ -2677,6 +2686,7 @@ const main = async () => {
     await checkFinalCues(browser, baseUrl);
     await checkTerrainPilot();
     await checkColumns();
+    await checkFbm();
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkWaveformGallery(browser, baseUrl);
     await checkFluidBlueGallery(browser, baseUrl);

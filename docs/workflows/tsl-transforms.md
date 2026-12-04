@@ -21,3 +21,11 @@ Use the CPU-side color, vector, matrix and coordinate helpers on `triode.synth` 
 In the Playground, `tex()` and `texture()` create offscreen textures for use by that cue. Use `out()` to change a live output.
 
 A failed Playground cue keeps the previous scene, output histories, display selection and source bindings. Use **Open GLSL archive** in the Playground to run a sketch with raw GLSL transforms, `ShaderMaterial`, or composer effects.
+
+## Filter noise on a mesh
+
+The **Band-limited fBm** example in the Examples gallery and Playground registers `filterFbmOctaves` with `setFunction`. Copy from `const frequencies` through the end of `bandLimitedFbm(scale)` in the editable cue. Use the resulting signal in `<TriodeMaterial signal={bandLimitedFbm(8)} />` on a mesh with UVs.
+
+The example uses the same simplex noise and six octave weights as `fbm(scale, 0, 6)`. The transform measures how much of the scaled UV domain a pixel covers, then smoothly fades each octave as its footprint grows from 0.35 to 0.9 noise units. Apply the signal directly to the material so it measures the mesh's visible pixels as its projection changes. Sampling a pre-rendered texture would measure the footprint at the texture's resolution.
+
+The example adapts the footprint technique with Triode's frequency and amplitude progression and an ascending fade range. It was inspired by [hy's band-limited fBm](https://github.com/kasparsj/hy/blob/a9f40c7af4563f07f337dada044c599a543d7c89/src/shaders/fbm/blfbm.frag).
