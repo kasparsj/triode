@@ -16,7 +16,7 @@ The working audience is creative coders exploring live visuals, including Hydra 
 
 ## Starting point
 
-The previous home was documentation-led. The Examples area exposed the original demos through runnable archive copies, and the maintained JSX presets lived inside the Playground. The site generator owns the home, docs and example routes. Vite builds the Playground, and GitHub Pages publishes a versioned artifact. [Current home](https://kasparsj.github.io/triode/) · [Current examples](https://kasparsj.github.io/triode/examples/index.html) · [Site builder](../../scripts/site/build-site.mjs) · [Playground guide](../playground.md) · [Pages workflow](../../.github/workflows/pages.yml)
+The previous home was documentation-led. The Examples area exposed the original demos through runnable archive copies, and the maintained JSX presets lived inside the Playground. The site generator owns the home, docs and example routes. Vite builds the Playground, and GitHub Pages publishes a versioned artifact. [Current home](https://triode.live/) · [Current examples](https://triode.live/examples/index.html) · [Site builder](../../scripts/site/build-site.mjs) · [Playground guide](../playground.md) · [Pages workflow](../../.github/workflows/pages.yml)
 
 ## 1. Brand exploration and mark selection
 

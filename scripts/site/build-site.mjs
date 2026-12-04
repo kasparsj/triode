@@ -76,7 +76,7 @@ const buildMetadata = (() => {
 
 const quickstartOutput = "docs/getting-started/quickstart.html";
 const searchOutput = "docs/search.html";
-const publishedPlayground = "https://kasparsj.github.io/triode/playground/index.html";
+const publishedPlayground = "https://triode.live/playground/index.html";
 
 const docGroupLabels = {
   "getting-started": "Getting Started",

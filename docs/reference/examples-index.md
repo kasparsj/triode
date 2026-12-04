@@ -5,7 +5,7 @@ Use this page to discover runnable examples and recipe-oriented entry points.
 ## Main gallery
 
 - Local build output path: `site-dist/examples/index.html` (after `npm run site:build`)
-- Published examples gallery: <https://kasparsj.github.io/triode/examples/index.html>
+- Published examples gallery: <https://triode.live/examples/index.html>
 
 ## Reproduce a Playground example
 
