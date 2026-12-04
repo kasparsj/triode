@@ -316,6 +316,7 @@ const visibilityCases = {
   "image-palette":              ["swatchCount", 2, 20, 40],
   "waveform-scope":             ["frequencyRatio", 4, 1, 25, 0.2],
   "fluid-blue":                 ["viscosity", 0.8, 8, 50, 0.2],
+  "band-limited-fbm":           ["scale", 10, 0.6, 8],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
