@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
 import {
-  editorExamples, fluidBlueSketchUrl, textureLayoutSketchUrl, waveformScopeSketchUrl,
+  editorExamples, fluidBlueSketchUrl, imagePaletteSketchUrl, textureLayoutSketchUrl, waveformScopeSketchUrl,
 } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
@@ -30,6 +30,7 @@ const hostedTestUrls = [
   [textureLayoutSketchUrl, process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL],
   [waveformScopeSketchUrl, process.env.TRIODE_WAVEFORM_SCOPE_TEST_URL],
   [fluidBlueSketchUrl, process.env.TRIODE_FLUID_BLUE_TEST_URL],
+  [imagePaletteSketchUrl, process.env.TRIODE_IMAGE_PALETTE_TEST_URL],
 ].filter(([, local]) => local);
 
 function hostedAssetUrl(url) {
@@ -311,6 +312,7 @@ const runPlaygroundPresetChecks = async (browser, playgroundUrl, presetIds, read
 const visibilityCases = {
   "mandelbrot":                ["zoom", 1.2, 8, 24],
   "texture-layout":            ["density", 8, 4, 20, 0.5],
+  "image-palette":              ["swatchCount", 2, 20, 40],
   "waveform-scope":             ["frequencyRatio", 4, 1, 25, 0.2],
   "fluid-blue":                 ["viscosity", 0.8, 8, 50, 0.2],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
@@ -342,6 +344,7 @@ const visibilityCases = {
 const liveVisibilityControls = new Set([
   "mandelbrot",
   "texture-layout",
+  "image-palette",
   "waveform-scope",
   "fluid-blue",
   "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
@@ -349,7 +352,7 @@ const liveVisibilityControls = new Set([
   "dynamic-water-geometry-jsx", "draw-range-jsx",
 ]);
 
-function installPlaygroundCapture({ fixedTrail = false, observeHostedParameters = false } = {}) {
+function installPlaygroundCapture({ fixedTrail = false, observeHostedParameters = false, checkPalette = false } = {}) {
   if (observeHostedParameters) {
     const postMessage = window.MessagePort.prototype.postMessage;
     window.MessagePort.prototype.postMessage = function (message, ...args) {
@@ -471,6 +474,28 @@ function installPlaygroundCapture({ fixedTrail = false, observeHostedParameters 
       return { sample, pixels };
     };
 
+    let paletteReference;
+    function measurePalette(pixels) {
+      const source = runtime.s[0].src;
+      const row = source.getContext("2d").getImageData(0, 0, source.width, 1).data;
+      const colors = new Map();
+      for (let i = 0; i < row.length; i += 4) {
+        const rgb = row.slice(i, i + 3);
+        colors.set(rgb.join(","), rgb);
+      }
+      const swatches = [...colors.values()];
+      let matched = 0;
+      for (let i = 0; i < pixels.length; i += 32) {
+        if (swatches.some(rgb => rgb.every((value, j) => Math.abs(value - pixels[i + j]) <= 3))) {
+          matched++;
+        }
+      }
+      return {
+        width: source.width, height: source.height, colors: swatches.map(rgb => Array.from(rgb)),
+        matchedPercent: 100 * matched / Math.ceil(pixels.length / 32),
+      };
+    }
+
     window.capturePresetVisibility = (trackMotion) => {
       const draw = presentation.draw;
       const samples = window.presetVisibilitySamples = [];
@@ -481,10 +506,14 @@ function installPlaygroundCapture({ fixedTrail = false, observeHostedParameters 
       presentation.draw = function (...args) {
         draw.apply(this, args);
         if (++frames % 8 !== 0) return;
-        const { sample, pixels } = measure(previousPixels);
+        const { sample, pixels } = measure(checkPalette ? paletteReference : previousPixels);
+        if (checkPalette) sample.palette = measurePalette(pixels);
         samples.push(sample);
         if (trackMotion) previousPixels = pixels;
-        if (samples.length === 3) presentation.draw = draw;
+        if (samples.length === 3) {
+          if (checkPalette) paletteReference ??= pixels;
+          presentation.draw = draw;
+        }
       };
     };
   };
@@ -539,8 +568,9 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
     if (only && id !== only) continue;
     const [control, value, minContrast, minSpan, minMotion] = visibilityCases[id];
     const componentControl = id === "instanced-columns-jsx";
+    const checkPalette = id === "image-palette";
     const sourceEdits = id === "texture-layout" ? [["seed", 43]]
-      : id === "waveform-scope" ? [["mix", 0.8], ["phase", 90]] : null;
+      : id === "waveform-scope" ? [["mix", 0.8], ["phase", 90]] : checkPalette ? [] : null;
     const parameterKey = componentControl ? "component:o0:column-field:Columns:" + control : control;
     const page = await browser.newPage();
     const runtimeErrors = attachErrorCollectors(page, baseUrl);
@@ -570,11 +600,28 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
       if (minMotion !== undefined && !samples.slice(1).every(({ motionPercent }) => motionPercent >= minMotion)) {
         failures.push(`- ${id} ${variant}: expected at least ${minMotion}% of pixels to change between sampled frames`);
       }
+      if (checkPalette) {
+        const colors = variant === "default" ? params[0].value : value;
+        const sampleColors = [[55, 71, 86], [141, 87, 107], [220, 145, 113]];
+        for (const { palette, motionPercent } of samples) {
+          assert.equal(palette.width, 512);
+          assert.equal(palette.height, 1);
+          assert.equal(palette.colors.length, colors);
+          assert.ok(palette.matchedPercent > 95, "The patch samples the palette strip colors");
+          if (variant === "default") {
+            assert.ok(sampleColors.every(expected => palette.colors.some(rgb =>
+              rgb.every((channel, i) => Math.abs(channel - expected[i]) <= 8))),
+            "The default palette contains the sample's blue-gray, rose, and apricot");
+          } else {
+            assert.ok(motionPercent > 10, "The swatch count visibly changes the patch");
+          }
+        }
+      }
     };
 
     try {
       if (sourceEdits || id === "fluid-blue") await routeHostedAssets(page);
-      await page.addInitScript(installPlaygroundCapture, { observeHostedParameters: id === "fluid-blue" });
+      await page.addInitScript(installPlaygroundCapture, { observeHostedParameters: id === "fluid-blue", checkPalette });
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== texturedBoxId) url.searchParams.set("example", id);
       selectedBackend(url);
@@ -649,12 +696,15 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
         && shared.searchParams.get("code") === draft
         && JSON.parse(shared.searchParams.get("params") || "{}")[parameterKey] === value,
       { timeout: PAGE_TIMEOUT_MS });
-      if (id === "fluid-blue") {
+      if (id === "fluid-blue" || checkPalette) {
         const shared = new URL(page.url());
         const values = JSON.parse(shared.searchParams.get("params"));
-        shared.searchParams.set("params", JSON.stringify({ ...values, reset: 0.5 }));
+        const fractional = id === "fluid-blue" ? { reset: 0.5 } : { swatchCount: value + 0.25 };
+        shared.searchParams.set("params", JSON.stringify({ ...values, ...fractional }));
         await page.goto(shared.href, { timeout: PAGE_TIMEOUT_MS });
-        assert.equal(await page.locator('[data-parameter="reset"] select').inputValue(), "0");
+        if (id === "fluid-blue") {
+          assert.equal(await page.locator('[data-parameter="reset"] select').inputValue(), "0");
+        }
       } else {
         await page.reload({ timeout: PAGE_TIMEOUT_MS });
       }
@@ -1273,6 +1323,31 @@ const checkFluidBlueGallery = (browser, baseUrl) => checkHostedGallery(browser, 
     assert.ok(!(await canvas.screenshot()).equals(first), "Fluid Blue animates in the gallery");
     await page.getByRole("link", { name: "Back to Examples" }).click();
     await page.locator('iframe[title="Triode extension"]').waitFor({ state: "detached", timeout: PAGE_TIMEOUT_MS });
+  },
+});
+
+const checkImagePaletteGallery = (browser, baseUrl) => checkHostedGallery(browser, baseUrl, {
+  title: "Image Palette",
+  sketchUrl: imagePaletteSketchUrl,
+  async checkCanvas(page, canvas) {
+    const screenshot = await canvas.screenshot();
+    const colors = await page.evaluate(async (png) => {
+      const image = new window.Image();
+      image.src = png;
+      await image.decode();
+      const sample = document.createElement("canvas");
+      sample.width = image.width;
+      sample.height = 1;
+      const context = sample.getContext("2d");
+      context.drawImage(image, 0, Math.floor(image.height / 2), image.width, 1, 0, 0, image.width, 1);
+      const { data } = context.getImageData(0, 0, image.width, 1);
+      const distinct = new Set();
+      for (let i = 0; i < data.length; i += 4) {
+        distinct.add(`${data[i] >> 4},${data[i + 1] >> 4},${data[i + 2] >> 4}`);
+      }
+      return distinct.size;
+    }, `data:image/png;base64,${screenshot.toString("base64")}`);
+    assert.ok(colors >= 4, "The Image Palette live preview shows multiple palette bands");
   },
 });
 
@@ -2547,6 +2622,12 @@ const main = async () => {
       await checkFluidBlueGallery(browser, baseUrl);
       return;
     }
+    if (process.argv.includes("--image-palette-only")) {
+      const failures = await runVisibilityChecks(browser, baseUrl, "image-palette");
+      assert.deepEqual(failures, [], failures.join("\n"));
+      await checkImagePaletteGallery(browser, baseUrl);
+      return;
+    }
     if (process.argv.includes("--column-fields-only")) {
       await checkColumns();
       return;
@@ -2599,6 +2680,7 @@ const main = async () => {
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkWaveformGallery(browser, baseUrl);
     await checkFluidBlueGallery(browser, baseUrl);
+    await checkImagePaletteGallery(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);
     await checkPresetOwnership(browser, baseUrl);

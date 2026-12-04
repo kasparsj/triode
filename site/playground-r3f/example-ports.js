@@ -28,6 +28,7 @@ const lighting = `
 
 export const mandelbrotSketchUrl = 'https://kasparsj.github.io/triode-extensions/mandelbrot/';
 export const textureLayoutSketchUrl = 'https://kasparsj.github.io/triode-extensions/texture-layout/';
+export const imagePaletteSketchUrl = 'https://kasparsj.github.io/triode-extensions/image-palette/';
 export const waveformScopeSketchUrl = 'https://kasparsj.github.io/triode-extensions/waveform-scope/';
 export const fluidBlueSketchUrl = 'https://kasparsj.github.io/triode-extensions/fluid-blue/';
 
@@ -89,6 +90,28 @@ renderScene(
   o0,
   { cameraPosition: [2, 1.6, 2.6], controls: true },
 );
+render(o0);`,
+  },
+  {
+    id: 'image-palette',
+    label: 'Image Palette',
+    gallery: {
+      order: 2.25, technique: 'Textures', kind: 'Hydra', hosted: imagePaletteSketchUrl,
+      description: 'Color a wave pattern with swatches from a sample image. Change the swatch count to reshape the bands.',
+    },
+    params: [
+      { name: 'swatchCount', label: 'Swatch count', min: 2, max: 20, step: 1, value: 5 },
+    ],
+    normalizeSavedControls(params) {
+      if (!params || !Object.hasOwn(params, 'swatchCount')) return params;
+      const count = Number.parseFloat(params.swatchCount);
+      return { ...params, swatchCount: Number.isFinite(count) ? Math.round(count) : 5 };
+    },
+    code: `// Image Palette by Triode Extensions · CC BY-NC-SA 4.0
+const swatchCount = liveParam("swatchCount", o0);
+await s0.initExtension("${imagePaletteSketchUrl}", () => ({ swatchCount: swatchCount() }));
+// Shift the strip horizontally by a different amount on each row.
+src(s0).modulateScrollX(osc(12, 0).rotate(90), 0.22).out(o0);
 render(o0);`,
   },
   {
