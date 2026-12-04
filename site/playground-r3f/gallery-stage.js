@@ -2,6 +2,7 @@ import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
 import { runCue } from "./cue-runner.js";
 import { editorExamples } from "./example-ports.js";
+import { audioBandHistory, createAudioBandControls } from "./audio-band-history.js";
 import {
   configureMandelbrotZoom, connectMandelbrotNavigation, createMandelbrotLandmarks,
 } from "./mandelbrot-navigation.js";
@@ -23,6 +24,7 @@ export function mountGalleryStage(frame, id, onError) {
   let retirement;
   let disconnectNavigation;
   let mandelbrotControls;
+  let audioBands;
 
   function dimensions() {
     const { width, height } = frame.getBoundingClientRect();
@@ -36,6 +38,12 @@ export function mountGalleryStage(frame, id, onError) {
 
   function contextLost() {
     report(new Error("The preview lost its graphics context"));
+  }
+
+  function setPresentation(active) {
+    if (!audioBands) return;
+    const toolbar = active ? frame.querySelector(".sketch-presentation-actions") : frame.nextElementSibling;
+    toolbar.prepend(audioBands.controls);
   }
 
   function tick(now) {
@@ -78,12 +86,20 @@ export function mountGalleryStage(frame, id, onError) {
     const range = [0, source.length];
     const params = Object.freeze(Object.fromEntries(example.params.map(({ name, value }) => [name, value])));
     const paramScope = example.id === "mandelbrot" ? { values: { ...params } } : undefined;
+    if (example === audioBandHistory) audioBands = createAudioBandControls("gallery-quiet");
     await runCue(host, {
       source, range, gesture: "buffer",
-      prepare: () => ({ bindings: { params }, options: { params, paramScope } }),
+      prepare: () => ({
+        bindings: { params, ...(audioBands && { audioBandCanvas: audioBands.canvas }) },
+        options: { params, paramScope },
+      }),
     });
 
     if (stopped) return;
+    if (audioBands) {
+      setPresentation(frame.hasAttribute("data-presentation"));
+      audioBands.setAvailable(true);
+    }
     if (paramScope) {
       mandelbrotControls = document.createElement("div");
       mandelbrotControls.className = "sketch-mandelbrot-controls";
@@ -110,6 +126,8 @@ export function mountGalleryStage(frame, id, onError) {
   function stop() {
     if (retirement) return retirement;
     stopped = true;
+    audioBands?.dispose();
+    audioBands = undefined;
     disconnectNavigation?.();
     mandelbrotControls?.remove();
     resize?.disconnect();
@@ -133,5 +151,5 @@ export function mountGalleryStage(frame, id, onError) {
     return retirement;
   }
 
-  return { ready, stop };
+  return { ready, stop, setPresentation };
 }

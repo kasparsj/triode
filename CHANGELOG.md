@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- An Audio Band History example that turns five frequency bands from an original audio loop into an editable feedback texture.
 - A Band-limited fBm example that compares regular and filtered simplex noise on two synchronized meshes in the Examples gallery and Playground.
 - An Image Palette example that colors wavy bands with swatches from a hosted sample image, with a live swatch count.
 - A Fluid Blue example with an animated dye simulation from Triode Extensions and live speed, viscosity, and reset controls.

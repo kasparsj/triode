@@ -1,4 +1,5 @@
 import { playgroundExamples } from '../playground/examples.js';
+import { audioBandHistory } from './audio-band-history.js';
 import { bandLimitedFbm } from './band-limited-fbm.js';
 import { afterimage } from './threejs/afterimage.js';
 import { renderToTexture } from './threejs/render-to-texture.js';
@@ -141,6 +142,7 @@ src(o0).scale(1.025).rotate(1.25).mult(solid(0.77, 0.84, 0.9, 0))
   .add(trace).out(o0);
 render(o0);`,
   },
+  audioBandHistory,
   {
     id: 'fluid-blue',
     label: 'Fluid Blue',
