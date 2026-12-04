@@ -75,6 +75,12 @@ function observeAudio() {
         : null;
     };
     window.bandHistoryProbe.rendering = runtime.rendering;
+    window.bandHistoryProbe.resources = () => ({
+      sourceTextures: runtime.s
+        .slice(0, 2)
+        .map((slot) => slot.tex?.uuid ?? null),
+      feedbackPasses: runtime.o[0].passes.length,
+    });
   };
 }
 
@@ -429,8 +435,25 @@ export async function checkAudioBandHistory(
       await picker.selectOption(preset);
       await waitForCueStatus(editor, previous);
     };
-    await select("textured-box-jsx");
+    const resources = () =>
+      editor.evaluate(() => window.bandHistoryProbe.resources());
+    await run("s1.initCanvas(16, 16);");
+    const installed = await resources();
+    assert.ok(
+      installed.sourceTextures.every(Boolean) && installed.feedbackPasses > 0,
+    );
+    await holdCue("s0.init({ src: audioBandCanvas }); src(s0).out(o0);");
+    await select("scene-texture-bridge-jsx");
+    await finishCue();
     await closed(editor, 2);
+    assert.deepEqual(
+      await resources(),
+      {
+        sourceTextures: [null, installed.sourceTextures[1]],
+        feedbackPasses: 0,
+      },
+      "The switch retires the example canvas and feedback without removing s1",
+    );
     await select(id);
     assert.equal(
       (await readSessions(editor)).length,
@@ -438,9 +461,21 @@ export async function checkAudioBandHistory(
       "Returning to the Playground preset needs a new gesture",
     );
     await play(editor, 3);
+    await run("s0.initCanvas(16, 16);");
+    await closed(editor, 3);
+    const replacement = (await resources()).sourceTextures[0];
+    assert.ok(replacement);
+    await select("scene-texture-bridge-jsx");
+    assert.equal(
+      (await resources()).sourceTextures[0],
+      replacement,
+      "A user replacement of s0 survives the switch",
+    );
+    await select(id);
+    await play(editor, 4);
     await editor.getByRole("button", { name: "Shutdown", exact: true }).click();
     await editor.getByText("Shut down", { exact: true }).waitFor();
-    await closed(editor, 3);
+    await closed(editor, 4);
     assert.deepEqual(editorErrors, []);
     console.log(
       `Audio Band History passed in Examples and Playground (${rendering.backend})`,

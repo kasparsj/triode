@@ -17,7 +17,7 @@ import { threejsExampleSource } from "./threejs-source.js";
 const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
 const terrainPilotId = "terrain-component-pilot-jsx";
 const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx", terrainPilotId]);
-const retainedCueExamples = new Set([terrainPilotId, "column-field-rehearsal-jsx"]);
+const retainedCueExamples = new Set([terrainPilotId, "column-field-rehearsal-jsx", audioBandHistory.id]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...editorExamples, ...archivedExamples];
 const listeners = new AbortController();
@@ -634,10 +634,13 @@ const loadExample = (exampleId, options = {}) => {
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : defaultExample);
-  audioBands?.dispose();
+  for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
+  if (audioBands) {
+    audioBands.dispose();
+    host?.releaseSource(state.runtime.s[0], audioBands.canvas);
+  }
   audioBands = nextExample === audioBandHistory ? createAudioBandControls("playground-quiet") : undefined;
   if (audioBands) els.stageCaption.append(audioBands.controls);
-  for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
   revision++;
   state.explicitCode = hasCodeOverride;
   state.reviewBeforeRun = reviewBeforeRun;

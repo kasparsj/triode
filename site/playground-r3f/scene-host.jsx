@@ -1536,6 +1536,18 @@ export async function createSceneHost(runtime, onError) {
     ), { preset, presetDestinations: [output.label], keepPreset: Boolean(preset) });
   }
 
+  function releaseSource(slot, src) {
+    if (drawingJob) {
+      queueMicrotask(() => releaseSource(slot, src));
+      return;
+    }
+    const resource = sourceOwners.get(slot);
+    if (!resource || resource.src !== src) return;
+    sourceOwners.delete(slot);
+    disposeMedia(resource);
+    applyMedia(slot, null);
+  }
+
   function resize(width, height) {
     if (disposed) return;
     if (drawingJob && (width !== runtime.width || height !== runtime.height)) {
@@ -1600,7 +1612,7 @@ export async function createSceneHost(runtime, onError) {
   }
 
   return {
-    admit: admissions.admit, run, clear, resize, shutdown, inspect,
+    admit: admissions.admit, run, clear, releaseSource, resize, shutdown, inspect,
     parameterStatus: liveParameters.status, updateLiveParam: liveParameters.update, componentControls: liveParameters.componentControls,
   };
 }
