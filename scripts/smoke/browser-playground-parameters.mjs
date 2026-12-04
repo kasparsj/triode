@@ -548,6 +548,12 @@ async function checkMandelbrot() {
   const extension = page.locator('iframe[title="Triode extension"]');
   assert.equal(await extension.count(), 1);
 
+  const zoomSlider = page.locator("#param-zoom");
+  await zoomSlider.press("ArrowRight");
+  assert.equal(await numeric("Zoom").inputValue(), "0.501");
+  await zoomSlider.press("ArrowLeft");
+  assert.equal(await numeric("Zoom").inputValue(), "0.5");
+
   const canvas = page.locator("#playground-canvas");
   const { x, y, width, height } = await canvas.boundingBox();
   const liveView = async () => (await read()).outputs[0].liveParams;
@@ -586,7 +592,7 @@ async function checkMandelbrot() {
   }
   await page.waitForFunction((view) => {
     const shared = JSON.parse(
-      new URL(location.href).searchParams.get("params"),
+      new URL(window.location.href).searchParams.get("params"),
     );
     return Object.entries(view).every(
       ([name, value]) => shared?.[name] === value,

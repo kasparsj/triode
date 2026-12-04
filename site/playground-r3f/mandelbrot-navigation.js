@@ -1,5 +1,6 @@
 // The hosted sketch uses a 640 × 480 texture and zoom is its complex-plane half-width.
 const frameAspect = 4 / 3;
+const gesturePrecision = 1e6;
 
 export function connectMandelbrotNavigation(canvas, params, readView, writeView) {
   const limits = Object.fromEntries(params.map(param => [param.name, param]));
@@ -9,9 +10,8 @@ export function connectMandelbrotNavigation(canvas, params, readView, writeView)
   let drag;
 
   function limit(name, value) {
-    const { min, max, step } = limits[name];
-    const stepsPerUnit = 1 / step;
-    return Math.min(max, Math.max(min, Math.round(value * stepsPerUnit) / stepsPerUnit));
+    const { min, max } = limits[name];
+    return Math.min(max, Math.max(min, Math.round(value * gesturePrecision) / gesturePrecision));
   }
 
   function point(event) {

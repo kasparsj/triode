@@ -30,6 +30,7 @@ let invocation = 0;
 let hasWorkingOutput = false;
 let parameterScope;
 let disconnectMandelbrot;
+const controlSetters = new Map();
 
 const URL_KEYS = Object.freeze({
   example: "example",
@@ -488,6 +489,12 @@ const createControl = (param) => {
   };
   updateTrack();
 
+  controlSetters.set(param.name, (value) => {
+    setValue(value);
+    slider.value = number.value = String(state.values[param.name]);
+    updateTrack();
+  });
+
   slider.addEventListener("input", () => {
     setValue(slider.valueAsNumber);
     number.value = slider.value;
@@ -514,6 +521,7 @@ const createControl = (param) => {
 
 const renderControls = () => {
   els.controls.replaceChildren();
+  controlSetters.clear();
   [...state.selectedExample.params, ...state.legacyControls].forEach((param) => {
     els.controls.appendChild(createControl(param));
   });
@@ -627,9 +635,7 @@ const loadExample = (exampleId, options = {}) => {
         host.parameterStatus(parameterScope, "zoom") === "live") return state.values;
     }, values => {
       for (const [name, value] of Object.entries(values)) {
-        const slider = document.getElementById(`param-${name}`);
-        slider.value = String(value);
-        slider.dispatchEvent(new Event("input"));
+        controlSetters.get(name)(value);
       }
     }) : undefined;
   document.getElementById("mandelbrot-gestures").hidden = !disconnectMandelbrot;
