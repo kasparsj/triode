@@ -29,6 +29,7 @@ const lighting = `
 export const mandelbrotSketchUrl = 'https://kasparsj.github.io/triode-extensions/mandelbrot/';
 export const textureLayoutSketchUrl = 'https://kasparsj.github.io/triode-extensions/texture-layout/';
 export const waveformScopeSketchUrl = 'https://kasparsj.github.io/triode-extensions/waveform-scope/';
+export const fluidBlueSketchUrl = 'https://kasparsj.github.io/triode-extensions/fluid-blue/';
 
 export const editorExamples = [
   {
@@ -114,6 +115,31 @@ const trace = src(s0).scrollY(({ time }) => 0.08 * Math.sin(time * 1.4));
 // Expand and fade the previous frame behind the moving trace.
 src(o0).scale(1.025).rotate(1.25).mult(solid(0.77, 0.84, 0.9, 0))
   .add(trace).out(o0);
+render(o0);`,
+  },
+  {
+    id: 'fluid-blue',
+    label: 'Fluid Blue',
+    gallery: {
+      order: 2.75, technique: 'Feedback', kind: 'Hydra', hosted: fluidBlueSketchUrl,
+      description: 'Watch blue and cyan dye swirl through a fluid simulation. Change its speed or smooth the flow with viscosity.',
+    },
+    params: [
+      { name: 'speed', label: 'Speed', min: 0, max: 2, step: 0.05, value: 1 },
+      { name: 'viscosity', label: 'Viscosity', min: 0, max: 1, step: 0.01, value: 0.35 },
+      { name: 'reset', label: 'Reset (toggle)', min: 0, max: 1, step: 1, value: 0,
+        options: [{ value: 0, label: '0' }, { value: 1, label: '1' }] },
+    ],
+    code: `// Fluid Blue by Triode Extensions · CC BY-NC-SA 4.0
+const speed = liveParam("speed", o0);
+const viscosity = liveParam("viscosity", o0);
+const reset = liveParam("reset", o0);
+const started = performance.now();
+await s0.initExtension("${fluidBlueSketchUrl}", () => ({
+  speed: speed(), viscosity: viscosity(), reset: reset(),
+  elapsed: Math.floor((performance.now() - started) * 0.03) / 30,
+}));
+src(s0).out(o0);
 render(o0);`,
   },
   port('scene-texture-bridge', {

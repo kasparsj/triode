@@ -5,7 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
-import { editorExamples, textureLayoutSketchUrl, waveformScopeSketchUrl } from "../../site/playground-r3f/example-ports.js";
+import {
+  editorExamples, fluidBlueSketchUrl, textureLayoutSketchUrl, waveformScopeSketchUrl,
+} from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
 import { checkTerrainComponentPilot } from "./terrain-component-pilot.mjs";
@@ -27,6 +29,7 @@ const expectedBackend = forcedWebgl2 ? "webgl2"
 const hostedTestUrls = [
   [textureLayoutSketchUrl, process.env.TRIODE_TEXTURE_LAYOUT_TEST_URL],
   [waveformScopeSketchUrl, process.env.TRIODE_WAVEFORM_SCOPE_TEST_URL],
+  [fluidBlueSketchUrl, process.env.TRIODE_FLUID_BLUE_TEST_URL],
 ].filter(([, local]) => local);
 
 function hostedAssetUrl(url) {
@@ -309,6 +312,7 @@ const visibilityCases = {
   "mandelbrot":                ["zoom", 1.2, 8, 24],
   "texture-layout":            ["density", 8, 4, 20, 0.5],
   "waveform-scope":             ["frequencyRatio", 4, 1, 25, 0.2],
+  "fluid-blue":                 ["viscosity", 0.8, 8, 50, 0.2],
   "scene-texture-bridge-jsx": ["grid", 50, 2, 15],
   "textured-box-jsx":         ["noiseScale", 3, 4, 20],
   "torus-pulse-jsx":          ["ringRadius", 1.1, 3, 20],
@@ -339,12 +343,20 @@ const liveVisibilityControls = new Set([
   "mandelbrot",
   "texture-layout",
   "waveform-scope",
+  "fluid-blue",
   "kaleid-plane-jsx", "dots-storm-jsx", "repeat-plane-jsx", "feedback-kaleid", "afterimage-jsx",
   "render-to-texture-jsx", "morph-targets-jsx", "points-waves-jsx",
   "dynamic-water-geometry-jsx", "draw-range-jsx",
 ]);
 
-function installPlaygroundCapture({ fixedTrail = false } = {}) {
+function installPlaygroundCapture({ fixedTrail = false, observeHostedParameters = false } = {}) {
+  if (observeHostedParameters) {
+    const postMessage = window.MessagePort.prototype.postMessage;
+    window.MessagePort.prototype.postMessage = function (message, ...args) {
+      if (message?.type === "render") window.hostedParameters = message.parameters;
+      return postMessage.call(this, message, ...args);
+    };
+  }
   window.observeTriodePlayground = (runtime) => {
     const { canvas, rendering, presentation } = runtime;
     const copy = document.createElement('canvas');
@@ -402,6 +414,7 @@ function installPlaygroundCapture({ fixedTrail = false } = {}) {
 
     window.readPresetDisplay = () => runtime.output.label;
     window.readPresetSource = () => runtime.s[0].src?.toDataURL();
+    window.readPresetSourceVersion = () => runtime.s[0].tex?.version;
     const graphIds = new WeakMap();
     let nextGraphId = 0;
     window.readPresetGraphs = () => runtime.o.map(({ passes }) => passes.map(pass => {
@@ -477,6 +490,47 @@ function installPlaygroundCapture({ fixedTrail = false } = {}) {
   };
 }
 
+async function checkFluidBlueControls(page, graphs) {
+  const frame = () => page.evaluate(() => window.readPresetSource());
+  const version = () => page.evaluate(() => window.readPresetSourceVersion());
+  const waitForFrames = async (count) => page.waitForFunction(
+    (target) => window.readPresetSourceVersion() >= target,
+    (await version()) + count,
+    { timeout: PAGE_TIMEOUT_MS, polling: 50 },
+  );
+  const setLive = async (name, value) => {
+    const row = page.locator(`[data-parameter="${name}"]`);
+    if (name === "reset") await row.locator("select").selectOption(String(value));
+    else await row.locator('input[type="number"]').fill(String(value));
+    assert.equal(await row.getAttribute("data-parameter-state"), "live");
+    assert.equal(await page.locator("#status").textContent(), "Parameters applied (live)");
+    await waitForFrames(3);
+  };
+  const connection = 'iframe[title="Triode extension"]';
+  const iframe = await page.locator(connection).elementHandle();
+  const moving = await frame();
+  assert.match(moving, /^data:image\/png/);
+  await waitForFrames(4);
+  assert.notEqual(await frame(), moving, "source pixels advance with no parameter changes");
+
+  await setLive("speed", 0);
+  const paused = await frame();
+  await waitForFrames(4);
+  assert.equal(await frame(), paused, "speed 0 holds the source while frame requests continue");
+
+  await setLive("reset", 1);
+  const initial = await frame();
+  assert.notEqual(initial, paused, "reset returns the advanced source to its initial pattern");
+  await setLive("speed", 1.5);
+  assert.notEqual(await frame(), initial, "positive speed resumes the simulation");
+  await setLive("speed", 0);
+  await setLive("reset", 0);
+  assert.equal(await frame(), initial, "either reset direction returns the same source pixels");
+  assert.deepEqual(await page.evaluate(() => window.readPresetGraphs()), graphs);
+  assert.equal(await iframe.evaluate((node, selector) => node === document.querySelector(selector), connection), true);
+  console.log("Fluid Blue received animated frames, paused and resumed, and reset in both directions in place.");
+}
+
 const runVisibilityChecks = async (browser, baseUrl, only) => {
   const parameterizedPresets = editorExamples.filter(({ params }) => params.length > 0);
   assert.deepEqual(Object.keys(visibilityCases).sort(), parameterizedPresets.map(({ id }) => id).sort());
@@ -519,8 +573,8 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
     };
 
     try {
-      if (sourceEdits) await routeHostedAssets(page);
-      await page.addInitScript(installPlaygroundCapture);
+      if (sourceEdits || id === "fluid-blue") await routeHostedAssets(page);
+      await page.addInitScript(installPlaygroundCapture, { observeHostedParameters: id === "fluid-blue" });
       const url = new URL(`${baseUrl}/playground/index.html`);
       if (id !== texturedBoxId) url.searchParams.set("example", id);
       selectedBackend(url);
@@ -584,6 +638,10 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
       assert.equal(await readDisplay(), output, `${id} keeps its display selection`);
       const edits = [[control, value], ...(sourceEdits ?? [])];
       await checkVisibility(edits.map(([name, nextValue]) => `${name}:${nextValue}`).join(", "));
+      if (id === "fluid-blue") {
+        await page.waitForFunction(viscosity => window.hostedParameters?.viscosity === viscosity, value);
+        await checkFluidBlueControls(page, before);
+      }
 
       const draft = source.trimEnd() + "\n// Reopened draft";
       await field.fill(draft);
@@ -591,12 +649,24 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
         && shared.searchParams.get("code") === draft
         && JSON.parse(shared.searchParams.get("params") || "{}")[parameterKey] === value,
       { timeout: PAGE_TIMEOUT_MS });
-      await page.reload({ timeout: PAGE_TIMEOUT_MS });
+      if (id === "fluid-blue") {
+        const shared = new URL(page.url());
+        const values = JSON.parse(shared.searchParams.get("params"));
+        shared.searchParams.set("params", JSON.stringify({ ...values, reset: 0.5 }));
+        await page.goto(shared.href, { timeout: PAGE_TIMEOUT_MS });
+        assert.equal(await page.locator('[data-parameter="reset"] select').inputValue(), "0");
+      } else {
+        await page.reload({ timeout: PAGE_TIMEOUT_MS });
+      }
       await status.filter({ hasText: /^Shared sketch loaded/ }).waitFor({ timeout: PAGE_TIMEOUT_MS });
       assert.equal(await field.inputValue(), draft);
       if (!componentControl) assert.equal(await numberInput.inputValue(), String(value));
       await field.press("Control+Shift+Enter");
       await waitForCommit();
+      if (id === "fluid-blue") {
+        assert.match(await status.textContent(), /^Scene committed/);
+        assert.equal(await page.evaluate(() => window.hostedParameters?.reset), 0);
+      }
       if (componentControl) assert.equal(await numberInput.inputValue(), String(value));
       assert.equal(await readDisplay(), output);
       assert.deepEqual(runtimeErrors, [], runtimeErrors.join("\n"));
@@ -1012,6 +1082,7 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
 const checkGalleryIndex = async (browser, baseUrl) => {
   const page = await browser.newPage();
   try {
+    await routeHostedAssets(page);
     await page.context().addInitScript(() => {
       window.observeTriodePlayground = (runtime, host) => {
         window.triodeRendering = runtime.rendering;
@@ -1139,27 +1210,39 @@ const checkGalleryIndex = async (browser, baseUrl) => {
   }
 };
 
-const checkWaveformGallery = async (browser, baseUrl) => {
+const checkHostedGallery = async (browser, baseUrl, { title, sketchUrl, checkCanvas }) => {
   const page = await browser.newPage();
   const errors = attachErrorCollectors(page, baseUrl);
   try {
     await routeHostedAssets(page);
     await page.goto(selectedBackend(new URL(`${baseUrl}/examples/index.html`)).href);
-    await page.getByRole("link", { name: "Waveform Scope", exact: true }).click();
+    await page.getByRole("link", { name: title, exact: true }).click();
     const stage = page.locator('.sketch-stage[data-preview-state="playing"]');
-    const canvas = stage.getByLabel("Waveform Scope live preview");
+    const canvas = stage.getByLabel(`${title} live preview`);
     await canvas.waitFor({ timeout: PAGE_TIMEOUT_MS });
     if (expectedBackend) {
       assert.ok(await canvas.evaluate((surface, backend) => Boolean(surface.getContext(backend)), expectedBackend));
     }
     const viewer = page.locator("#sketch-viewer");
     assert.equal(await viewer.getByRole("link", { name: "Triode Extensions" }).getAttribute("href"),
-      waveformScopeSketchUrl);
+      sketchUrl);
     assert.ok(await viewer.getByRole("link", { name: "CC BY-NC-SA 4.0" }).isVisible());
-    const still = viewer.getByAltText("Still from Waveform Scope");
-    assert.equal(await still.getAttribute("src"), `${waveformScopeSketchUrl}preview.webp`);
+    const still = viewer.getByAltText(`Still from ${title}`);
+    assert.equal(await still.getAttribute("src"), `${sketchUrl}preview.webp`);
     await still.evaluate(image => image.decode());
 
+    await checkCanvas(page, canvas);
+    assert.deepEqual(errors, [], errors.join("\n"));
+    console.log(`${title} gallery passed (${expectedBackend ?? "automatic backend"}, hosted preview and live frames)`);
+  } finally {
+    await page.close();
+  }
+};
+
+const checkWaveformGallery = (browser, baseUrl) => checkHostedGallery(browser, baseUrl, {
+  title: "Waveform Scope",
+  sketchUrl: waveformScopeSketchUrl,
+  async checkCanvas(page, canvas) {
     const screenshot = await canvas.screenshot();
     const contrast = await page.evaluate(async (png) => {
       const image = new window.Image();
@@ -1178,12 +1261,20 @@ const checkWaveformGallery = async (browser, baseUrl) => {
       return tracePixels / (copy.width * copy.height);
     }, `data:image/png;base64,${screenshot.toString("base64")}`);
     assert.ok(contrast > 0.005 && contrast < 0.4, `Expected a colored trace over black, got ${contrast}`);
-    assert.deepEqual(errors, [], errors.join("\n"));
-    console.log(`Waveform Scope gallery passed (${expectedBackend ?? "automatic backend"}, hosted preview and live trace)`);
-  } finally {
-    await page.close();
-  }
-};
+  },
+});
+
+const checkFluidBlueGallery = (browser, baseUrl) => checkHostedGallery(browser, baseUrl, {
+  title: "Fluid Blue",
+  sketchUrl: fluidBlueSketchUrl,
+  async checkCanvas(page, canvas) {
+    const first = await canvas.screenshot();
+    await page.waitForTimeout(300);
+    assert.ok(!(await canvas.screenshot()).equals(first), "Fluid Blue animates in the gallery");
+    await page.getByRole("link", { name: "Back to Examples" }).click();
+    await page.locator('iframe[title="Triode extension"]').waitFor({ state: "detached", timeout: PAGE_TIMEOUT_MS });
+  },
+});
 
 const checkGalleryRecovery = async (browser, baseUrl) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -2450,6 +2541,12 @@ const main = async () => {
       await checkWaveformGallery(browser, baseUrl);
       return;
     }
+    if (process.argv.includes("--fluid-blue-only")) {
+      const failures = await runVisibilityChecks(browser, baseUrl, "fluid-blue");
+      assert.deepEqual(failures, [], failures.join("\n"));
+      await checkFluidBlueGallery(browser, baseUrl);
+      return;
+    }
     if (process.argv.includes("--column-fields-only")) {
       await checkColumns();
       return;
@@ -2501,6 +2598,7 @@ const main = async () => {
     await checkColumns();
     const visibilityFailures = await runVisibilityChecks(browser, baseUrl);
     await checkWaveformGallery(browser, baseUrl);
+    await checkFluidBlueGallery(browser, baseUrl);
     await checkGalleryIndex(browser, baseUrl);
     await checkGalleryRecovery(browser, baseUrl);
     await checkPresetOwnership(browser, baseUrl);
