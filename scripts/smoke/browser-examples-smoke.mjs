@@ -632,6 +632,14 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
       selectedBackend(url);
       await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
       await waitForCommit();
+      // Compare preset framing at the same 4:3 stage size as the visibility fixtures.
+      await page.locator("#stage-frame").evaluate(frame => {
+        Object.assign(frame.style, { width: "840px", height: "630px", maxHeight: "none" });
+      });
+      await page.waitForFunction(() => {
+        const canvas = document.querySelector("#playground-canvas");
+        return canvas?.width === 840 && canvas.height === 630;
+      });
       assert.equal(await page.locator("#example-select").inputValue(), id);
       const controlRow = page.locator(`[data-parameter="${parameterKey}"]`);
       const numberInput = controlRow.locator('input[type="number"]');
