@@ -1,5 +1,6 @@
 import { accountReturn, finishAccountReturn, saveAccountReturn } from "/phase-two-account-return.js";
 import { unpackDraftUrl } from "/phase-two-bridge.js";
+import { mountSketches } from "/phase-three-sketches.js";
 
 const gallery = document.querySelector("#sketch-library");
 const appShell = document.querySelector("#app-main") ? await import("/phase-two-app-shell.js") : null;
@@ -19,6 +20,7 @@ let sessionRevision = 0;
 let accountLoad = 0;
 let heartRevision = 0;
 let signingOut = false;
+const sessionUpdates = typeof BroadcastChannel === "function" ? new BroadcastChannel("triode:session") : null;
 
 const toolbar = document.createElement("section");
 toolbar.id = "account-toolbar";
@@ -40,6 +42,10 @@ const dialog = document.createElement("dialog");
 dialog.id = "account-dialog";
 dialog.setAttribute("aria-labelledby", "account-title");
 document.body.append(dialog);
+const sketches = mountSketches({
+  toolbar, appShell, api, signIn: openAccount, say,
+  hasPendingFork: () => authorizedReturn?.intent?.kind === "fork", refreshSession: reloadSession,
+});
 
 function say(text, allowRetry = false) {
   accountStatus.textContent = text;
@@ -54,7 +60,11 @@ async function api(path, { method = "GET", data, csrf } = {}) {
     method, headers, cache: "no-store",
     ...(data !== undefined && { body: JSON.stringify(data) }),
   });
-  if (!response.ok) throw new Error("Account request failed");
+  if (!response.ok) {
+    const error = new Error("Account request failed");
+    error.status = response.status;
+    throw error;
+  }
   return response.status === 204 ? null : response.json();
 }
 
@@ -82,6 +92,7 @@ function clearAuthorizedReturn() {
   const id = authorizedReturn?.intent?.id;
   authorizedReturn = null;
   finishAccountReturn();
+  sketches.render();
   if (id) updateHeart(id);
 }
 
@@ -120,6 +131,7 @@ function syncDetail() {
 }
 
 function syncAccount() {
+  sketches.sync(signingOut ? undefined : account);
   toolbar.hidden = !account?.enabled;
   if (!account?.enabled) {
     for (const button of buttons.values()) button.remove();
@@ -226,7 +238,11 @@ async function start(provider, menu) {
   for (const button of menu.querySelectorAll("[data-provider]")) button.disabled = true;
   try {
     const checkpoint = appShell ? await appShell.checkpointForAccount() : galleryCheckpoint();
-    if (!checkpoint || (appShell && selectedAction && checkpoint.catalogId !== selectedAction.id)) {
+    const forking = selectedAction?.kind === "fork";
+    const fork = forking && checkpoint?.sketch?.kind === "fork" && checkpoint.sketch.baseRevisionId === selectedAction.revisionId
+      ? { ...checkpoint.sketch, snapshot: checkpoint.snapshot, requestId: crypto.randomUUID() } : undefined;
+    if (!checkpoint || (appShell && selectedAction?.kind === "heart" && checkpoint.catalogId !== selectedAction.id) ||
+      (forking && (!fork || (!fork.archive && !fork.snapshot)))) {
       say("The editor could not save the latest draft. Try again.");
       dialog.close();
       return;
@@ -243,7 +259,7 @@ async function start(provider, menu) {
     if (destination.origin !== expected[provider] && destination.origin !== location.origin) {
       throw new Error("Unexpected sign-in destination");
     }
-    if (!saveAccountReturn(result.state, { ...checkpoint, intent: selectedAction })) {
+    if (!saveAccountReturn(result.state, { ...checkpoint, intent: selectedAction, fork })) {
       say("Sign-in needs storage to return to this page. Your draft is still here.");
       dialog.close();
       return;
@@ -310,6 +326,7 @@ function openAccount(intent = null) {
         clearAuthorizedReturn();
         // Clear personalized controls before waiting for a fresh read.
         account = { ...account, profile: null, csrf: null };
+        sessionUpdates?.postMessage("refresh");
         dialog.close();
         signingOut = false;
         syncAccount();
@@ -323,7 +340,10 @@ function openAccount(intent = null) {
       }
     } }));
   } else {
-    title.textContent = intent ? "Sign in to heart this sketch" : "Sign in";
+    title.textContent = {
+      heart: "Sign in to heart this sketch",
+      fork: "Sign in to fork this sketch",
+    }[intent?.kind] ?? "Sign in";
     for (const [provider, name] of Object.entries(providerNames)) {
       if (!account.providers.includes(provider)) continue;
       const button = caption("Continue with " + name, { action: () => void start(provider, menu) });
@@ -351,12 +371,16 @@ async function resume() {
     return;
   }
   resuming = true;
+  retry.disabled = true;
   const session = sessionRevision;
   const csrf = account.csrf;
   try {
     if (appShell) {
       const checkpoint = await appShell.checkpointForAccount();
-      if (!checkpoint) return;
+      if (!checkpoint) {
+        if (session === sessionRevision) say("Signed in. The editor could not confirm your draft.", true);
+        return;
+      }
       const expected = unpackDraftUrl(record.href);
       const actual = unpackDraftUrl(checkpoint.href);
       const unchanged = actual && expected && actual.hash === expected.hash &&
@@ -376,12 +400,28 @@ async function resume() {
       hearts.set(intent.id, { count: intent.count, selected: intent.selected });
       updateHeart(intent.id);
     }
+    if (record.intent.kind === "fork") {
+      if (!record.fork || intent?.kind !== "fork" || intent.revisionId !== record.fork.baseRevisionId) {
+        clearAuthorizedReturn();
+        say("Signed in. Try forking this sketch again.");
+        return;
+      }
+      const result = await sketches.createSketch(record.fork, { flow: record.state, requestId: record.fork.requestId });
+      if (!result || session !== sessionRevision) return;
+      clearAuthorizedReturn();
+      sketches.open(result);
+      return;
+    }
     clearAuthorizedReturn();
     say("Signed in.");
   } catch {
-    if (session === sessionRevision) say("Signed in. Your heart could not be saved.", true);
+    if (session === sessionRevision) {
+      say(record.intent.kind === "fork" ? "Signed in. Your fork could not be saved." :
+        "Signed in. Your heart could not be saved.", true);
+    }
   } finally {
     resuming = false;
+    retry.disabled = false;
   }
 }
 
@@ -391,20 +431,32 @@ dialog.addEventListener("close", () => {
   pendingIntent = null;
   startAttempt++;
 });
-window.addEventListener("triode:app-entry", syncDetail);
+window.addEventListener("triode:app-entry", () => {
+  syncDetail();
+  sketches.sync(account);
+});
 window.addEventListener("triode:app-draft", () => void resume());
+function reloadSession() {
+  account = undefined;
+  clearHeartState();
+  syncAccount();
+  void loadAccount();
+}
+
+sessionUpdates?.addEventListener("message", (event) => {
+  if (event.data === "refresh" && !signingOut) reloadSession();
+});
 window.addEventListener("pageshow", ({ persisted }) => {
-  if (persisted) {
-    account = undefined;
-    clearHeartState();
-    syncAccount();
-    void loadAccount();
-  }
+  if (persisted) reloadSession();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && appShell?.getPrivateSketchId() && !signingOut) void loadAccount();
 });
 
 if (gallery || appShell) {
   initialLoad = loadAccount();
   await initialLoad;
+  if (accountReturn?.outcome === "success" && account?.profile) sessionUpdates?.postMessage("refresh");
   if (accountReturn && Number.isFinite(accountReturn.scroll)) {
     const heart = buttons.get(accountReturn.intentId);
     requestAnimationFrame(() => {

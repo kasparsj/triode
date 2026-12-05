@@ -1,15 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { bindNumericUniform } from '../numeric-uniform.js';
 
-const controls = {
-  id: 'terrain-surface',
-  params: [
-    { name: 'relief', label: 'Relief', group: 'Surface', unit: 'world units', value: 0.6,
-      min: 0, max: 2, step: 0.01, live: true },
-    { name: 'subdivisions', label: 'Subdivisions', group: 'Geometry', value: 64,
-      min: 8, max: 160, step: 1, live: false },
-  ],
-};
+import { terrainSurfaceControls as controls } from './control-schemas.js';
 
 function plane(subdivisions) {
   return <planeGeometry args={[2, 2, subdivisions, subdivisions]} />;

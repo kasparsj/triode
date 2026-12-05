@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { guardOriginalEditor } from "../build/guard-original.mjs";
 import { buildVersionedSite } from "./build-versioned-site.mjs";
+import { buildSketchRevisions } from "./sketch-revisions.mjs";
 import {
   archiveCatalog,
   cardDestination,
@@ -26,6 +27,7 @@ const staticScripts = new Set([
 ]);
 const pinnedSearchHash = "uhxx7UG3Uu0l9ryvNA/Ghx07IZO38XMtCwZofrsggzs=";
 const rootAssets = {
+  "/phase-three-sketches.js": { source: "site/phase-two/sketches.js", owners: ["app"] },
   "/phase-two-app-shell.js": { source: "site/phase-two/app-shell.js", owners: ["app"] },
   "/phase-two-app-shell.css": { source: "site/phase-two/app-shell.css", owners: ["app"] },
   "/phase-two-accounts-client.js": { source: "site/phase-two/accounts-client.js", owners: ["app"] },
@@ -124,10 +126,14 @@ async function packageSite(source, output, projects) {
   const assets = { app: {}, renderer: {} };
   const editorDigests = {};
   const attributionByMount = {};
+  const revisionIdsByMount = {};
+  const sourceRevisions = {};
+  const lock = JSON.parse(await fs.readFile(path.join(project, "package-lock.json"), "utf8"));
 
   for (const versionDir of ["", ...versionDirs]) {
     const directory = path.join(source, versionDir);
     const mounts = projects.map((project) => project + (versionDir ? `/${versionDir}` : ""));
+    let buildInfo;
     const expectedDemos = new Set(originals);
     const expectedAliases = new Set(originals);
     const expectedDocuments = new Set(["index.html", "playground/index.html", editorFile, ...viewers.keys()]);
@@ -168,7 +174,9 @@ async function packageSite(source, output, projects) {
         if (rendererKind === "current") {
           const html = await fs.readFile(sourceFile, "utf8");
           const tree = html.match(/id="source-code-link"\s+href="([^"]+)"/)?.[1];
-          if (!tree) throw new Error(`Missing Playground source offer under /${versionDir}`);
+          const runtimeVersion = html.match(/id="source-code-version">\(AGPL-3\.0-only, v([^ ]+)/)?.[1];
+          if (!tree || !runtimeVersion) throw new Error(`Missing Playground source offer under /${versionDir}`);
+          buildInfo = { sourceTree: tree, runtimeVersion };
           const attribution = playgroundAttribution(tree, sources);
           for (const mount of mounts) attributionByMount[mount] = attribution;
         }
@@ -214,6 +222,9 @@ async function packageSite(source, output, projects) {
         ...[...expectedAliases].map((demo) => `examples/${demo}`),
       ].join(", ")}`);
     }
+    await buildSketchRevisions({
+      directory, mounts, catalog, archiveEntries, lock, sourceRevisions, revisionIdsByMount, ...buildInfo,
+    });
     editorDigests[versionDir || "."] = await guardOriginalEditor(
       path.join(output, "renderer", versionDir, "legacy-playground"),
     );
@@ -228,6 +239,7 @@ async function packageSite(source, output, projects) {
   }
   await fs.writeFile(path.join(output, "manifest.json"), JSON.stringify({
     versions, projects, catalog, routes, assets, editorDigests, attributionByMount, optionalGlsl: "absent",
+    sourceRevisions, revisionIdsByMount,
   }, null, 2) + "\n");
 }
 

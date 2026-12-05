@@ -2,17 +2,19 @@ import {
   acceptBridgeMessage,
   draftKey,
   frameKey,
+  privateKey,
   postBridgeMessage,
   reviewKey,
   unpackDraftUrl,
   validDraft,
   validNavigation,
+  validRevisionSnapshot,
   writeDraft,
 } from "/phase-two-bridge.js";
 import "/phase-two-account-return.js";
 
 const config = JSON.parse(document.getElementById("app-config").textContent);
-const { routes, rendererOrigin, catalog = {} } = config;
+const { routes, rendererOrigin, catalog = {}, revisionIds = {} } = config;
 const defaultCurrentExample = "textured-box-jsx";
 const entryKey = "triodeAppEntry";
 const storagePrefix = "triode:app-draft:";
@@ -22,6 +24,7 @@ const copy = document.querySelector("#app-copy-link");
 const status = document.querySelector("#app-status");
 const share = document.querySelector("#app-share-link");
 const dialog = document.querySelector("#app-switch");
+const switchMessage = document.querySelector("#app-switch-message");
 const attributionDialog = document.querySelector("#app-attribution");
 const attributionLink = document.querySelector("#app-attribution-link");
 const attributionUrls = new Set(config.attribution);
@@ -38,6 +41,9 @@ let request = 0;
 let pendingFlush;
 let navigating = false;
 let undoing = false;
+let privateId = null;
+let privateSavedSnapshot;
+let sketchSnapshot;
 
 const routeFor = (path) => Object.hasOwn(routes, path) ? routes[path] : null;
 const routeIsEditor = (route) => route.kind === "current" || route.kind === "original";
@@ -58,31 +64,138 @@ function catalogFor(url) {
 }
 
 export function getAccountCatalogId() {
-  return entry.catalogId;
+  return privateId !== null ? null : entry.catalogId;
+}
+
+export function getPrivateSketchId() {
+  return privateId;
+}
+
+function readPrivateId(url) {
+  return url.searchParams.get("sketch");
+}
+
+function editableSnapshot(snapshot) {
+  if (!snapshot) return null;
+  const { source, parameterDefaults, parameterValues, preset, mode } = snapshot;
+  const editable = { source, parameterDefaults, parameterValues, preset: preset ?? "", mode };
+  return validRevisionSnapshot(editable) ? editable : null;
+}
+
+function parameterFingerprint({ parameterDefaults, parameterValues }) {
+  return JSON.stringify([parameterDefaults, parameterValues], (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+      : value);
+}
+
+function rememberSavedSnapshot(snapshot) {
+  const { source, preset, mode } = snapshot;
+  privateSavedSnapshot = { source, preset, mode, parameters: parameterFingerprint(snapshot) };
+}
+
+function privateDraftChanged() {
+  if (!sketchSnapshot || !privateSavedSnapshot) return false;
+  const { source, preset, mode, parameters } = privateSavedSnapshot;
+  return sketchSnapshot.source !== source || sketchSnapshot.preset !== preset || sketchSnapshot.mode !== mode ||
+    parameterFingerprint(sketchSnapshot) !== parameters;
+}
+
+export function setPrivateSketchStatus(text) {
+  if (privateId !== null) say(text);
+}
+
+function prettyPreset(preset) {
+  const title = preset.replace(/[-_]/g, " ");
+  return title.charAt(0).toUpperCase() + title.slice(1);
+}
+
+export function sketchContext() {
+  const route = rendererEntry();
+  const editorRevisionId = revisionIds[route.kind]?.[""]?.revisionId;
+  if (privateId !== null) return { kind: "private", id: privateId, editorRevisionId };
+  if (!routeIsEditor(route)) {
+    const revision = revisionIds.archive?.[route.catalogId];
+    return revision && {
+      kind: "fork", baseRevisionId: revision.revisionId, exampleId: revision.exampleId,
+      title: catalog[revision.exampleId]?.label, archive: true,
+    };
+  }
+  if (!sketchSnapshot) return null;
+  const preset = sketchSnapshot.preset;
+  const revision = revisionIds[route.kind]?.[preset];
+  if (revision?.exampleId) {
+    return {
+      kind: "fork", baseRevisionId: revision.revisionId, exampleId: revision.exampleId,
+      title: catalog[revision.exampleId]?.label ?? prettyPreset(preset),
+    };
+  }
+  return editorRevisionId && { kind: "new", baseRevisionId: editorRevisionId };
+}
+
+export async function captureSketch() {
+  const active = frame;
+  if (!frame || navigating || !await flushDraft() || active !== frame) return null;
+  const context = sketchContext();
+  if (!context || (!context.archive && !sketchSnapshot)) return null;
+  return { ...context, snapshot: sketchSnapshot };
+}
+
+export function clearPrivateSketch() {
+  if (privateId === null) return;
+  invalidateFlush();
+  frame?.remove();
+  frame = undefined;
+  draft = undefined;
+  privateSavedSnapshot = undefined;
+  sketchSnapshot = undefined;
+  say("");
+}
+
+export function showPrivateSketch(sketch) {
+  const seed = editableSnapshot(sketch.snapshot);
+  if (!seed || sketch.id !== privateId || sketch.snapshot.rendererPath !== rendererEntry().rendererPath) return false;
+  rememberSavedSnapshot(seed);
+  showFrame(canonical, true, seed);
+  return true;
+}
+
+export function markPrivateSketchSaved(sketch) {
+  const saved = editableSnapshot(sketch.snapshot);
+  if (!saved || sketch.id !== privateId) return;
+  rememberSavedSnapshot(saved);
+  if (draft) draft.dirty = privateDraftChanged();
 }
 
 export async function checkpointForAccount() {
   if (navigating) return null;
   const active = frame;
-  if (!await flushDraft() || active !== frame) return null;
+  if ((privateId === null || active) && (!await flushDraft() || active !== frame)) return null;
   saveDraft();
   if (!durable) return null;
   return {
     href: canonical.href,
     entry: { ...entry },
     catalogId: entry.catalogId,
-    draft: draft ? { ...draft } : null,
+    sketch: sketchContext(),
+    snapshot: sketchSnapshot,
   };
 }
 
 function clearTransport(url) {
   url.searchParams.delete(frameKey);
   url.searchParams.delete(reviewKey);
+  url.searchParams.delete(privateKey);
   return url;
 }
 
 function selectInitialPreset(url) {
   const query = url.searchParams;
+  if (readPrivateId(url) !== null) {
+    clearDraftKeys(url);
+    url.hash = "";
+    return url;
+  }
   const draftQuery = unpackDraftUrl(url)?.searchParams;
   if (routeFor(url.pathname)?.kind === "current" && !query.has("example") && draftQuery && !draftQuery.has("code") &&
     query.get("new") !== "1" && Object.hasOwn(catalog, defaultCurrentExample)) {
@@ -92,6 +205,7 @@ function selectInitialPreset(url) {
 }
 
 function readCheckpoint(entry, url) {
+  if (readPrivateId(url) !== null) return null;
   try {
     const saved = JSON.parse(sessionStorage.getItem(storagePrefix + entry.id));
     if (typeof saved?.href === "string" && (saved.draftVersion ?? 0) >= (entry.draftVersion ?? 0) &&
@@ -119,6 +233,7 @@ function writeHistory() {
 }
 
 function saveDraft() {
+  if (privateId !== null) return;
   const review = Boolean(entry.review || draft?.review);
   let stored = false;
   try {
@@ -153,24 +268,36 @@ function invalidateFlush() {
   resolve(false);
 }
 
-function showFrame(url, review) {
+function showFrame(url, review, seed) {
   clearTimeout(saveTimer);
   invalidateFlush();
   draft = undefined;
+  sketchSnapshot = undefined;
   revision = 0;
   durable = true;
   draftUnavailable = false;
   canonical = url;
+  privateId = readPrivateId(url);
+  if (privateId === null) privateSavedSnapshot = undefined;
   updateGalleryLink();
+  if (privateId !== null && !seed) {
+    clearPrivateSketch();
+    copy.hidden = true;
+    share.hidden = true;
+    return;
+  }
 
   const route = rendererEntry();
   if (!route.rendererPath) return;
   generation = crypto.randomUUID();
+  copy.hidden = Boolean(seed);
   copy.disabled = routeIsEditor(route);
   share.hidden = true;
 
   const source = new URL(route.rendererPath, rendererOrigin);
   source.search = canonical.search;
+  source.searchParams.delete("sketch");
+  if (seed) source.searchParams.set(privateKey, "1");
   source.searchParams.set(frameKey, generation);
   if (review) source.searchParams.set(reviewKey, "1");
   source.hash = canonical.hash;
@@ -184,7 +311,7 @@ function showFrame(url, review) {
   next.src = source.href;
   next.addEventListener("load", () => {
     if (frame !== next) return;
-    postBridgeMessage(next.contentWindow, rendererOrigin, generation, { type: "init" });
+    postBridgeMessage(next.contentWindow, rendererOrigin, generation, { type: "init", ...(seed && { snapshot: seed }) });
   });
   if (frame) frame.replaceWith(next);
   else main.append(next);
@@ -196,6 +323,7 @@ function receiveDraft(message) {
   if (!routeIsEditor(rendererEntry()) || !Number.isSafeInteger(nextRevision) ||
     nextRevision <= revision || !validDraft(snapshot)) return false;
   const firstDraft = !draft;
+  sketchSnapshot = editableSnapshot(message.snapshot);
   entry.draftVersion = (entry.draftVersion ?? 0) + 1;
   revision = nextRevision;
   const edited = snapshot.code !== null || snapshot.params !== null || (!firstDraft && draft.mode !== snapshot.mode);
@@ -207,9 +335,13 @@ function receiveDraft(message) {
   const recovered = draftUnavailable;
   draftUnavailable = false;
   if (recovered) say("");
-  canonical = writeDraft(new URL(canonical), draft);
-  saveDraft();
-  copy.disabled = false;
+  if (privateId !== null) {
+    draft.dirty = privateDraftChanged();
+  } else {
+    canonical = writeDraft(new URL(canonical), draft);
+    saveDraft();
+    copy.disabled = false;
+  }
   if (!share.hidden) share.value = canonical.href;
   if (firstDraft) window.dispatchEvent(new Event("triode:app-draft"));
   return true;
@@ -235,6 +367,7 @@ function clearDraftKeys(url) {
 function navigationUrl(destination) {
   if (!validNavigation(destination)) return null;
   if (destination.kind === "retry") return canonical;
+  if (privateId !== null && destination.transfer) return null;
   if (destination.kind === "link") {
     const match = routeFor(destination.path);
     if (!match) return null;
@@ -243,6 +376,11 @@ function navigationUrl(destination) {
     url.hash = destination.hash;
     url.searchParams.delete("auth");
     url.searchParams.delete("flow");
+    url.searchParams.delete("sketch");
+    if (privateId !== null) {
+      clearDraftKeys(url);
+      url.hash = "";
+    }
     return clearTransport(url);
   }
   const suffix = destination.kind === "current" ? "/playground/index.html" : "/legacy-playground/playground/index.html";
@@ -253,12 +391,15 @@ function navigationUrl(destination) {
   url.search = previous.search;
   url.hash = previous.hash;
   if (!destination.transfer) clearDraftKeys(url);
+  url.searchParams.delete("sketch");
   if (destination.preset !== null) url.searchParams.set("example", destination.preset);
   else if (!destination.transfer && destination.kind === "current") url.searchParams.set("new", "1");
   return url;
 }
 
 function confirmSwitch() {
+  switchMessage.textContent = privateId === null ? "Use Back to return to this draft." :
+    "Switching will discard unsaved changes. You can reopen the saved draft in My Sketches.";
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {
@@ -280,11 +421,11 @@ async function navigate(destination, rendererRequest) {
   const originalFrame = frame;
   navigating = true;
   copy.disabled = true;
-  originalFrame.inert = true;
+  if (originalFrame) originalFrame.inert = true;
   try {
     const leaveFailedRenderer = destination.kind === "link" && routeFor(initialDestination.pathname)?.kind === "gallery" &&
       !draft && !draftUnavailable;
-    if (!leaveFailedRenderer && !await flushDraft()) {
+    if (frame && !leaveFailedRenderer && !await flushDraft()) {
       say("The editor could not confirm the latest draft. Try again.");
       return;
     }
@@ -311,7 +452,7 @@ async function navigate(destination, rendererRequest) {
       return;
     }
     if (destination.kind === "retry") {
-      showFrame(next, true);
+      showFrame(next, true, privateId !== null ? sketchSnapshot : undefined);
       return;
     }
     const nextEntry = {
@@ -330,7 +471,7 @@ async function navigate(destination, rendererRequest) {
     showFrame(next, nextEntry.review);
     window.dispatchEvent(new Event("triode:app-entry"));
   } finally {
-    originalFrame.inert = false;
+    if (originalFrame) originalFrame.inert = false;
     navigating = false;
     if (frame === originalFrame) {
       copy.disabled = routeIsEditor(rendererEntry()) && (!draft || draftUnavailable);
@@ -383,7 +524,8 @@ window.addEventListener("message", (event) => {
     const { resolve, timer, revision: acknowledged } = pendingFlush;
     pendingFlush = undefined;
     clearTimeout(timer);
-    resolve(acknowledged === revision && message.revision === revision);
+    resolve(acknowledged === revision && message.revision === revision &&
+      (privateId === null || Boolean(sketchSnapshot)));
   } else if (message.type === "navigate" && Number.isSafeInteger(message.request) &&
     message.revision === revision && validNavigation(message.destination)) {
     void navigate(message.destination, message.request);
@@ -414,7 +556,7 @@ window.addEventListener("popstate", () => {
 });
 
 window.addEventListener("pageshow", ({ persisted }) => {
-  if (persisted) showFrame(canonical, true);
+  if (persisted && privateId === null) showFrame(canonical, true);
 });
 
 window.addEventListener("beforeunload", (event) => {
@@ -432,7 +574,7 @@ function clipboardFallback() {
 }
 
 copy.addEventListener("click", async (event) => {
-  if (!event.isTrusted || navigating) return;
+  if (!event.isTrusted || navigating || privateId !== null) return;
   const currentFrame = frame;
   const acknowledgedLink = flushDraft().then((acknowledged) => {
     if (!acknowledged || frame !== currentFrame) throw new Error("Editor did not confirm the link");
@@ -478,3 +620,4 @@ try {
 const saved = readCheckpoint(entry, url);
 if (saved) entry.draftVersion = saved.draftVersion ?? entry.draftVersion;
 showFrame(saved ? new URL(saved.href) : url, Boolean(saved?.review || entry.review));
+if (privateId !== null) writeHistory();

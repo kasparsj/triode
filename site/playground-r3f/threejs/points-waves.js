@@ -1,5 +1,6 @@
+import { componentParameterDefaults } from '../cue-parameters.js';
 import {
-  legacyWaveControls, legacyWaveSceneState, normalizeWaveControls, stockWaveName, usesLegacyWaveControls,
+  legacyWaveControls, legacyWaveSceneState, normalizeWaveControls, stockWaveName, usesLegacyWaveControls, wavesControls,
 } from '../waves-controls.js';
 
 export const pointsWaves = {
@@ -13,6 +14,7 @@ export const pointsWaves = {
   params: [
     { name: "cameraHeight", label: "View height", min: 0, max: 16, step: 0.1, value: 0 },
   ],
+  componentDefaults: componentParameterDefaults({ label: "o0" }, wavesControls, stockWaveName),
   legacyParams: legacyWaveControls,
   usesLegacyControls: usesLegacyWaveControls,
   normalizeSavedControls: normalizeWaveControls,

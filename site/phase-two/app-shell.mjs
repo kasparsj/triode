@@ -2,11 +2,11 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => (
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
 
-export function renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, attribution = [] }) {
+export function renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, revisionIds, attribution = [] }) {
   const title = catalog?.[route.catalogId]?.label ??
     ({ current: "Playground", original: "Original Playground", viewer: "Archived sketch", demo: "Original demo" })[route.kind];
   const localRoutes = Object.fromEntries(Object.entries(routes).filter(([, entry]) => entry.mount === route.mount));
-  const config = JSON.stringify({ appOrigin, rendererOrigin, route, routes: localRoutes, catalog, attribution })
+  const config = JSON.stringify({ appOrigin, rendererOrigin, route, routes: localRoutes, catalog, revisionIds, attribution })
     .replaceAll("<", "\\u003c");
   const gallery = (route.mount || "") + "/index.html";
   return `<!doctype html>
@@ -27,10 +27,10 @@ export function renderAppShell({ appOrigin, rendererOrigin, route, routes, catal
   <main id="app-main" aria-label="${escapeHtml(title)}">
     <input id="app-share-link" aria-label="Sketch link" type="url" readonly hidden>
   </main>
-  <dialog id="app-switch" aria-labelledby="app-switch-title">
+  <dialog id="app-switch" aria-labelledby="app-switch-title" aria-describedby="app-switch-message">
     <form method="dialog">
       <h2 id="app-switch-title">Switch sketches?</h2>
-      <p>Use Back to return to this draft.</p>
+      <p id="app-switch-message"></p>
       <button value="cancel" autofocus>Cancel</button>
       <button value="accept">Switch</button>
     </form>

@@ -1,4 +1,6 @@
 import { playgroundExamples } from '../playground/examples.js';
+import { columnFieldControls, terrainSurfaceControls } from './components/control-schemas.js';
+import { componentParameterDefaults } from './cue-parameters.js';
 import { audioBandHistory } from './audio-band-history.js';
 import { bandLimitedFbm } from './band-limited-fbm.js';
 import { afterimage } from './threejs/afterimage.js';
@@ -33,6 +35,12 @@ export const textureLayoutSketchUrl = 'https://kasparsj.github.io/triode-extensi
 export const imagePaletteSketchUrl = 'https://kasparsj.github.io/triode-extensions/image-palette/';
 export const waveformScopeSketchUrl = 'https://kasparsj.github.io/triode-extensions/waveform-scope/';
 export const fluidBlueSketchUrl = 'https://kasparsj.github.io/triode-extensions/fluid-blue/';
+
+const terrainInstances = ['Ridge', 'Basin'];
+const columnRehearsal = [
+  { output: 'o1', name: 'Ridge', defaults: { count: 400, width: 0.06, depth: 0.06 } },
+  { output: 'o2', name: 'Towers', defaults: { count: 900, width: 0.04, depth: 0.04 } },
+];
 
 export const editorExamples = [
   {
@@ -334,6 +342,8 @@ render(o0);
   ]),
   {
     id: 'terrain-component-pilot-jsx',
+    componentDefaults: terrainInstances.flatMap(name =>
+      componentParameterDefaults({ label: 'o0' }, terrainSurfaceControls, name)),
     label: 'Terrain Component Pilot',
     gallery: {
       order: 7, technique: 'Textures',
@@ -354,8 +364,8 @@ height.out(o2, { staticTexture: true });
 renderScene(<>
   <hemisphereLight args={[0x0077ff, 0xffffff, 1.25]} />
   <directionalLight position={[4, 4, 0]} intensity={1.4} />
-  <TerrainSurface name="Ridge" height={o2} paint={o1} position={[-1.17, 0, 0]} />
-  <TerrainSurface name="Basin" height={o2} paint={o1} position={[1.17, 0, 0]} />
+  <TerrainSurface name="${terrainInstances[0]}" height={o2} paint={o1} position={[-1.17, 0, 0]} />
+  <TerrainSurface name="${terrainInstances[1]}" height={o2} paint={o1} position={[1.17, 0, 0]} />
 </>, o0, { cameraPosition: [0, 3.8, 4.2], cameraZoom: 0.43, orthographic: true, controls: true });
 
 // Feedback · Three.js o0 → Hydra o3
@@ -398,6 +408,7 @@ render(o0);
 `),
   {
     id: 'instanced-columns-jsx',
+    componentDefaults: componentParameterDefaults({ label: 'o0' }, columnFieldControls, 'Columns'),
     label: 'Instanced Columns',
     gallery: {
       order: 9, technique: 'Geometry',
@@ -463,6 +474,8 @@ render(o0);
   },
   {
     id: 'column-field-rehearsal-jsx',
+    componentDefaults: columnRehearsal.flatMap(({ output, name, defaults }) =>
+      componentParameterDefaults({ label: output }, columnFieldControls, name, defaults)),
     label: 'Column Field Rehearsal',
     gallery: {
       order: 10, technique: 'Geometry',
@@ -479,8 +492,8 @@ render(o0);
 renderScene(<>
   <hemisphereLight args={[0xf0f0ff, 0x9eaaca, 1.3]} />
   <directionalLight position={[1, 1, 0]} intensity={2} />
-  <ColumnField name="Ridge" position={[-0.9, 0, 0]}
-    defaults={{ count: 400, width: 0.06, depth: 0.06 }}
+  <ColumnField name="${columnRehearsal[0].name}" position={[-0.9, 0, 0]}
+    defaults={{ count: ${columnRehearsal[0].defaults.count}, width: ${columnRehearsal[0].defaults.width}, depth: ${columnRehearsal[0].defaults.depth} }}
     sample={(x, z, { heightMin, heightMax, noiseScale }) =>
       0.08 * Math.max(0.5, noiseUtil.get2(x, z, heightMin, heightMax, noiseScale))}>
     <meshLambertMaterial color={0x68ebc1} />
@@ -489,8 +502,8 @@ renderScene(<>
 
 // Towers · right field with a Hydra surface
 renderScene(
-  <ColumnField name="Towers" position={[0.9, 0, 0]}
-    defaults={{ count: 900, width: 0.04, depth: 0.04 }}
+  <ColumnField name="${columnRehearsal[1].name}" position={[0.9, 0, 0]}
+    defaults={{ count: ${columnRehearsal[1].defaults.count}, width: ${columnRehearsal[1].defaults.width}, depth: ${columnRehearsal[1].defaults.depth} }}
     sample={(x, z, { heightMin, heightMax, noiseScale }) =>
       0.1 * Math.max(0.5, noiseUtil.get2(x, z, heightMin, heightMax, noiseScale, noiseUtil.YELLOW))}>
     <TriodeMaterial signal={osc(8, 0.08, 0.5)} />

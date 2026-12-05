@@ -5,6 +5,7 @@ import {
   unpackDraftUrl,
   validDraft,
   validNavigation,
+  validRevisionSnapshot,
   writeDraft,
 } from "../../site/static/phase-two-bridge.js";
 
@@ -80,5 +81,26 @@ describe("Phase 2 renderer bridge", () => {
     expect(validNavigation({ kind: "original", preset: "https://test.invalid", transfer: true })).toBe(false);
     expect(validNavigation({ kind: "retry", account: "untrusted" })).toBe(false);
     expect(validNavigation({ kind: "sign-in", preset: null, transfer: false })).toBe(false);
+  });
+});
+
+describe("private revision transport", () => {
+  const component = "component:o0:terrain-surface:Ridge:relief";
+  const revision = {
+    source: draft.code,
+    preset: "",
+    mode: null,
+    parameterDefaults: [{ name: component, label: "Relief", value: 0.6, min: 0, max: 2, step: 0.01 }],
+    parameterValues: { [component]: 1.1 },
+  };
+
+  it("accepts editable content and rejects owner metadata or malformed values", () => {
+    expect(validRevisionSnapshot(revision)).toBe(true);
+    expect(validRevisionSnapshot({ ...revision, sketchId: "private-owner-data" })).toBe(false);
+    expect(validRevisionSnapshot({ ...revision, parameterValues: { [component]: Infinity } })).toBe(false);
+    expect(validRevisionSnapshot({ ...revision, source: "x".repeat(131073) })).toBe(false);
+    const circular = { ...revision.parameterDefaults[0], invalid: {} };
+    circular.invalid = circular;
+    expect(validRevisionSnapshot({ ...revision, parameterDefaults: [circular] })).toBe(false);
   });
 });

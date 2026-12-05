@@ -51,6 +51,7 @@ function deriveHtml(source) {
     '      #status[data-state="error"] {',
     "",
   );
+  html = replaceExact(html, '<textarea id="code-editor"', '<textarea id="code-editor" readonly');
   return replaceExact(
     html,
     "Edit code, tweak parameters, and re-render instantly. This runs\n            triode in-browser with either continuous live mode or full\n            restart mode.",
@@ -63,7 +64,7 @@ function deriveEditor(source) {
     source,
     'import { playgroundExamples } from "./examples.js";',
     `import { playgroundExamples } from "./examples.js";
-import { canonicalAppUrl, createRendererBridge, draftKey, packDraftUrl, reviewOnEntry, unpackDraftUrl } from "/phase-two-bridge.js";
+import { canonicalAppUrl, createRendererBridge, draftKey, packDraftUrl, privateOnEntry, reviewOnEntry, unpackDraftUrl } from "/phase-two-bridge.js";
 const seededUrl = unpackDraftUrl(window.location.href);`,
   );
   editor = replaceExact(editor, "const FLOAT_EPSILON = 1e-9;\n", "");
@@ -87,6 +88,7 @@ const seededUrl = unpackDraftUrl(window.location.href);`,
     "  shareDebounceId: null,\n  shareStatusTimeoutId: null,",
     `  rawParams: null,
   paramOverrides: null,
+  privateLoaded: false,
   rawCode: null,
   dirty: false,
   review: true,
@@ -158,11 +160,11 @@ const queueResizeRefresh = () => {
     "const collectParamOverrides",
     "const createControl",
     `const snapshot = () => ({
-  preset: state.selectedExample.id,
-  code: state.rawCode ?? (state.review && state.dirty ? els.code.value : null),
-  params: state.rawParams,
+  preset: state.selectedExample.id || null,
+  code: privateOnEntry ? null : state.rawCode ?? (state.review && state.dirty ? els.code.value : null),
+  params: privateOnEntry ? null : state.rawParams,
   mode: state.runtimeMode,
-  hash: seededUrl?.hash ?? "",
+  hash: privateOnEntry ? "" : seededUrl?.hash ?? "",
   review: state.review,
   dirty: state.dirty,
 });
@@ -170,12 +172,28 @@ const queueResizeRefresh = () => {
 let navigationControl;
 const bridge = createRendererBridge({
   snapshot,
+  savedRevision: () => ({
+    source: state.rawCode ?? els.code.value,
+    parameterDefaults: state.selectedExample.params,
+    parameterValues: Object.fromEntries([
+      ...Object.entries(state.paramOverrides ?? {}).filter(([, value]) => Number.isFinite(value)),
+      ...Object.entries(state.values),
+    ]),
+    preset: state.selectedExample.id,
+    mode: state.runtimeMode,
+  }),
+  applySnapshot(saved) {
+    state.privateLoaded = true;
+    state.runtimeMode = saved.mode === "restart" ? "restart" : "continuous";
+    if (els.runtimeMode) els.runtimeMode.value = state.runtimeMode;
+    loadExample(saved.preset, { hasCodeOverride: true, codeOverride: saved.source, saved });
+  },
   restoreFocus: () => navigationControl?.focus(),
 });
 
 const buildShareUrl = () => {
   const nextUrl = canonicalAppUrl();
-  if (!nextUrl) return null;
+  if (!nextUrl || privateOnEntry) return null;
   nextUrl.searchParams.delete(draftKey);
   const { preset, mode, code: override, params, hash, review } = snapshot();
   const code = review && params === null ? override ?? els.code.value : override;
@@ -234,7 +252,16 @@ const loadSourceRevision = () => {
     `    paramOverrides = null,
     rawParams = null,
     startup = false,
-    dirty = false,`,
+    dirty = false,
+    saved = null,`,
+  );
+  editor = replaceExact(
+    editor,
+    `  const nextExample =
+    playgroundExamples.find((example) => example.id === exampleId) ||
+    playgroundExamples[0];`,
+    `  const nextExample = saved ? { id: saved.preset, params: saved.parameterDefaults } :
+    playgroundExamples.find((example) => example.id === exampleId) || playgroundExamples[0];`,
   );
   editor = replaceExact(
     editor,
@@ -246,6 +273,16 @@ const loadSourceRevision = () => {
   state.dirty = dirty;
   state.review = !startup;
   state.values`,
+  );
+  editor = replaceExact(
+    editor,
+    "  state.values = toParamState(nextExample);\n  applyParamOverrides(paramOverrides);",
+    "  state.values = saved ? { ...saved.parameterValues } : toParamState(nextExample);\n  if (!saved) applyParamOverrides(paramOverrides);",
+  );
+  editor = replaceExact(
+    editor,
+    "  els.exampleSelect.value = nextExample.id;",
+    "  els.code.readOnly = privateOnEntry && !state.privateLoaded;\n  els.exampleSelect.value = nextExample.id;",
   );
   editor = replaceBlock(
     editor,
@@ -298,7 +335,7 @@ const runSketch = (revision = state.sourceRevision) => {
     editor,
     '  els.runButton.addEventListener("click", () => {\n    runSketch();\n  });',
     `  els.runButton.addEventListener("click", (event) => {
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || (privateOnEntry && !state.privateLoaded)) return;
     if (state.source !== els.code.value) {
       state.rawCode = els.code.value;
       state.dirty = true;
@@ -353,7 +390,7 @@ const runSketch = (revision = state.sourceRevision) => {
     `    paramOverrides: seed.paramOverrides,
     rawParams: seed.rawParams,
     dirty: seed.hasCodeOverride || seed.rawParams !== null,
-    startup: seededUrl !== null && !reviewOnEntry && !seed.hasCodeOverride && seed.rawParams === null &&
+    startup: !privateOnEntry && seededUrl !== null && !reviewOnEntry && !seed.hasCodeOverride && seed.rawParams === null &&
       !seed.hasUnknownInput &&
       (seed.exampleId === null || playgroundExamples.some(({ id }) => id === seed.exampleId)) &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches,

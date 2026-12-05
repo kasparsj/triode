@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 ### Added
+- Signed-in users of the local app can fork edited sketches into private drafts, save new sketches, and reopen them from My Sketches.
+- Private checkpoints preserve sketch code and control values and can be restored as the working draft.
 - Playground cues can create object refs with `ref()` and target a named scene object with `<Spin target="name" />`.
 - An Audio Band History example that turns five frequency bands from an original audio loop into an editable feedback texture.
 - A Band-limited fBm example that compares regular and filtered simplex noise on two synchronized meshes in the Examples gallery and Playground.

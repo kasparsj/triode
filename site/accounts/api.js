@@ -1,3 +1,4 @@
+import { handlePrivateSketch, matchPrivateSketch, prepareForkSource } from "./private-sketches.js";
 import { buildAuthorizationUrl, exchangeIdentity } from "./providers.js";
 
 const sessionCookie = "__Host-triode-session";
@@ -15,7 +16,8 @@ function json(value, status = 200) {
 
 const deny = (status) => json({ error: {
   400: "Invalid request", 401: "Sign in required", 403: "Action unavailable", 404: "Not found",
-  405: "Method not allowed", 503: "Accounts unavailable",
+  405: "Method not allowed", 409: "The draft changed or the request was already used",
+  412: "The editor runtime could not be verified", 503: "Accounts unavailable",
 }[status] }, status);
 
 function randomToken() {
@@ -49,7 +51,7 @@ function equalToken(expected, received) {
   return different === 0;
 }
 
-async function jsonInput(request) {
+async function jsonInput(request, maximum = 4096) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type") ?? "") || !request.body) return null;
   const reader = request.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -60,7 +62,7 @@ async function jsonInput(request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 4096) {
+      if (size > maximum) {
         await reader.cancel();
         return null;
       }
@@ -112,7 +114,13 @@ function returnRedirect(appOrigin, path, status, state, cookies = []) {
 
 function readIntent(intent, catalog) {
   if (intent === undefined || intent === null) return { kind: null, id: null, desired: null };
-  if (intent.kind === "fork") return { kind: "fork", id: null, desired: null };
+  if (intent.kind === "fork") {
+    if (intent.revisionId === undefined && intent.id === undefined) return { kind: "fork", id: null, desired: null };
+    if (typeof intent.revisionId === "string" && typeof intent.id === "string") {
+      return { kind: "fork", id: intent.id, desired: null, revisionId: intent.revisionId };
+    }
+    return null;
+  }
   if (intent.kind === "heart" && typeof intent.id === "string" && Object.hasOwn(catalog, intent.id) &&
       typeof intent.selected === "boolean") {
     return { kind: "heart", id: intent.id, desired: Number(intent.selected) };
@@ -126,6 +134,8 @@ async function startSignIn(request, context) {
   const returnPath = approvedReturnPath(routes, body?.returnPath);
   const intent = readIntent(body?.intent, catalog);
   if (!returnPath || !intent) return deny(400);
+  const pin = intent.revisionId === undefined ? null : prepareForkSource(context, intent);
+  if (intent.revisionId !== undefined && !pin) return deny(400);
 
   const state = randomToken();
   const browserToken = randomToken();
@@ -133,14 +143,15 @@ async function startSignIn(request, context) {
   const nonce = randomToken();
   const authorizationUrl = await buildAuthorizationUrl(config, { state, verifier, nonce });
   await db.batch([
+    ...(pin ? [pin] : []),
     db.prepare("DELETE FROM account_flows WHERE expires_at <= ?").bind(now),
     db.prepare("DELETE FROM account_returns WHERE expires_at <= ?").bind(now),
     db.prepare("DELETE FROM account_sessions WHERE expires_at <= ?").bind(now),
     db.prepare(`INSERT INTO account_flows
-      (state, provider, browser_hash, verifier, nonce, return_path, intent_kind, example_id, desired, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      (state, provider, browser_hash, verifier, nonce, return_path, intent_kind, example_id, desired, expires_at, fork_revision_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       state, config.provider, await digest(browserToken), verifier, nonce, returnPath, intent.kind, intent.id,
-      intent.desired, now + flowTtl,
+      intent.desired, now + flowTtl, intent.revisionId ?? null,
     ),
   ]);
   const response = json({ state, authorizationUrl: authorizationUrl.href });
@@ -192,8 +203,9 @@ async function finishSignIn(request, context) {
     ];
     if (flow.intent_kind && returnPath !== "/") {
       statements.push(db.prepare(`INSERT INTO account_returns
-        (state, session_hash, intent_kind, example_id, desired, expires_at)
-        VALUES (?, ?, ?, ?, ?, ?)`).bind(state, tokenHash, flow.intent_kind, flow.example_id, flow.desired, now + flowTtl));
+        (state, session_hash, intent_kind, example_id, desired, expires_at, fork_revision_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(state, tokenHash, flow.intent_kind, flow.example_id, flow.desired, now + flowTtl, flow.fork_revision_id));
     }
     if (previous) {
       statements.push(db.prepare("DELETE FROM account_sessions WHERE token_hash = ?").bind(await digest(previous)));
@@ -257,12 +269,16 @@ async function resume(request, { db, catalog, session, now }) {
   const body = await jsonInput(request);
   if (typeof body?.state !== "string" || !tokenPattern.test(body.state)) return deny(400);
   const args = [body.state, session.tokenHash, now];
-  const flow = await db.prepare(`SELECT intent_kind, example_id, desired FROM account_returns
+  const flow = await db.prepare(`SELECT intent_kind, example_id, desired, fork_revision_id FROM account_returns
     WHERE state = ? AND session_hash = ? AND expires_at > ?`).bind(...args).first();
   if (!flow) return json({ intent: null });
   const consume = db.prepare(`UPDATE account_returns SET applied_at = ?
     WHERE state = ? AND session_hash = ? AND expires_at > ? AND applied_at IS NULL`).bind(now, ...args);
   if (flow.intent_kind === "fork") {
+    // The creation request claims a revision-bound fork return atomically and can replay its receipt.
+    if (flow.fork_revision_id) {
+      return json({ intent: { kind: "fork", id: flow.example_id, revisionId: flow.fork_revision_id } });
+    }
     const result = await consume.run();
     return json({ intent: result.meta.changes ? { kind: "fork" } : null });
   }
@@ -286,7 +302,7 @@ export function createAccountsApi({
     : [];
   const providerIds = internalAccounts === true ? configuredProviders(providers, identities) : [];
   const allowed = identities.filter(({ issuer }) => providerIds.some((provider) => issuer === issuers[provider]));
-  return async (request, { catalog, routes, appOrigin }, env) => {
+  return async (request, { catalog, routes, sourceRevisions, appOrigin }, env) => {
     const url = new URL(request.url);
     const path = url.pathname;
     if (url.origin !== appOrigin) return deny(404);
@@ -296,6 +312,7 @@ export function createAccountsApi({
     const callback = /^\/api\/auth\/callback\/(github|google)$/.exec(path);
     const start = /^\/api\/auth\/start\/(github|google)$/.exec(path);
     const heart = /^\/api\/hearts\/([a-z0-9-]+)$/.exec(path);
+    const privateSketch = matchPrivateSketch(path);
     const appWrite = () => request.headers.get("Origin") === appOrigin;
     const now = (deps.now ?? Date.now)();
 
@@ -310,12 +327,14 @@ export function createAccountsApi({
         if (method !== "POST") return deny(405);
         if (!available.includes(start[1]) || !appWrite()) return deny(403);
         const config = providerConfig(start[1], providers, appOrigin);
-        return await startSignIn(request, { db, config, routes, catalog, now });
+        return await startSignIn(request, { db, config, routes, catalog, sourceRevisions, now });
       }
-      if (!["/api/me", "/api/hearts", "/api/auth/resume", "/api/auth/sign-out"].includes(path) && !heart) return null;
+      if (!["/api/me", "/api/hearts", "/api/auth/resume", "/api/auth/sign-out"].includes(path) && !heart && !privateSketch) return null;
       if (heart && !Object.hasOwn(catalog, heart[1])) return deny(404);
       const session = db ? await activeSession(request, db, now, allowed) : null;
+      const sketchContext = { db, session, sourceRevisions, now, digest, deny, json, jsonInput };
       if (method === "GET") {
+        if (privateSketch) return await handlePrivateSketch(request, sketchContext, privateSketch);
         if (path === "/api/me") return me(available, session);
         if (path === "/api/hearts") return await readHearts(db, catalog, session);
         if (heart) {
@@ -326,6 +345,7 @@ export function createAccountsApi({
       if (!db || !appWrite()) return deny(403);
       if (!session) return deny(401);
       if (!equalToken(session.csrf, request.headers.get("X-CSRF-Token"))) return deny(403);
+      if (privateSketch) return await handlePrivateSketch(request, sketchContext, privateSketch);
       if (path === "/api/me" && method === "PATCH") {
         const body = await jsonInput(request);
         const name = typeof body?.displayName === "string" ? body.displayName.trim() : "";

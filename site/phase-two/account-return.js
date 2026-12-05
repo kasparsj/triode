@@ -25,11 +25,11 @@ function removeRecord(key) {
   }
 }
 
-export function saveAccountReturn(state, { href, entry, scroll, intent }) {
+export function saveAccountReturn(state, { href, entry, scroll, intent, fork }) {
   if (!statePattern.test(state) || new URL(href).origin !== location.origin) return false;
   try {
     sessionStorage.setItem(recoveryKey, JSON.stringify({ state, href, entry, scroll, intentId: intent?.id }));
-    sessionStorage.setItem(pendingKey, JSON.stringify({ state, intent, expiresAt: Date.now() + ttl, resumed: false }));
+    sessionStorage.setItem(pendingKey, JSON.stringify({ state, intent, fork, expiresAt: Date.now() + ttl, resumed: false }));
     return true;
   } catch {
     removeRecord(pendingKey);
@@ -86,7 +86,7 @@ function restoreAccountReturn({ fromBack = false } = {}) {
     restoreUrl(recovery);
     if (resumed) {
       sessionStorage.setItem(pendingKey, JSON.stringify({ ...pending, resumed: true }));
-      return { ...recovery, intent: pending.intent, outcome: "success" };
+      return { ...recovery, intent: pending.intent, fork: pending.fork, outcome: "success" };
     }
   } catch {
     removeRecord(pendingKey);

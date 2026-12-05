@@ -11,7 +11,8 @@ import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
 import { galleryReturn } from "../static/gallery-navigation.js";
 import {
-  canonicalAppUrl, createRendererBridge, draftKey, frameKey, packDraftUrl, reviewKey, reviewOnEntry, unpackDraftUrl,
+  canonicalAppUrl, createRendererBridge, draftKey, frameKey, packDraftUrl, privateOnEntry, reviewKey, reviewOnEntry,
+  unpackDraftUrl,
 } from "../static/phase-two-bridge.js";
 import {
   configureMandelbrotZoom, connectMandelbrotNavigation, createMandelbrotLandmarks,
@@ -114,6 +115,7 @@ const state = {
   selectedExample: defaultExample,
   values: {},
   componentControls: [],
+  scalarControls: [],
   legacyControls: [],
   legacyDraft: false,
   shareStatusTimeoutId: null,
@@ -126,8 +128,11 @@ const state = {
 const directAppUrl = canonicalAppUrl();
 const phaseTwo = directAppUrl !== null;
 const phaseTwoEntry = phaseTwo ? unpackDraftUrl(location.href) : null;
+let privateSnapshot;
 const bridge = createRendererBridge({
   snapshot: rendererSnapshot,
+  savedRevision: revisionSnapshot,
+  applySnapshot: applyPrivateSnapshot,
   restoreFocus: () => (frameNavigationFocus ?? els.exampleSelect).focus({ preventScroll: true }),
 });
 let frameNavigationFocus;
@@ -265,7 +270,7 @@ const applyParamOverrides = (overrides) => {
   }
 
   paramDescriptors(state.selectedExample).forEach((param) => {
-    if (!(param.name in overrides)) {
+    if (!Object.hasOwn(overrides, param.name)) {
       return;
     }
     const parsed = asNumber(overrides[param.name]);
@@ -323,8 +328,45 @@ const buildShareUrl = () => {
   return nextUrl;
 };
 
+function revisionSnapshot() {
+  const example = state.selectedExample;
+  const source = state.rawCode ?? els.code.value;
+  const pending = state.legacyDraft ? [] : parameterScope?.pendingComponentDefaults ?? [];
+  const components = state.componentControls.map(({ selectedValue: _selectedValue, ...param }) => param);
+  const parameterDefaults = [...state.scalarControls, ...state.legacyControls, ...components, ...pending];
+  const values = new Map(parameterScope?.unregisteredValues);
+  for (const [name, value] of parameterScope?.componentOverrides ?? []) {
+    if (Number.isFinite(value)) values.set(name, value);
+  }
+  for (const { name, value } of parameterDefaults) {
+    values.set(name, Object.hasOwn(state.values, name) ? state.values[name] : values.get(name) ?? value);
+  }
+  return {
+    source,
+    parameterDefaults,
+    parameterValues: Object.fromEntries(values),
+    preset: privateSnapshot?.preset ?? example.id,
+    mode: null,
+  };
+}
+
+function applyPrivateSnapshot(snapshot) {
+  privateSnapshot = snapshot;
+  loadExample(snapshot.preset, {
+    neutral: true, hasCodeOverride: true, codeOverride: snapshot.source,
+    reviewBeforeRun: true, syncShare: false,
+  });
+}
+
 function rendererSnapshot() {
   if (!draftEntry) return null;
+  if (privateOnEntry) {
+    if (!privateSnapshot) return null;
+    return {
+      code: null, params: null, preset: privateSnapshot.preset || null, mode: null, hash: "",
+      review: true, dirty: state.locallyEdited,
+    };
+  }
   const url = buildShareUrl();
   const query = url.searchParams;
   const code = query.get(URL_KEYS.code);
@@ -538,7 +580,9 @@ function resetPreset() {
   else loadExample(id, { neutral: state.selectedExample === newSketch });
 }
 
-const syncArchiveLink = (shareUrl = buildShareUrl()) => {
+const syncArchiveLink = (shareUrl) => {
+  if (privateOnEntry) return;
+  shareUrl ??= buildShareUrl();
   syncDirectAppLink(shareUrl);
   archiveUrl.search = shareUrl.search;
   archiveUrl.hash = shareUrl.hash;
@@ -551,6 +595,10 @@ const syncArchiveLink = (shareUrl = buildShareUrl()) => {
 };
 
 const queueShareSync = () => {
+  if (privateOnEntry) {
+    bridge?.publish();
+    return;
+  }
   const shareUrl = buildShareUrl();
   syncArchiveLink(shareUrl);
   if (bridge) {
@@ -563,6 +611,7 @@ const queueShareSync = () => {
 };
 
 const copyShareLink = async () => {
+  if (privateOnEntry) return;
   const shareUrl = buildShareUrl();
   rememberDraft(shareUrl);
   flushPendingDraft();
@@ -723,7 +772,7 @@ const renderControls = () => {
   if (state.selectedExample.id === "mandelbrot") {
     els.controls.append(createMandelbrotLandmarks(setMandelbrotView, "playground-quiet"));
   }
-  [...state.selectedExample.params, ...state.legacyControls].forEach((param) => {
+  [...state.scalarControls, ...state.legacyControls].forEach((param) => {
     els.controls.appendChild(createControl(param));
   });
   const instances = new Map();
@@ -759,14 +808,45 @@ function setMandelbrotView(view) {
   for (const [name, value] of Object.entries(view)) controlSetters.get(name)(value);
 }
 
-function syncComponentControls() {
-  const next = host.componentControls(parameterScope);
-  const legacy = state.selectedExample.legacyParams?.filter(({ name, componentAlias }) =>
+function syncComponentControls(outputs, { wholeSource = false, pinDefaults = false } = {}) {
+  const replaced = new Set(outputs);
+  const previous = state.componentControls;
+  const pinned = pinDefaults ? new Map(privateSnapshot.parameterDefaults.map((param) => [param.name, param])) : null;
+  const published = new Map(host.componentControls(parameterScope)
+    .filter((param) => replaced.has(param.output))
+    .map((param) => {
+      const saved = pinned?.get(param.name);
+      // A Run applies added, changed, or removed defaults declared in code.
+      const descriptor = saved && !saved.authoredDefault && !param.authoredDefault ? { ...param, ...saved } : param;
+      return [param.name, descriptor];
+    }));
+  const next = [];
+  for (const param of previous) {
+    if (!wholeSource && !replaced.has(param.output)) next.push(param);
+    else if (published.has(param.name)) {
+      next.push(published.get(param.name));
+      published.delete(param.name);
+    }
+  }
+  next.push(...published.values());
+
+  const pending = parameterScope.pendingComponentDefaults;
+  const stillPending = wholeSource ? [] : pending.filter((param) => !replaced.has(param.output));
+  parameterScope.pendingComponentDefaults = stillPending;
+  const names = new Set(next.map((param) => param.name));
+  for (const param of [...previous, ...pending]) {
+    if ((wholeSource || replaced.has(param.output)) && !names.has(param.name)) {
+      parameterScope.componentOverrides.delete(param.name);
+    }
+  }
+  const schema = privateSnapshot
+    ? privateSnapshot.parameterDefaults.filter((param) => param.componentAlias)
+    : state.selectedExample.legacyParams;
+  const legacy = schema?.filter(({ name, componentAlias }) =>
     host.parameterStatus(parameterScope, name) ||
     (state.legacyDraft && !next.some((control) => control.name === componentAlias))) ?? [];
   const legacyChanged = legacy.length !== state.legacyControls.length
     || legacy.some((param, i) => param !== state.legacyControls[i]);
-  const previous = state.componentControls;
   const changed = next.length !== previous.length || next.some((param, i) => param.name !== previous[i].name);
   const previousDefaults = new Map(previous.map(({ name, value }) => [name, value]));
   const defaultsChanged = next.some(({ name, value }) =>
@@ -781,16 +861,17 @@ function syncComponentControls() {
   state.componentControls = next;
   state.legacyControls = legacy;
   if (changed) {
-    const names = new Set(next.map(param => param.name));
     for (const { name } of previous) if (!names.has(name)) delete state.values[name];
     for (const { name, selectedValue } of next) state.values[name] ??= selectedValue;
   }
-  if (changed || legacyChanged) renderControls();
-  if (changed || legacyChanged || consumedOverrides || defaultsChanged) queueShareSync();
+  if (changed || legacyChanged || defaultsChanged) renderControls();
+  if (changed || legacyChanged || consumedOverrides || defaultsChanged || stillPending.length !== pending.length) {
+    queueShareSync();
+  }
 }
 
 function updateSketchDetails(example) {
-  const metadata = editorExamples.includes(example) && sketchMetadata(example);
+  const metadata = !privateOnEntry && editorExamples.includes(example) && sketchMetadata(example);
   const { hosted, source, archive, componentGuide } = metadata ?? {};
   const setLink = (id, href) => {
     const link = document.getElementById(id);
@@ -798,8 +879,9 @@ function updateSketchDetails(example) {
     if (href) link.href = href;
     else link.removeAttribute("href");
   };
-  document.title = example.label + " | Triode";
-  document.getElementById("sketch-title").textContent = example.label;
+  const title = privateOnEntry ? "Private sketch" : example.label;
+  document.title = title + " | Triode";
+  document.getElementById("sketch-title").textContent = title;
   const description = document.getElementById("sketch-description");
   description.textContent = metadata?.description ?? "";
   description.hidden = !metadata?.description;
@@ -817,7 +899,7 @@ function updateSketchDetails(example) {
   const reproduction = document.getElementById("component-reproduction");
   reproduction.textContent = componentGuide?.step ?? "";
   reproduction.hidden = !componentGuide;
-  els.exampleAttribution.hidden = !example.reference;
+  els.exampleAttribution.hidden = privateOnEntry || !example.reference;
   if (example.reference) els.exampleUpstream.href = threejsExampleSource(example.reference);
   else els.exampleUpstream.removeAttribute("href");
   els.exampleCredit.textContent = example.referenceCredit
@@ -892,21 +974,32 @@ const loadExample = (exampleId, options = {}) => {
   state.rawCode = hasCodeOverride ? codeOverride : null;
   state.rawParams = rawParams;
   state.selectedExample = nextExample;
-  state.values = toParamState(nextExample);
-  state.componentControls = [];
+  state.scalarControls = privateSnapshot
+    ? privateSnapshot.parameterDefaults.filter((param) => !param.control && !param.componentAlias)
+    : nextExample.params;
+  state.values = privateSnapshot ? { ...privateSnapshot.parameterValues } : toParamState(nextExample);
+  state.componentControls = privateSnapshot?.parameterDefaults.filter((param) => param.control) ?? [];
   state.legacyDraft = hasCodeOverride && Boolean(nextExample.usesLegacyControls?.(codeOverride));
-  state.legacyControls = state.legacyDraft ? nextExample.legacyParams : [];
-  const overrides = nextExample.normalizeSavedControls?.(paramOverrides, state.legacyDraft) ?? paramOverrides;
-  applyParamOverrides(overrides);
+  state.legacyControls = privateSnapshot
+    ? privateSnapshot.parameterDefaults.filter((param) => param.componentAlias)
+    : state.legacyDraft ? nextExample.legacyParams : [];
+  const overrides = privateSnapshot?.parameterValues ??
+    (nextExample.normalizeSavedControls?.(paramOverrides, state.legacyDraft) ?? paramOverrides);
+  if (!privateSnapshot) applyParamOverrides(overrides);
   const componentOverrides = readComponentOverrides(overrides);
-  const componentAliasesMigrated = [...componentOverrides.keys()].some(key =>
-    !Object.hasOwn(paramOverrides, key));
+  const componentAliasesMigrated = !privateSnapshot && [...componentOverrides.keys()].some(key =>
+    !Object.hasOwn(paramOverrides ?? {}, key));
   const retainedCues = retainedCueExamples.has(nextExample.id) ? new Set() : undefined;
-  parameterScope = { values: state.values, initial: currentParams(), retainedCues,
+  const descriptorNames = new Set([...state.scalarControls, ...state.legacyControls].map(({ name }) => name));
+  const unregisteredValues = Object.entries(overrides ?? {}).filter(([name, value]) =>
+    !componentOverrides.has(name) && !descriptorNames.has(name) && Number.isFinite(value));
+  const pendingComponentDefaults = privateSnapshot ? [] : nextExample.componentDefaults ?? [];
+  parameterScope = { values: state.values, initial: currentParams(), retainedCues, unregisteredValues, pendingComponentDefaults,
     componentOverrides, componentAliasesMigrated, componentOverrideCount: componentOverrides.size };
   els.code.value = hasCodeOverride
     ? codeOverride
     : nextExample.code.trimStart();
+  els.code.readOnly = privateOnEntry && !privateSnapshot;
   updateHighlight();
   els.exampleSelect.value = nextExample.id;
   const metadata = updateSketchDetails(nextExample);
@@ -916,15 +1009,16 @@ const loadExample = (exampleId, options = {}) => {
   refreshInspection();
   disconnectMandelbrot?.();
   disconnectMandelbrot = nextExample.id === "mandelbrot"
-    ? connectMandelbrotNavigation(els.canvas, nextExample.params, () => {
+    && state.scalarControls.length
+    ? connectMandelbrotNavigation(els.canvas, state.scalarControls, () => {
       const runtime = state.runtime;
       if (rendererReady && !runtime._lost && !runtime.isRenderingAll && runtime.output === runtime.o[0] &&
         host.parameterStatus(parameterScope, "zoom") === "live") return state.values;
     }, setMandelbrotView) : undefined;
   document.getElementById("mandelbrot-gestures").hidden = !disconnectMandelbrot;
   updateParameterStatus();
-  els.legacyLink.hidden = !archivedExamples.includes(nextExample) &&
-    !(hasCodeOverride && legacyExamples.includes(nextExample));
+  els.legacyLink.hidden = privateOnEntry || (!archivedExamples.includes(nextExample) &&
+    !(hasCodeOverride && legacyExamples.includes(nextExample)));
   if (syncShare) {
     queueShareSync();
   } else {
@@ -995,7 +1089,7 @@ function updateParameterStatus() {
 }
 
 async function runSketch(gesture, event) {
-  if (!rendererReady || state.runtime._lost) return;
+  if (!rendererReady || state.runtime._lost || (privateOnEntry && !privateSnapshot)) return;
   const source = els.code.value;
   if (phaseTwo && !event?.isTrusted &&
     (event || state.locallyEdited || state.explicitCode || state.reviewBeforeRun ||
@@ -1021,6 +1115,7 @@ async function runSketch(gesture, event) {
   const entry = draftEntry;
   const preset = editorExamples.includes(example) ? example : undefined;
   const wholeSource = range[0] === 0 && range[1] === source.length;
+  const pinDefaults = privateSnapshot?.source === (state.rawCode ?? source);
   const isPreset = preset && wholeSource &&
     (source === preset.code.trimStart() || source === preset.previousCode?.trimStart());
   const { retainedCues } = paramOwner;
@@ -1049,7 +1144,7 @@ async function runSketch(gesture, event) {
       }
       return key;
     };
-    const id = await runCue(host, {
+    const { id, outputs } = await runCue(host, {
       source, range, gesture, trackProducers: true,
       prepare(destinations, admitted) {
         lease = admitted;
@@ -1063,7 +1158,7 @@ async function runSketch(gesture, event) {
             ...(activeAudio && { audioBandCanvas: activeAudio.canvas }),
           },
           options: {
-            preset, presetDestinations: isPreset ? [...destinations] : presetDestinations,
+            preset, presetDestinations: isPreset ? [...destinations] : presetDestinations, reportOutputs: true,
             replacePreset: isPreset, keepPreset: Boolean(retainedCues), params, paramScope: paramOwner,
             paramFootprints: parameterPlan.footprints, paramReads: reads, computedParamReads, draftEntry: entry,
             resetTrailHistory: isPreset && trailHistoryExamples.has(example.id),
@@ -1074,7 +1169,7 @@ async function runSketch(gesture, event) {
     if (!rendererReady) return;
     refreshInspection();
     if (entry !== draftEntry || parameterScope !== paramOwner) return;
-    syncComponentControls();
+    syncComponentControls(outputs, { wholeSource, pinDefaults });
     updateParameterStatus();
     if (activeAudio && activeAudio === audioBands) {
       // Disjoint cues can commit after a newer cue updates the editor status.
@@ -1180,6 +1275,7 @@ applyPanel(els.main.dataset.panel);
 
 async function initialize() {
   if (phaseTwo) els.copyLinkButton.hidden = true;
+  if (privateOnEntry && els.glslArchiveLink) els.glslArchiveLink.hidden = true;
   if (directAppLink) {
     directAppLink.className = "playground-quiet";
     directAppLink.textContent = "Open in Triode";
@@ -1296,7 +1392,7 @@ async function initialize() {
         clearError();
         setStatus("Scene cleared (" + id + ")");
       }
-      syncComponentControls();
+      syncComponentControls([output]);
       updateParameterStatus();
     } catch (error) {
       if (attempt === invocation) report(error);
@@ -1318,8 +1414,8 @@ async function initialize() {
 
   if (bridge) {
     draftEntry = newDraftEntry();
-    const seed = readUrlState();
-    loadExample(seed.exampleId, { ...seed, syncShare: false, reviewBeforeRun: reviewOnEntry || !phaseTwoEntry });
+    const seed = privateOnEntry ? { exampleId: null, neutral: true } : readUrlState();
+    loadExample(seed.exampleId, { ...seed, syncShare: false, reviewBeforeRun: privateOnEntry || reviewOnEntry || !phaseTwoEntry });
   } else {
     restoreDraft();
   }

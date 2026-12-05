@@ -1,9 +1,9 @@
 import { BufferGeometryLoader } from 'three';
 
-const SUZANNE_URL = 'https://raw.githubusercontent.com/mrdoob/three.js/181e04eea8b569dc09048f9dc644310ed6b745a6/examples/models/json/suzanne_buffergeometry.json';
+import { suzanneAssetUrl } from './source-dependencies.js';
 
 async function loadSuzanne() {
-  const geometry = await new BufferGeometryLoader().loadAsync(SUZANNE_URL);
+  const geometry = await new BufferGeometryLoader().loadAsync(suzanneAssetUrl);
   geometry.computeVertexNormals();
   return geometry.scale(0.5, 0.5, 0.5);
 }

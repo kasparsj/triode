@@ -2,6 +2,7 @@ const protocol = "triode:renderer:v1";
 export const frameKey = "_triode_frame";
 export const reviewKey = "_triode_review";
 export const draftKey = "_triode_draft";
+export const privateKey = "_triode_private";
 export const archiveAttributionMessage = "triode:archive-attribution";
 const limit = { code: 128 * 1024, params: 64 * 1024, preset: 128, mode: 64, hash: 8 * 1024 };
 const draftFragment = "#triode-draft-v1=";
@@ -22,6 +23,25 @@ export function validDraft(value) {
     typeof value.hash === "string" && value.hash.length <= limit.hash &&
     (value.hash === "" || value.hash.startsWith("#")) &&
     typeof value.dirty === "boolean" && typeof value.review === "boolean");
+}
+
+export function validRevisionSnapshot(value) {
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 5) return false;
+  const { source, parameterDefaults, parameterValues, preset, mode } = value;
+  const valid = typeof source === "string" && source.length <= limit.code &&
+    typeof preset === "string" && preset.length <= limit.preset && (!preset || tokenPattern.test(preset)) &&
+    (mode === null || mode === "continuous" || mode === "restart") &&
+    Array.isArray(parameterDefaults) && parameterDefaults.length <= 1024 && parameterDefaults.every((field) =>
+      field && typeof field.name === "string" && typeof field.label === "string" &&
+      [field.value, field.min, field.max, field.step].every(Number.isFinite) && field.min <= field.max && field.step > 0 &&
+      (field.authoredDefault === undefined || typeof field.authoredDefault === "boolean")) &&
+    parameterValues && typeof parameterValues === "object" && !Array.isArray(parameterValues) &&
+    Object.keys(parameterValues).length <= 1024 && Object.values(parameterValues).every(Number.isFinite);
+  try {
+    return Boolean(valid && JSON.stringify(value).length <= 1024 * 1024);
+  } catch {
+    return false;
+  }
 }
 
 export function validNavigation(value) {
@@ -113,13 +133,17 @@ export function canonicalAppUrl() {
   app.search = location.search;
   app.searchParams.delete(frameKey);
   app.searchParams.delete(reviewKey);
+  app.searchParams.delete(privateKey);
   app.hash = location.hash;
   return app;
 }
 
 export const reviewOnEntry = typeof location !== "undefined" && new URLSearchParams(location.search).get(reviewKey) === "1";
 
-export function createRendererBridge({ snapshot, restoreFocus }) {
+export const privateOnEntry = typeof location !== "undefined" &&
+  new URLSearchParams(location.search).get(privateKey) === "1";
+
+export function createRendererBridge({ snapshot: draftSnapshot, savedRevision, applySnapshot, restoreFocus }) {
   const origin = documentAppOrigin();
   const generation = new URLSearchParams(location.search).get(frameKey);
   if (!origin || window.parent === window || !generationPattern.test(generation ?? "")) return null;
@@ -132,10 +156,12 @@ export function createRendererBridge({ snapshot, restoreFocus }) {
   const send = (message) => postBridgeMessage(window.parent, origin, generation, message);
 
   function publish() {
-    if (!snapshot) return { draft: null, revision };
-    const draft = snapshot();
+    if (!draftSnapshot) return { draft: null, revision };
+    const draft = draftSnapshot();
     if (!draft) return { draft: null, revision };
-    const serialized = JSON.stringify(draft);
+    const complete = savedRevision?.();
+    const snapshot = validRevisionSnapshot(complete) ? complete : undefined;
+    const serialized = JSON.stringify({ draft, snapshot });
     if (serialized !== previous) {
       previous = serialized;
       revision++;
@@ -144,8 +170,8 @@ export function createRendererBridge({ snapshot, restoreFocus }) {
       if (ready) send({ type: "draft-unavailable", revision });
       return { draft: null, revision };
     }
-    if (ready) send({ type: "draft", draft, revision });
-    return { draft, revision };
+    if (ready) send({ type: "draft", draft, snapshot, revision });
+    return { draft, snapshot, revision };
   }
 
   window.addEventListener("message", (event) => {
@@ -153,13 +179,17 @@ export function createRendererBridge({ snapshot, restoreFocus }) {
     if (!message) return;
     if (message.type === "init") {
       // The parent reconnects only after the iframe has finished loading.
+      if (privateOnEntry && !ready) {
+        if (!applySnapshot || !validRevisionSnapshot(message.snapshot)) return;
+        applySnapshot(message.snapshot);
+      }
       ready = true;
       publish();
     } else if (message.type === "flush" && Number.isSafeInteger(message.request)) {
       const current = publish();
       if (!current.draft) return;
       flush = { request: message.request, revision: current.revision };
-      send({ type: "flushed", ...flush, draft: current.draft });
+      send({ type: "flushed", ...flush, draft: current.draft, snapshot: current.snapshot });
     } else if (message.type === "ack" && flush?.request === message.request && flush.revision === message.revision) {
       const current = publish();
       send({ type: "acknowledged", request: flush.request, revision: current.revision });
@@ -175,7 +205,7 @@ export function createRendererBridge({ snapshot, restoreFocus }) {
     navigate(destination) {
       if (!ready || !validNavigation(destination) || navigation !== undefined) return;
       const current = publish();
-      if (snapshot && !current.draft) return;
+      if (draftSnapshot && !current.draft) return;
       navigation = ++nextRequest;
       send({ type: "navigate", request: navigation, revision: current.revision, destination });
     },

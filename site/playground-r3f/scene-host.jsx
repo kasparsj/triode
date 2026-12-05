@@ -28,7 +28,8 @@ import { createParticleLinks } from './components/particle-links.jsx';
 import { createSuzanneAsset } from './suzanne-asset.js';
 import { createTerrainSurface } from './components/terrain-surface.jsx';
 import { bindNumericUniform } from './numeric-uniform.js';
-import { columnFieldControls, createColumnField, measureColumnField, requireColumnFieldName } from './components/column-field.jsx';
+import { columnFieldControls } from './components/control-schemas.js';
+import { createColumnField, measureColumnField, requireColumnFieldName } from './components/column-field.jsx';
 import { planFeedbackSeeds, requireEarlierSeedSource } from './feedback-seed.js';
 import { connectWalkCamera } from './walk-camera.js';
 import { createWaves } from './waves.jsx';
@@ -1154,7 +1155,7 @@ export async function createSceneHost(runtime, onError) {
   function run(lease, evaluate, {
     preset, presetDestinations = [], replacePreset = false, keepPreset = false,
     params, paramScope, paramFootprints, paramReads, computedParamReads,
-    draftEntry, resetTrailHistory, findProducer,
+    draftEntry, resetTrailHistory, findProducer, reportOutputs,
   } = {}) {
     lease.signal.throwIfAborted();
     const presetMotions = new Map();
@@ -1173,7 +1174,7 @@ export async function createSceneHost(runtime, onError) {
       liveReaders: new Map(), params, paramScope, preset,
       componentOverrides: new Map(paramScope?.componentOverrides),
       paramFootprints, paramReads, computedParamReads, draftEntry, resetTrailHistory,
-      findProducer, producers: new Map(), inspectionEpoch,
+      findProducer, producers: new Map(), inspectionEpoch, reportOutputs,
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
@@ -1485,7 +1486,11 @@ export async function createSceneHost(runtime, onError) {
       }
       if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
-    for (const output of retiringOutputs(job)) retireOutput(output);
+    const retired = [];
+    for (const output of retiringOutputs(job)) {
+      retired.push(output);
+      retireOutput(output);
+    }
     for (const output of new Set([...job.graphs.keys(), ...job.heightRules.keys()])) {
       const producer = job.producers.get(output);
       if (job.inspectionEpoch === inspectionEpoch && producer && outputAvailable(output)) {
@@ -1522,7 +1527,9 @@ export async function createSceneHost(runtime, onError) {
       }
     }
     job.finished = true;
-    job.resolve(id);
+    job.resolve(job.reportOutputs ? {
+      id, outputs: [...job.graphs.keys(), ...retired].map((output) => output.label),
+    } : id);
     return true;
   }, { presentationOutput: () => inspectedOutput });
 

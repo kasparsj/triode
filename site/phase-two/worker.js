@@ -83,7 +83,7 @@ function createWorker(owner, { appOrigin, rendererOrigin, manifest, appApi }) {
 
         if (app && appApi && url.pathname.startsWith("/api/")) {
           if (!apiMethods.has(request.method)) return respond(405, "Method not allowed");
-          const result = await appApi(request, { catalog, routes, appOrigin }, env);
+          const result = await appApi(request, { catalog, routes, appOrigin, sourceRevisions: manifest.sourceRevisions }, env);
           return result ? respond(result.status, result.body, result.headers) : respond(404, "Not found");
         }
         if (!assetMethods.has(request.method)) return respond(405, "Method not allowed");
@@ -92,7 +92,8 @@ function createWorker(owner, { appOrigin, rendererOrigin, manifest, appApi }) {
         }
         if (app && route?.rendererPath) {
           const attribution = manifest.attributionByMount?.[route.mount];
-          const html = renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, attribution });
+          const revisionIds = manifest.revisionIdsByMount?.[route.mount];
+          const html = renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, revisionIds, attribution });
           return respond(200, html, { "Content-Type": "text/html; charset=utf-8" });
         }
         const file = route?.file || (Object.hasOwn(assets[owner], url.pathname) && assets[owner][url.pathname]);

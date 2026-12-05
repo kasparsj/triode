@@ -15,12 +15,22 @@ function componentValue(param, value) {
   return Math.abs(steps - Math.round(steps)) < 1e-8 ? value : param.value;
 }
 
-function componentFields(output, schema, instance, params, overrides, defaults) {
+export function componentParameterDefaults(output, schema, instance, defaults) {
   const identity = componentIdentity(output, schema, instance);
-  const fields = schema.params.map(({ name: control, ...metadata }) => {
+  return schema.params.map(({ name: control, ...metadata }) => {
     const name = identity + ':' + control;
     const descriptor = { ...metadata, name, control, identity, instance, output: output.label };
-    descriptor.value = componentValue(descriptor, defaults?.[control]);
+    const authoredValue = defaults?.[control];
+    descriptor.value = componentValue(descriptor, authoredValue);
+    if (authoredValue !== undefined) descriptor.authoredDefault = true;
+    return descriptor;
+  });
+}
+
+function componentFields(output, schema, instance, params, overrides, defaults) {
+  const identity = componentIdentity(output, schema, instance);
+  const fields = componentParameterDefaults(output, schema, instance, defaults).map((descriptor) => {
+    const { name } = descriptor;
     const field = { descriptor, value: componentValue(descriptor, params?.[name] ?? overrides?.get(name)) };
     if (descriptor.live) field.read = () => field.value;
     return field;

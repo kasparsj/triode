@@ -7,7 +7,7 @@ npm ci
 npm run dev
 ```
 
-## Local Phase 2 app
+## Local app and renderer
 
 On Node 22.13 or later, build the separate app and renderer packages and start
 both loopback servers.
@@ -40,15 +40,23 @@ node scripts/site/serve-phase-two-site.mjs
 ```
 
 Use `https://accounts.google.com` as the issuer for Google subjects. The local
-server keeps accounts and hearts in `.omx/data/phase-two-accounts.sqlite` across
-restarts. The SQLite adapter runs the same queries and migration as the app's D1
+server keeps accounts, hearts, and private sketches in `.omx/data/phase-two-accounts.sqlite` across
+restarts. The SQLite adapter runs the same queries and migrations as the app's D1
 binding. For local D1 testing, pass `appEnv: { DB }` when starting
 `startPhaseTwoSite()` with the app API handler. The renderer receives only its
 asset binding.
 
+Use **New sketch** and **Save sketch** to start a private draft, or use
+**Fork** to save a copy of the current code and parameter values. **My Sketches**
+opens your saved drafts. **Save draft** updates the working copy. **Save checkpoint**
+records an independent snapshot, and **Checkpoints** lets you restore one as
+the working draft. Saved code waits for **Run** when you open or restore it.
+
 ```bash
 node scripts/smoke/phase-two-routing.mjs
 node scripts/smoke/phase-two-accounts.mjs
+node scripts/smoke/phase-three-api.mjs
+node scripts/smoke/browser-phase-three-sketches.mjs
 ```
 
 ## Required checks before opening a PR
