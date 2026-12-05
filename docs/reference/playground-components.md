@@ -10,7 +10,7 @@ Use these JSX bindings inside a Triode Playground cue. The editor provides `Reac
 
 ### ref
 
-Use `const box = ref()` in a cue to create a React ref. Pass it to a JSX object with `<mesh ref={box}>`. Once the object mounts, `box.current` holds the Three.js mesh. Pass the same ref to a helper such as `<Spin target={box} y={0.8} />`, or read it in `useFrame`. The Playground's `ref()` is shorthand for `React.createRef()`.
+Use `const box = ref()` in a cue to create a React ref. Pass it to a JSX object with `<mesh ref={box}>`. Once the object mounts, `box.current` holds the Three.js mesh. Pass the same ref to a helper such as `<Spin target={box} y={0.8} />`, or read it in `useFrame`. The Playground's `ref()` is shorthand for `React.createRef()`. If an older cue registers a custom signal named `ref` with `setFunction`, rename that signal and its calls.
 
 ### useFrame
 

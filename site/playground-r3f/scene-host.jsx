@@ -480,20 +480,14 @@ export async function createSceneHost(runtime, onError) {
 
   function Spin({ target, x = 0, y = 0, z = 0 }) {
     const candidate = React.useContext(SceneCandidate);
-    let namedObject;
     useCueFrame((_, dt) => {
       let object;
       if (typeof target === 'string') {
-        if (!candidate.active || !namedObject) {
-          if (!target.trim()) throw new Error('Spin target name must be non-empty');
-          const matches = candidate.scene.getObjectsByProperty('name', target);
-          if (!matches.length) throw new Error('Spin target not found: ' + JSON.stringify(target));
-          if (matches.length > 1) throw new Error('Spin target name is ambiguous: ' + JSON.stringify(target));
-          [namedObject] = matches;
-        }
-        // A compatible edit replaces the staged mesh with the visible mesh.
-        const mesh = candidate.mesh;
-        object = mesh?.source === namedObject ? mesh.visible : namedObject;
+        if (!target.trim()) throw new Error('Spin target name must be non-empty');
+        const matches = candidate.scene.getObjectsByProperty('name', target);
+        if (!matches.length) throw new Error('Spin target not found: ' + JSON.stringify(target));
+        if (matches.length > 1) throw new Error('Spin target name is ambiguous: ' + JSON.stringify(target));
+        [object] = matches;
       } else {
         object = target.current;
       }
