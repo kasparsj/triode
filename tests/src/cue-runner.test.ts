@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createCueAdmission } from '../../site/playground-r3f/cue-admission.js';
-import { evaluateNamedCue, runCue } from '../../site/playground-r3f/cue-runner.js';
+import { cueErrorLocation, evaluateNamedCue, runCue } from '../../site/playground-r3f/cue-runner.js';
 import { cueParameterFootprints, cueRange } from '../../site/playground-r3f/cue-source.js';
 
 function harness(makeScope: () => object = () => ({ o0: 'o0', o1: 'o1' })) {
@@ -123,4 +123,81 @@ it('cancelling an older failed run does not release a newer same-output lease', 
   host.shutdown();
   expect(lease.signal.aborted).toBe(true);
   expect(lease.signal.reason.message).toBe('Scene host is shut down');
+});
+
+it('locates whole-buffer output writes without re-evaluating cues', async () => {
+  const source = `// Paint · Hydra → o1
+solid(1).out(o1);
+
+// Height · Hydra → o2
+const height = solid(params[key]);
+height.out(o2);
+
+render(o2);`;
+  const producers = new Map();
+  const evaluated = vi.fn();
+  const host = {
+    ...harness(),
+    async run(_lease, evaluate, { findProducer }) {
+      await evaluate({
+        o1: 'o1', o2: 'o2', key: 'strength', params: { strength: 2 },
+        solid: value => {
+          evaluated(value);
+          return { out: output => producers.set(output, findProducer(output)) };
+        },
+        render() {},
+      });
+    },
+  };
+  await runCue(host, {
+    ...buffer(source),
+    trackProducers: true,
+    prepare(destinations) {
+      const parameterPlan = cueParameterFootprints(source, [0, source.length], destinations);
+      return { parameterPlan, bindings: { [parameterPlan.recorder]: (_site, key) => key } };
+    },
+  });
+  expect(evaluated.mock.calls).toEqual([[1], [2]]);
+  const height = producers.get('o2');
+  expect(height).toMatchObject({ name: 'Height', source });
+  expect(source.slice(...height.range).trim()).toBe(`// Height · Hydra → o2
+const height = solid(params[key]);
+height.out(o2);`);
+  expect(producers.get('o1')).toMatchObject({ name: 'Paint' });
+});
+
+it.each([
+  ['solid(1).out(o2);\n\nsolid(2).out(o2);', { o2: 'o2' }],
+  ['if (enabled) solid(1).out(o2);', { o2: 'o2', enabled: true }],
+  ['solid(1).out(o2);\n\nconst key = "out";\nsolid(2)[key](o2);', { o2: 'o2' }],
+])('does not infer an ambiguous producer for %s', async (source, scope) => {
+  let producer: unknown;
+  const host = {
+    ...harness(),
+    async run(_lease, evaluate, { findProducer }) {
+      await evaluate({ ...scope, solid: () => ({ out: output => { producer = findProducer(output); } }) });
+    },
+  };
+  await runCue(host, { ...buffer(source), trackProducers: true });
+  expect(producer).toBeNull();
+});
+
+it('locates an error in an authored block after multiline JSX transpilation', async () => {
+  const source = `// Terrain
+renderScene(<>
+  <mesh />
+  <mesh />
+</>, o0);
+
+// Height · Hydra → o2
+solid(1).out(o2);
+throw new Error('test failure');`;
+  const host = harness(() => ({
+    React: { createElement() {} }, renderScene() {}, solid: () => ({ out() {} }), o0: 'o0', o2: 'o2',
+  }));
+  const error = await runCue(host, { ...buffer(source), trackProducers: true }).catch(cause => cause);
+  expect(error.message).toBe('test failure');
+  expect(cueErrorLocation(error, source, [0, source.length])).toMatchObject({ line: 9, name: 'Height' });
+  expect(cueErrorLocation(new Error('outside compilation'), source, [source.indexOf('// Height'), source.length]))
+    .toEqual({ name: 'Height' });
 });

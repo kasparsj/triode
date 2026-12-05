@@ -151,6 +151,9 @@ export async function createSceneHost(runtime, onError) {
 
   const mounted = new Map();
   const committed = new Map();
+  const outputProducers = new Map();
+  let inspectedOutput;
+  let inspectionEpoch = 0;
   const presetOwners = new Map();
   const disjointPresetSwitches = new Map(runtime.o.map(output => [output, new Map()]));
   const historyEntries = new Map();
@@ -425,7 +428,10 @@ export async function createSceneHost(runtime, onError) {
       const { geometry } = ref.current;
       const position = geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
       const surface = createHeightSurface(position,
-        error => onError(cueError(error, 'Deformation')),
+        error => {
+          if (candidate.active) outputProducers.delete(candidate.output);
+          onError(cueError(error, 'Deformation'));
+        },
         rule => { if (candidate.active) liveParameters.recoverDeformation(candidate.output, rule); });
       candidate.heightSurface = surface;
       return () => { candidate.heightSurface = undefined; };
@@ -707,6 +713,7 @@ export async function createSceneHost(runtime, onError) {
     const previous = job.graphs.get(output);
     if (previous) discardGraph(previous);
     job.graphs.set(output, graph);
+    if (job.findProducer) job.producers.set(output, job.findProducer(output.label));
   }
 
   function holdDataTexture(job, texture, readers) {
@@ -840,6 +847,7 @@ export async function createSceneHost(runtime, onError) {
           if (!runtime.o.includes(output)) throw new TypeError('Expected a Triode deformation output');
           claim(output.label);
           job.heightRules.set(output, rule);
+          if (job.findProducer) job.producers.set(output, job.findProducer(output.label));
         },
       };
     };
@@ -1146,7 +1154,7 @@ export async function createSceneHost(runtime, onError) {
   function run(lease, evaluate, {
     preset, presetDestinations = [], replacePreset = false, keepPreset = false,
     params, paramScope, paramFootprints, paramReads, computedParamReads,
-    draftEntry, resetTrailHistory,
+    draftEntry, resetTrailHistory, findProducer,
   } = {}) {
     lease.signal.throwIfAborted();
     const presetMotions = new Map();
@@ -1165,6 +1173,7 @@ export async function createSceneHost(runtime, onError) {
       liveReaders: new Map(), params, paramScope, preset,
       componentOverrides: new Map(paramScope?.componentOverrides),
       paramFootprints, paramReads, computedParamReads, draftEntry, resetTrailHistory,
+      findProducer, producers: new Map(), inspectionEpoch,
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
@@ -1477,6 +1486,14 @@ export async function createSceneHost(runtime, onError) {
       if (host.controls) host.controls.autoRotate = candidate.options.autoRotate === true;
     }
     for (const output of retiringOutputs(job)) retireOutput(output);
+    for (const output of new Set([...job.graphs.keys(), ...job.heightRules.keys()])) {
+      const producer = job.producers.get(output);
+      if (job.inspectionEpoch === inspectionEpoch && producer && outputAvailable(output)) {
+        outputProducers.set(output, producer);
+      }
+      else outputProducers.delete(output);
+    }
+    if (inspectedOutput && !outputAvailable(inspectedOutput)) inspectedOutput = undefined;
     if (job.graphs.size) mount();
     for (const [slot, { resource }] of job.media) {
       disposeMedia(sourceOwners.get(slot));
@@ -1507,7 +1524,61 @@ export async function createSceneHost(runtime, onError) {
     job.finished = true;
     job.resolve(id);
     return true;
-  });
+  }, { presentationOutput: () => inspectedOutput });
+
+  function outputAvailable(output) {
+    const scene = committed.get(output);
+    return scene ? scene.tree != null : output.passes.length > 0;
+  }
+
+  function availableOutputs() {
+    return runtime.o.filter(outputAvailable).map(output => output.label);
+  }
+
+  function setInspectedOutput(label) {
+    if (label == null) {
+      inspectedOutput = undefined;
+      return true;
+    }
+    const output = runtime.o.find(output => output.label === label);
+    if (!output || !outputAvailable(output)) return false;
+    inspectedOutput = output;
+    return true;
+  }
+
+  function outputProducer(label, source) {
+    const producer = outputProducers.get(runtime.o.find(output => output.label === label));
+    if (!producer || producer.source !== source) return null;
+    return { range: [...producer.range], name: producer.name };
+  }
+
+  function resetOutputInspection() {
+    inspectionEpoch++;
+    outputProducers.clear();
+    inspectedOutput = undefined;
+  }
+
+  function resetOutputs() {
+    resetOutputInspection();
+    for (const output of runtime.o) {
+      if (output.passes.length) retireOutput(output);
+    }
+    releaseSources();
+    feedbackSources.clear();
+    historyEntries.clear();
+    runtime.resetRuntime({ outputs: !runtime._lost });
+    publication++;
+    historyVersion++;
+    mount();
+  }
+
+  function releaseSources() {
+    for (const [slot, resource] of sourceOwners) {
+      disposeMedia(resource);
+      applyMedia(slot, null);
+    }
+    sourceOwners.clear();
+  }
 
   function inspect(output) {
     const candidate = committed.get(output);
@@ -1538,6 +1609,8 @@ export async function createSceneHost(runtime, onError) {
     const previous = committed.get(output);
     if (previous) remove(previous);
     committed.delete(output);
+    outputProducers.delete(output);
+    if (inspectedOutput === output) inspectedOutput = undefined;
     const host = cameras.get(output);
     if (host) {
       host.controls?.dispose();
@@ -1619,11 +1692,7 @@ export async function createSceneHost(runtime, onError) {
       candidate.fail(cancellation);
     }
     for (const { controls } of cameras.values()) controls?.dispose();
-    for (const [slot, resource] of sourceOwners) {
-      disposeMedia(resource);
-      applyMedia(slot, null);
-    }
-    sourceOwners.clear();
+    releaseSources();
     liveParameters.shutdown();
     disjointPresetSwitches.clear();
     historyEntries.clear();
@@ -1632,6 +1701,7 @@ export async function createSceneHost(runtime, onError) {
     suzanneAsset.shutdown();
     mounted.clear();
     committed.clear();
+    resetOutputInspection();
     cameras.clear();
     return new Promise((resolve) => {
       unmountComponentAtNode(runtime.canvas, () => {
@@ -1643,6 +1713,7 @@ export async function createSceneHost(runtime, onError) {
 
   return {
     admit: admissions.admit, run, clear, retirePreset, resize, shutdown, inspect,
+    availableOutputs, setInspectedOutput, outputProducer, resetOutputInspection, resetOutputs,
     parameterStatus: liveParameters.status, updateLiveParam: liveParameters.update, componentControls: liveParameters.componentControls,
   };
 }

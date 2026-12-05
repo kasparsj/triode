@@ -69,22 +69,11 @@ export async function checkBandLimitedFbm(browser, baseUrl, {
   const context = await browser.newContext({ viewport: { width: 1260, height: 900 } });
   try {
     await context.addInitScript(installFbmProbe);
-    const gallery = await context.newPage();
-    const galleryErrors = attachErrorCollectors(gallery, baseUrl);
-    await gallery.goto(selectedBackend(new URL("/examples/index.html", baseUrl)).href);
-    await gallery.getByRole("link", { name: title, exact: true }).click();
-    const preview = gallery.locator('.sketch-stage[data-preview-state="playing"]')
-      .getByLabel(`${title} live preview`);
-    await preview.waitFor();
-    const backend = await preview.evaluate(canvas => window.fbmBackend(canvas));
     const editor = await context.newPage();
     const editorErrors = attachErrorCollectors(editor, baseUrl);
-    const href = await gallery.getByRole("link", { name: "Open in Playground" }).getAttribute("href");
-    const url = new URL(href, gallery.url());
-    assert.equal(url.searchParams.get("example"), "band-limited-fbm");
-    assert.deepEqual(galleryErrors, [], galleryErrors.join("\n"));
-    await gallery.close();
-    await editor.goto(url.href);
+    await editor.goto(selectedBackend(new URL("/", baseUrl)).href);
+    await editor.getByRole("link", { name: title, exact: true }).click();
+    assert.equal(new URL(editor.url()).searchParams.get("example"), "band-limited-fbm");
     await waitForCueStatus(editor, "");
     assert.match(await editor.getByLabel("Scene cue").inputValue(), /setFunction\(\{/);
     await editor.locator("#stage-frame").evaluate(frame => {
@@ -103,7 +92,6 @@ export async function checkBandLimitedFbm(browser, baseUrl, {
     };
     const near = await sample(0, 96);
     checkRenderer(near.rendering);
-    assert.equal(backend, near.rendering.backend);
     const [regular, filtered] = near.crops.map(stats);
     const difference = stats(near.crops[0].map((value, i) => value - near.crops[1][i]));
     assert.ok(regular.rms > 0.04 && filtered.rms > regular.rms * 0.85, "Close detail retains contrast");

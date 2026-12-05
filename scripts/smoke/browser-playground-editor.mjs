@@ -206,6 +206,7 @@ renderScene(
 ${original.replace(spinNode, "<FrameFixture />" + spinNode)}`;
   // Start with a test-only scene, an independent signal and a feedback composite.
   await awaitStatus("Scene committed (1)");
+  await page.getByRole("button", { name: "Side by side" }).click();
   await editor.fill(`solid(0.15, 0.25, 0.5).out(o1);
 
 ${original}
@@ -1100,6 +1101,7 @@ cueBlue().out(o1);`, "Scene committed");
     const picker = historyPage.locator("#example-select");
     const status = historyPage.locator("#status");
     await status.filter({ hasText: "Scene committed" }).waitFor({ state: "attached" });
+    await historyPage.locator("#code-tab").click();
     const firstDraft = "solid(params.frequency / 24, 0, 1).out(o0); render(o0);";
     await historyEditor.fill(firstDraft);
     const stage = historyPage.locator("#playground-canvas");
@@ -1107,11 +1109,11 @@ cueBlue().out(o1);`, "Scene committed");
     const hiddenSize = await dimensions();
     assert.ok(hiddenSize.every((value) => value > 200));
     assert.equal(await stage.isVisible(), false);
-    await historyPage.getByRole("button", { name: "Preview", exact: true }).click();
+    await historyPage.locator("#preview-tab").click();
     assert.deepEqual(await dimensions(), hiddenSize);
     const frequency = historyPage.getByRole("spinbutton", { name: "Frequency value" });
     await frequency.fill("14");
-    await historyPage.getByRole("button", { name: "Code", exact: true }).click();
+    await historyPage.locator("#code-tab").click();
 
     await Promise.all([
       historyPage.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
@@ -1148,6 +1150,7 @@ cueBlue().out(o1);`, "Scene committed");
     assert.equal(new URL(historyPage.url()).hash, "#review");
     await historyPage.goto(new URL("?example=textured-box-jsx&mode=restart#review", url).href);
     await status.filter({ hasText: "Scene committed" }).waitFor({ state: "attached" });
+    await historyPage.locator("#code-tab").click();
     const defaults = await historyEditor.inputValue();
     const reset = historyPage.getByRole("button", { name: "Reset sketch", exact: true });
     const originalHistoryLength = await historyPage.evaluate(() => window.history.length);
@@ -1180,9 +1183,9 @@ cueBlue().out(o1);`, "Scene committed");
     await status.filter({ hasText: "Scene committed" }).waitFor({ state: "attached" });
     assert.equal(await historyEditor.inputValue(), defaults);
 
-    await historyPage.getByRole("button", { name: "Preview", exact: true }).click();
+    await historyPage.locator("#preview-tab").click();
     await frequency.fill("12");
-    await historyPage.getByRole("button", { name: "Code", exact: true }).click();
+    await historyPage.locator("#code-tab").click();
     await reset.evaluate((button) => {
       const pushState = window.history.pushState;
       try {

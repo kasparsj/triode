@@ -14,14 +14,6 @@ const browserType = process.argv.includes("--firefox") ? firefox : chromium;
 const screenshotDir = process.env.TRIODE_PRESENTATION_SCREENSHOTS;
 const preset = editorExamples.find(({ id }) => id === "textured-box-jsx");
 const source = preset.code.trimStart();
-const galleryUrl = new URL(
-  `examples/index.html?example=${preset.id}&backend=webgl2`,
-  root,
-);
-const playgroundUrl = new URL(
-  `playground/index.html?example=${preset.id}&backend=webgl2`,
-  root,
-);
 const shortcut = process.platform === "darwin" ? "Meta" : "Control";
 
 if (screenshotDir) await fs.mkdir(screenshotDir, { recursive: true });
@@ -77,43 +69,6 @@ async function assertSameCanvas(page, selector) {
   );
 }
 
-async function assertGalleryCanvasSizing(page) {
-  const measurement = await page.waitForFunction(() => {
-    const stage = document.querySelector(".sketch-stage[data-presentation]");
-    const canvas = stage?.querySelector("canvas");
-    if (!canvas) return;
-    const bounds = (element) => {
-      const { x, y, width, height } = element.getBoundingClientRect();
-      return [x, y, width, height];
-    };
-    const stageBounds = bounds(stage);
-    const [, , width, height] = stageBounds;
-    const scale = Math.min(
-      window.devicePixelRatio || 1,
-      960 / Math.max(width, height),
-    );
-    if (
-      canvas.width !== Math.round(width * scale) ||
-      canvas.height !== Math.round(height * scale)
-    )
-      return;
-    return {
-      mode: stage.dataset.presentation,
-      stage: stageBounds,
-      canvas: bounds(canvas),
-      buffer: [canvas.width, canvas.height],
-    };
-  });
-  const sizes = await measurement.jsonValue();
-  assert.deepEqual(
-    sizes.canvas,
-    sizes.stage,
-    "displayed canvas fills the fullscreen stage",
-  );
-  assert.ok(Math.max(...sizes.buffer) <= 960, "drawing buffer stays capped");
-  console.log("Gallery fullscreen sizing", JSON.stringify(sizes));
-}
-
 async function sampleScreenshot(page, buffer, points) {
   return page.evaluate(
     async ({ base64, points }) => {
@@ -156,16 +111,6 @@ async function waitForCommit(page, previous = "") {
       status?.textContent.startsWith("Scene committed")
     );
   }, previous);
-}
-
-async function assertSource(page) {
-  const code = page.locator("#sketch-source");
-  await code.locator(".code-tag").first().waitFor();
-  assert.equal(await code.textContent(), source);
-  assert.equal(
-    await code.evaluate((element) => element.isContentEditable),
-    false,
-  );
 }
 
 async function assertExited(page) {
@@ -268,62 +213,18 @@ async function checkNativeEditing(page) {
 
 async function desktop(browser) {
   const context = await browser.newContext({
-    viewport: null,
+    viewport: { width: 1440, height: 900 },
     colorScheme: "light",
   });
   await context.addInitScript(installCanvasProbe);
   try {
-    const page = await context.newPage();
+    const editor = await context.newPage();
     const requests = [];
-    page.on("request", (request) => requests.push(request.url()));
-    await page.goto(new URL("examples/index.html", root).href);
-    assert.ok(
-      !requests.some((url) => /gallery-stage\.js|sketch-source/.test(url)),
-      "catalog stays cheap",
-    );
-    await page.goto(galleryUrl.href);
-    const stage = ".sketch-stage";
-    await page
-      .locator(`${stage}[data-preview-state="playing"] canvas`)
-      .waitFor();
-    await rememberCanvas(page, `${stage} canvas`);
-    const enter = page.getByRole("button", { name: "Fullscreen", exact: true });
-    await page.bringToFront();
-    await enter.press("Enter");
-    await assertNative(page, stage);
-    await assertGalleryCanvasSizing(page);
-    await assertSource(page);
-    assert.equal(page.url(), galleryUrl.href);
-    const show = page.getByRole("button", { name: "Code", exact: true });
-    assert.equal(await show.getAttribute("aria-pressed"), "true");
-    await page.keyboard.press("Shift+Tab");
-    assert.equal(
-      await show.evaluate((element) => document.activeElement === element),
-      true,
-    );
-    await page.keyboard.press("Space");
-    assert.equal(await page.locator("#sketch-source").isVisible(), false);
-    const center = [0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65];
-    await waitForPixels(
-      page,
-      center.flatMap((x) => center.map((y) => [x, y])),
-      (samples) => samples.some((pixel) => Math.max(...pixel.slice(0, 3)) > 25),
-      "same gallery stage displays visible color",
-    );
-    await page.keyboard.press("Space");
-    await assertSource(page);
-    await assertNative(page, stage);
-    await screenshot(page, "desktop-light-gallery-fullscreen");
-    await assertSameCanvas(page, `${stage} canvas`);
-    await page.keyboard.press("Escape");
-    await assertExited(page);
-    await assertSameCanvas(page, `${stage} canvas`);
-
-    const [editor] = await Promise.all([
-      page.waitForEvent("popup"),
-      page.getByRole("link", { name: "Open in Playground" }).click(),
-    ]);
-    await editor.bringToFront();
+    editor.on("request", (request) => requests.push(request.url()));
+    await editor.goto(new URL("?backend=webgl2", root).href);
+    assert.ok(!requests.some((url) => /\/playground\//.test(url)), "The gallery stays static");
+    await screenshot(editor, "desktop-light-gallery");
+    await editor.getByRole("link", { name: preset.label, exact: true }).click();
     await waitForCommit(editor);
     assert.equal(
       await editor.locator("#example-select").inputValue(),
@@ -332,7 +233,17 @@ async function desktop(browser) {
     const field = editor.locator("#code-editor");
     assert.equal(await field.inputValue(), source);
     await rememberCanvas(editor, "#playground-canvas");
-    await screenshot(editor, "desktop-light-editor");
+    const main = editor.locator("#main-content");
+    assert.equal(await main.getAttribute("data-layout"), "overlay");
+    await screenshot(editor, "desktop-light-editor-overlay");
+    await editor.emulateMedia({ colorScheme: "dark" });
+    await screenshot(editor, "desktop-dark-editor-overlay");
+    await editor.getByRole("button", { name: "Side by side" }).click();
+    assert.equal(await main.getAttribute("data-layout"), "split");
+    await screenshot(editor, "desktop-dark-editor-side-by-side");
+    await editor.emulateMedia({ colorScheme: "light" });
+    const frequency = editor.getByRole("spinbutton", { name: "Frequency value" });
+    await frequency.fill("14");
     await checkNativeEditing(editor);
     const selection = () =>
       field.evaluate((element) => [
@@ -341,6 +252,18 @@ async function desktop(browser) {
         element.selectionDirection,
       ]);
     const before = await selection();
+    const scroll = () => field.evaluate(element => element.scrollTop);
+    const scrolled = await scroll();
+    await editor.getByRole("button", { name: "Overlay", exact: true }).click();
+    assert.deepEqual(await selection(), before);
+    assert.ok(Math.abs((await scroll()) - scrolled) <= 1);
+    await editor.setViewportSize({ width: 390, height: 844 });
+    await editor.locator("#code-tab").click();
+    assert.deepEqual(await selection(), before);
+    await editor.setViewportSize({ width: 1440, height: 900 });
+    assert.deepEqual(await selection(), before);
+    assert.equal(await frequency.inputValue(), "14");
+    await assertSameCanvas(editor, "#playground-canvas");
     const footer = editor.getByRole("button", {
       name: "Fullscreen",
       exact: true,
@@ -363,7 +286,7 @@ async function desktop(browser) {
     await waitForCommit(editor, previous);
     await waitForPixels(
       editor,
-      [[0.83, 0.5]],
+      [[0.82, 0.5]],
       ([[red, green, blue]]) => red > 220 && green < 30 && blue < 30,
       "fullscreen shortcut changed visible stage pixels",
     );
@@ -371,6 +294,10 @@ async function desktop(browser) {
     await editor.getByRole("button", { name: "Exit fullscreen" }).click();
     await assertExited(editor);
     await assertSameCanvas(editor, "#playground-canvas");
+    await footer.click();
+    await assertNative(editor, "#main-content");
+    await editor.keyboard.press("Escape");
+    await assertExited(editor);
     assert.equal(await field.inputValue(), code);
     await editor.waitForURL((url) => url.searchParams.get("code") === code);
     const shared = await context.newPage();
@@ -386,7 +313,7 @@ async function desktop(browser) {
 
 async function phone(browser) {
   const context = await browser.newContext({
-    viewport: { width: 360, height: 610 },
+    viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
     hasTouch: true,
     colorScheme: "dark",
@@ -401,52 +328,30 @@ async function phone(browser) {
   });
   try {
     const page = await context.newPage();
-    await page.goto(galleryUrl.href);
-    await page
-      .locator('.sketch-stage[data-preview-state="playing"] canvas')
-      .waitFor();
-    await rememberCanvas(page, ".sketch-stage canvas");
-    const fullscreen = page.getByRole("button", {
-      name: "Fullscreen",
-      exact: true,
-    });
-    await fullscreen.tap();
-    await assertSource(page);
-    assert.equal(
-      await page.locator(".sketch-stage").getAttribute("data-presentation"),
-      "page",
-    );
-    assert.equal(await page.evaluate(() => document.fullscreenElement), null);
-    await assertGalleryCanvasSizing(page);
-    await assertSameCanvas(page, ".sketch-stage canvas");
-    const box = await page.locator("#sketch-source").boundingBox();
-    assert.ok(
-      box.y > 55 && box.y + box.height <= 610 && box.x + box.width <= 360,
-    );
-    await screenshot(page, "phone-dark-gallery-fullscreen");
-    await page.getByRole("button", { name: "Exit fullscreen" }).tap();
-    await assertExited(page);
-    await assertSameCanvas(page, ".sketch-stage canvas");
-
-    await page.getByRole("button", { name: "Pause preview" }).tap();
-    assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
-    await fullscreen.tap();
-    await assertSource(page);
-    assert.equal(await page.locator(".sketch-stage img").isVisible(), true);
-    await page.keyboard.press("Escape");
-    await assertExited(page);
-
-    await page.goto(playgroundUrl.href);
-    await page.evaluate(() => {
-      window.Element.prototype.requestFullscreen = undefined;
-    });
+    await page.goto(new URL("?backend=webgl2", root).href);
+    await screenshot(page, "phone-dark-gallery");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.getByRole("link", { name: preset.label, exact: true }).tap();
     await waitForCommit(page);
+    const fullscreen = page.getByRole("button", { name: "Fullscreen", exact: true });
     const editor = page.locator("#code-editor");
-    await editor.evaluate((element) =>
-      element.setSelectionRange(0, 5, "backward"),
-    );
-    await screenshot(page, "phone-dark-editor");
-    await page.getByRole("button", { name: "Preview", exact: true }).tap();
+    assert.equal(await page.locator("#preview-tab").getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator("#code-tab").getAttribute("aria-selected"), "false");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await screenshot(page, "phone-dark-preview");
+    const previewTab = page.locator("#preview-tab");
+    const codeTab = page.locator("#code-tab");
+    await previewTab.focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await codeTab.getAttribute("aria-selected"), "true");
+    assert.equal(await codeTab.evaluate((tab) => tab === document.activeElement), true);
+    await editor.evaluate(element => element.setSelectionRange(0, 5, "backward"));
+    await screenshot(page, "phone-dark-code");
+    await page.emulateMedia({ colorScheme: "light" });
+    await screenshot(page, "phone-light-code");
+    await page.keyboard.press("Home");
+    assert.equal(await previewTab.getAttribute("aria-selected"), "true");
+    await screenshot(page, "phone-light-preview");
     const codePanel = page.locator("#playground-code");
     assert.equal(await codePanel.evaluate((element) => element.inert), true);
     await rememberCanvas(page, "#playground-canvas");
@@ -481,10 +386,114 @@ async function phone(browser) {
   }
 }
 
+async function rendererRecovery(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    const createContext = window.HTMLCanvasElement.prototype.getContext;
+    window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      if (kind.startsWith("webgl") && window.sessionStorage.getItem("test-block-renderer")) return null;
+      const created = createContext.call(this, kind, ...args);
+      if (kind === "webgl2" && this.id === "playground-canvas" && created) window.testStageContext = created;
+      return created;
+    };
+    window.observeTriodePlayground = runtime => { window.testStageBackend = runtime.rendering.backend; };
+  });
+  const url = new URL(`playground/index.html?example=${preset.id}`, root);
+  url.searchParams.set("params", '{"frequency":13}');
+  try {
+    const page = await context.newPage();
+    await page.goto(root.href);
+    await page.evaluate(() => window.sessionStorage.setItem("test-block-renderer", "1"));
+    await page.goto(url.href);
+    const error = page.locator("#error");
+    const still = page.locator("#stage-still");
+    const retry = page.locator("#retry-renderer-btn");
+    const editor = page.locator("#code-editor");
+    await error.waitFor();
+    assert.match(await error.textContent(), /graphics|renderer|webgl/i);
+    assert.ok(await still.isVisible());
+    await still.evaluate(image => image.decode());
+    assert.match(await still.getAttribute("alt"), /Textured Box/);
+    await screenshot(page, "renderer-startup-still");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await screenshot(page, "renderer-startup-still-dark");
+    await page.evaluate(() => window.sessionStorage.removeItem("test-block-renderer"));
+    await retry.click();
+    await waitForCommit(page);
+    assert.equal(await page.evaluate(() => window.testStageBackend), "webgl2");
+    assert.equal(await page.getByRole("spinbutton", { name: "Frequency value" }).inputValue(), "13");
+
+    await page.evaluate(() => {
+      const ext = window.testStageContext.getExtension("WEBGL_lose_context");
+      if (!ext) throw new Error("The browser cannot force WebGL context loss");
+      ext.loseContext();
+    });
+    await retry.waitFor();
+    assert.ok(await still.isVisible());
+    const draft = "window.recoveryEvaluations = (window.recoveryEvaluations ?? 0) + 1;\nsolid(1).out(o0);";
+    await editor.fill(draft);
+    assert.equal(await still.isVisible(), false);
+    await screenshot(page, "renderer-lost-draft");
+    await retry.click();
+    await page.locator("#status").filter({ hasText: "Shared sketch loaded" }).waitFor();
+    assert.equal(await editor.inputValue(), draft);
+    assert.equal(await page.evaluate(() => window.recoveryEvaluations), undefined);
+    await editor.press("Control+Shift+Enter");
+    await waitForCommit(page);
+    assert.equal(await page.evaluate(() => window.recoveryEvaluations), 1);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(url.href);
+    const play = page.locator("#play-preview-btn");
+    await play.waitFor();
+    assert.ok(await still.isVisible());
+    assert.doesNotMatch(await page.locator("#status").textContent(), /Scene committed/);
+    await play.click();
+    await waitForCommit(page);
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkTheme(browser) {
+  const context = await browser.newContext({ colorScheme: "light" });
+  try {
+    const page = await context.newPage();
+    const color = () => page.locator("html").getAttribute("data-theme");
+    const waitForColor = (value) => page.waitForFunction(
+      (mode) => document.documentElement.dataset.theme === mode, value,
+    );
+    await page.goto(root.href);
+    assert.equal(await color(), "light");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await waitForColor("dark");
+    await page.locator('[data-theme-option="light"]').click();
+    await page.getByRole("link", { name: preset.label, exact: true }).click();
+    assert.equal(await color(), "light");
+    await page.reload();
+    assert.equal(await color(), "light");
+    await page.locator('[data-theme-option="system"]').click();
+    assert.equal(await color(), "dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    await waitForColor("light");
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        get: () => { throw new window.DOMException("Denied by test", "SecurityError"); },
+      });
+    });
+    await page.reload();
+    await page.locator('[data-theme-option="dark"]').click();
+    assert.equal(await color(), "dark");
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await browserType.launch(
   browserType === firefox
     ? {
-        headless: false,
+        headless: !process.argv.includes("--headed"),
         firefoxUserPrefs: {
           "dom.webgpu.enabled": false,
           "webgl.force-enabled": true,
@@ -494,7 +503,7 @@ const browser = await browserType.launch(
         },
       }
     : {
-        headless: false,
+        headless: !process.argv.includes("--headed"),
         ...(process.env.TRIODE_BROWSER && {
           channel: process.env.TRIODE_BROWSER,
         }),
@@ -503,6 +512,8 @@ const browser = await browserType.launch(
 try {
   await desktop(browser);
   await phone(browser);
+  await rendererRecovery(browser);
+  await checkTheme(browser);
   console.log(
     `Live presentation passed in ${browserType.name()} ${browser.version()} at ${root}`,
   );

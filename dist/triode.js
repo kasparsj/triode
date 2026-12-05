@@ -60286,40 +60286,31 @@ var<${access}> ${name} : ${structName};`;
   const identityTextureReference = (value) => value;
   class Signal {
     constructor(definition, args, factory) {
+      var _a;
       this.factory = factory;
       this.steps = [{ definition, args }];
       this.swizzle = null;
       this.options = {};
+      (_a = factory.observeStep) == null ? void 0 : _a.call(factory, definition, args);
     }
     append(definition, args) {
+      var _a, _b;
+      (_b = (_a = this.factory).observeStep) == null ? void 0 : _b.call(_a, definition, args);
       this.steps.push({ definition, args });
       return this;
     }
     toGraph() {
       return buildGraph(this, /* @__PURE__ */ new Set());
     }
-    _prepareOutput(destination, options2) {
-      const normalized = normalizeOutput(destination, options2);
-      const output2 = normalized.output ?? this.factory.defaultOutput;
-      if (!(output2 == null ? void 0 : output2.prepareGraph)) throw new TypeError("out() requires an output from this host");
-      return { output: output2, graph: output2.prepareGraph(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry) };
-    }
     out(destination, options2) {
-      const normalized = normalizeOutput(destination, options2);
-      const output2 = normalized.output ?? this.factory.defaultOutput;
-      if (!(output2 == null ? void 0 : output2.setGraph)) throw new TypeError("out() requires an output from this host");
-      output2.setGraph(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry);
-      this.output = output2;
+      dispatchOutput(this, "out", destination, options2);
       return this;
     }
     render(destination, options2) {
       return this.out(destination, options2);
     }
     tex(destination, options2) {
-      const normalized = normalizeOutput(destination, options2);
-      const output2 = normalized.output ?? this.output ?? this.factory.defaultOutput;
-      if (!(output2 == null ? void 0 : output2.renderTexture)) throw new TypeError("tex() requires a rendering output");
-      return output2.renderTexture(this.toGraph(), { ...this.options, ...normalized.options }, this.factory.registry);
+      return dispatchOutput(this, "tex", destination, options2);
     }
     texture(destination, options2) {
       return this.tex(destination, options2);
@@ -60363,6 +60354,24 @@ var<${access}> ${name} : ${structName};`;
       output: to ?? destination,
       options: { ...rest, renderTarget: renderTarget ?? target, ...options2 }
     };
+  }
+  const installedOutputPolicy = {
+    out(chain, output2, settings) {
+      if (!(output2 == null ? void 0 : output2.setGraph)) throw new TypeError("out() requires an output from this host");
+      output2.setGraph(chain.toGraph(), settings, chain.factory.registry);
+      chain.output = output2;
+    },
+    tex(chain, output2, settings) {
+      if (!(output2 == null ? void 0 : output2.renderTexture)) throw new TypeError("tex() requires a rendering output");
+      return output2.renderTexture(chain.toGraph(), settings, chain.factory.registry);
+    }
+  };
+  function dispatchOutput(chain, method, destination, options2) {
+    const { outputPolicy, defaultOutput } = chain.factory;
+    const normalized = normalizeOutput(destination, options2);
+    const remembered = !outputPolicy && method === "tex" ? chain.output : void 0;
+    const output2 = normalized.output ?? remembered ?? defaultOutput;
+    return (outputPolicy ?? installedOutputPolicy)[method](chain, output2, { ...chain.options, ...normalized.options });
   }
   function buildGraph(signal, active) {
     if (active.has(signal)) throw new TypeError("A signal cannot contain itself. Use an output reference for feedback.");
@@ -60431,11 +60440,13 @@ var<${access}> ${name} : ${structName};`;
     changeListener = () => {
     },
     onTransform = () => {
-    }
+    },
+    outputPolicy,
+    observeStep
   } = {}) {
     const registry = /* @__PURE__ */ new Map();
     const generators = /* @__PURE__ */ Object.create(null);
-    const factory = { generators, registry, defaultOutput, textureReference, setFunction };
+    const factory = { generators, registry, defaultOutput, textureReference, setFunction, outputPolicy, observeStep };
     class Chain extends Signal {
     }
     function setFunction(definition) {
@@ -60522,8 +60533,8 @@ var<${access}> ${name} : ${structName};`;
       if (!textureNodes.has(reference2)) {
         const base2 = texture(resolveTexture2(reference2)).setUpdateMatrix(false);
         textureNodes.set(reference2, base2);
-        updates.push(() => {
-          base2.value = resolveTexture2(reference2);
+        updates.push((_, view) => {
+          base2.value = resolveTexture2(reference2, view);
         });
       }
       const base = textureNodes.get(reference2);
@@ -60642,7 +60653,7 @@ var<${access}> ${name} : ${structName};`;
     let previousSampler;
     const previous = (st) => (previousSampler ?? (previousSampler = sample(previousOutput)))(st);
     const node = expression2.expression(coordinates, { ...frame, previous });
-    return { node, type: expression2.type, update: (frame2) => updates.forEach((update) => update(frame2)) };
+    return { node, type: expression2.type, update: (frame2, view) => updates.forEach((update) => update(frame2, view)) };
   }
   async function createRenderer(canvas, { forceWebGL = false, pixelRatio = 1, onDeviceLost } = {}) {
     const renderer = new WebGPURenderer({ canvas, forceWebGL, antialias: false, alpha: true });
@@ -60722,8 +60733,8 @@ var<${access}> ${name} : ${structName};`;
     });
     const quad = createQuad(asColor(compiled));
     return {
-      draw(renderer, target, frame) {
-        compiled.update({ ...frame, width: target.width, height: target.height });
+      draw(renderer, target, frame, view) {
+        compiled.update({ ...frame, width: target.width, height: target.height }, view);
         quad.draw(renderer, target);
       },
       dispose: quad.dispose
@@ -61672,9 +61683,37 @@ var<${access}> ${name} : ${structName};`;
     transpose,
     uint8
   }, Symbol.toStringTag, { value: "Module" }));
-  function resolveTexture(source) {
+  const scopedReads = /* @__PURE__ */ new WeakMap();
+  const historyResets = /* @__PURE__ */ new WeakMap();
+  function readTextureSource(source, view, fallback) {
+    const read = () => {
+      var _a;
+      return ((_a = source == null ? void 0 : source.getTexture) == null ? void 0 : _a.call(source)) ?? (source == null ? void 0 : source.texture) ?? ((source == null ? void 0 : source.isTexture) ? source : fallback);
+    };
+    if (!view || !source) return read();
+    const previous = [];
+    for (const [output2, history] of view.histories) {
+      previous.push([output2, scopedReads.get(output2)]);
+      scopedReads.set(output2, history);
+    }
+    try {
+      return read();
+    } finally {
+      for (const [output2, history] of previous) {
+        if (history) scopedReads.set(output2, history);
+        else scopedReads.delete(output2);
+      }
+    }
+  }
+  function resolveReadTarget(output2, view) {
     var _a;
-    return ((_a = source == null ? void 0 : source.getTexture) == null ? void 0 : _a.call(source)) ?? (source == null ? void 0 : source.texture) ?? ((source == null ? void 0 : source.isTexture) ? source : emptyTexture);
+    return ((_a = view == null ? void 0 : view.histories.get(output2)) == null ? void 0 : _a.read) ?? output2.history.read;
+  }
+  function resolveTexture(source, view, fallback = emptyTexture) {
+    const history = view == null ? void 0 : view.histories.get(source);
+    if (history) return history.read.texture;
+    const texture2 = readTextureSource(source, view, fallback);
+    return (view == null ? void 0 : view.textures.get(texture2)) ?? texture2;
   }
   function withRendererState(renderer, draw) {
     const target = renderer.getRenderTarget();
@@ -61721,6 +61760,39 @@ var<${access}> ${name} : ${structName};`;
       dispose: quad.dispose
     };
   }
+  function swapHistory(history) {
+    [history.read, history.write] = [history.write, history.read];
+  }
+  function drawPasses(renderer, passes, history, frame, view, targetFor = (target) => target) {
+    var _a;
+    const active = passes.filter((pass) => pass.enabled !== false);
+    for (const pass of active) {
+      const target = pass.renderTarget ? targetFor(pass.renderTarget) : history.write;
+      (_a = pass.beforeDraw) == null ? void 0 : _a.call(pass, frame);
+      pass.draw(renderer, target, frame);
+    }
+    if (active.some((pass) => !pass.renderTarget)) swapHistory(history);
+  }
+  function disposePasses(passes) {
+    var _a;
+    for (const pass of new Set(passes)) (_a = pass.dispose) == null ? void 0 : _a.call(pass);
+  }
+  function prepareOutputGraph(passes) {
+    let owned = true;
+    return {
+      passes,
+      takePasses() {
+        if (!owned) throw new Error("Output passes already transferred or disposed");
+        owned = false;
+        return passes;
+      },
+      dispose() {
+        if (!owned) return;
+        owned = false;
+        disposePasses(passes);
+      }
+    };
+  }
   class Output {
     constructor(index, synth) {
       this.synth = synth;
@@ -61751,7 +61823,7 @@ var<${access}> ${name} : ${structName};`;
       this.clearNow();
     }
     getTexture() {
-      return this.history.read.texture;
+      return (scopedReads.get(this) ?? this.history).read.texture;
     }
     prepareGraph(graph, options2 = {}, registry = this.synth.generator.registry) {
       const { renderTarget, autoClear, viewport: viewport2, fx, layers } = options2;
@@ -61765,25 +61837,24 @@ var<${access}> ${name} : ${structName};`;
       const fade2 = viewport2 && createFadePass(outputFade, graphFade);
       const pass = {
         renderTarget,
-        draw: (renderer, target, frame) => {
-          target = renderTarget ?? target;
+        draw: (renderer, target, frame, view) => {
           const outputAmount = outputFade.amount.value;
           const graphAmount = graphFade.amount.value;
           if (outputAmount >= 1 || graphAmount >= 1) clearTarget(renderer, target);
           if (viewport2) {
             if (fade2 && (outputAmount > 0 && outputAmount < 1 || graphAmount > 0 && graphAmount < 1)) {
-              fade2.draw(renderer, target, this.history.read);
+              fade2.draw(renderer, target, resolveReadTarget(this, view));
             }
             const { x: x2, y, width, height } = viewport2;
             const saved = target.viewport.clone();
             target.viewport.set(x2, y, width, height);
             try {
-              signal.draw(renderer, target, frame);
+              signal.draw(renderer, target, frame, view);
             } finally {
               target.viewport.copy(saved);
             }
           } else {
-            signal.draw(renderer, target, frame);
+            signal.draw(renderer, target, frame, view);
           }
         },
         dispose() {
@@ -61791,30 +61862,28 @@ var<${access}> ${name} : ${structName};`;
           signal.dispose();
         }
       };
-      return { passes: [pass] };
+      return prepareOutputGraph([pass]);
     }
     setGraph(graph, options2, registry) {
       this.installGraph(this.prepareGraph(graph, options2, registry));
     }
     installGraph(graph) {
-      this.stop();
-      this.passes = graph.passes;
+      const previous = this.passes;
+      this.passes = graph.takePasses();
+      disposePasses(previous);
     }
     stop() {
-      this.passes.forEach((pass) => pass.dispose());
+      const previous = this.passes;
       this.passes = [];
+      disposePasses(previous);
     }
     clearNow() {
+      historyResets.set(this, (historyResets.get(this) ?? 0) + 1);
       clearTarget(this.synth.renderer, this.history.read);
       clearTarget(this.synth.renderer, this.history.write);
     }
     tick(frame = this.synth.frameState()) {
-      const active = this.passes.filter((pass) => pass.enabled !== false);
-      if (active.length === 0) return;
-      const { renderer } = this.synth;
-      const { read, write } = this.history;
-      for (const pass of active) pass.draw(renderer, write, frame);
-      if (active.some((pass) => !pass.renderTarget)) [this.history.read, this.history.write] = [write, read];
+      drawPasses(this.synth.renderer, this.passes, this.history, frame);
     }
     renderTexture(graph, options2 = {}, registry) {
       var _a;
@@ -61835,29 +61904,38 @@ var<${access}> ${name} : ${structName};`;
         withRendererState(this.synth.renderer, () => {
           const renderer = this.synth.renderer;
           const frame = this.synth.frameState();
-          for (const pass of prepared.passes) pass.draw(renderer, target, frame);
-          if (render) {
-            for (const pass of prepared.passes) pass.draw(renderer, this.history.write, frame);
-            [this.history.read, this.history.write] = [this.history.write, this.history.read];
-          }
+          drawPasses(renderer, prepared.passes, { read: this.history.read, write: target }, frame);
+          if (render) drawPasses(renderer, prepared.passes, this.history, frame);
         });
       } catch (error2) {
         if (!renderTarget) target.dispose();
         throw error2;
       } finally {
-        prepared == null ? void 0 : prepared.passes.forEach((pass) => pass.dispose());
+        prepared == null ? void 0 : prepared.dispose();
       }
       if (stop) this.stop();
-      if (disposePrev) (_a = this.textureTarget) == null ? void 0 : _a.dispose();
+      if (disposePrev && this.textureTarget !== target) (_a = this.textureTarget) == null ? void 0 : _a.dispose();
       if (!renderTarget) {
         this.textureTarget = target;
         this.ownedTargets ?? (this.ownedTargets = /* @__PURE__ */ new Set());
         this.ownedTargets.add(target);
-        target.addEventListener("dispose", () => this.ownedTargets.delete(target));
+        let { width, height, depth: depth2 } = target;
+        const retire = () => {
+          if (target.width !== width || target.height !== height || target.depth !== depth2) {
+            ({ width, height, depth: depth2 } = target);
+            return;
+          }
+          target.removeEventListener("dispose", retire);
+          this.ownedTargets.delete(target);
+          if (this.textureTarget === target) this.textureTarget = void 0;
+        };
+        target.addEventListener("dispose", retire);
       }
       return target.texture;
     }
     dispose() {
+      if (this.disposed) return;
+      this.disposed = true;
       this.stop();
       this.history.read.dispose();
       this.history.write.dispose();
@@ -62489,6 +62567,13 @@ var<${access}> ${name} : ${structName};`;
     } catch (_error) {
     }
     return true;
+  };
+  const warnTransformDeprecation = (runtime, method) => {
+    if (method === "rotate") warnDeprecation(
+      runtime,
+      "rotate-ambiguous",
+      "[triode] rotate(...) uses degrees. Use rotateDeg(...) or rotateRad(...) for explicit units."
+    );
   };
   const toFiniteNumber$1 = (value, fallback = 0) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
   const createClock = ({ initialTime = 0 } = {}) => {
@@ -64482,13 +64567,7 @@ var<${access}> ${name} : ${structName};`;
       var self2 = this;
       this.generator = adapters.createGeneratorFactory({
         defaultOutput: this.o[0],
-        onTransform: (method) => {
-          if (method === "rotate") warnDeprecation(
-            this,
-            "rotate-ambiguous",
-            "[triode] rotate(...) uses degrees. Use rotateDeg(...) or rotateRad(...) for explicit units."
-          );
-        },
+        onTransform: (method) => warnTransformDeprecation(this, method),
         changeListener: ({ type, method, synth }) => {
           if (type === "add") {
             self2.synth[method] = synth.generators[method];
@@ -64513,12 +64592,39 @@ var<${access}> ${name} : ${structName};`;
         this.isRenderingAll = true;
       }
     }
-    _drawOutputs() {
-      const frame = this.frameState();
-      for (const output2 of this.o) output2.tick(frame);
+    // The host can keep drawing installed outputs, defer display, or present a published frame.
+    setOutputFrameHook(hook, { presentationOutput } = {}) {
+      if (typeof hook !== "function") throw new TypeError("Expected an output frame hook");
+      if (this._disposed) throw new Error("The renderer is disposed");
+      const registration = { hook, presentationOutput };
+      this._outputFrameHook = registration;
+      return () => {
+        if (this._outputFrameHook === registration) this._outputFrameHook = void 0;
+      };
+    }
+    _drawOutputs(delta) {
+      var _a;
+      const draw = () => {
+        const frame = this.frameState();
+        for (const output2 of this.o) output2.tick(frame);
+      };
+      const hook = (_a = this._outputFrameHook) == null ? void 0 : _a.hook;
+      if (!hook) return draw();
+      let active = true;
+      let drawn = false;
+      try {
+        return hook({ delta, drawRetained() {
+          if (!active || drawn) throw new Error("Draw retained outputs once inside the current frame hook");
+          drawn = true;
+          draw();
+        } });
+      } finally {
+        active = false;
+      }
     }
     // dt in ms
     tick(dt, uniforms) {
+      var _a, _b;
       if (this._disposed || this._lost) {
         return;
       }
@@ -64547,7 +64653,10 @@ var<${access}> ${name} : ${structName};`;
             this.s[i].tick(this.synth.time);
           }
           const shouldPresent = this._drawOutputs(this.timeSinceLastUpdate);
-          if (shouldPresent !== false) this.presentation.draw(this.renderer, this.output, this.o, this.isRenderingAll);
+          if (shouldPresent !== false) {
+            const inspection = (_b = (_a = this._outputFrameHook) == null ? void 0 : _a.presentationOutput) == null ? void 0 : _b.call(_a);
+            this.presentation.draw(this.renderer, inspection ?? this.output, this.o, inspection == null && this.isRenderingAll);
+          }
           if (this.synth.afterUpdate) {
             try {
               this.synth.afterUpdate(this.timeSinceLastUpdate);
@@ -64571,6 +64680,7 @@ var<${access}> ${name} : ${structName};`;
         return;
       }
       this._disposed = true;
+      this._outputFrameHook = void 0;
       const errors = [];
       const cleanup = (release) => {
         try {

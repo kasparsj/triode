@@ -200,6 +200,8 @@ function installRehearsalProbe() {
         return instances;
       },
       outputPasses: slot => o[slot].passes.map(id),
+      outputProducer: (label, source) => host.outputProducer(label, source),
+      availableOutputs: () => host.availableOutputs(),
       resizeStage() {
         const { width, height } = runtime;
         host.resize(width + 8, height + 6);
@@ -1045,7 +1047,7 @@ async function checkPointsWaves(context) {
   });
 }
 
-async function checkTexturedBox({ page, probe, tick, renderer, slider, editor, playCue }) {
+async function checkTexturedBox({ page, probe, tick, renderer, slider, editor, playCue, pick }) {
   const frequency = slider("Frequency");
   assert.equal(await frequency.inputValue(), "8");
   for (const [attribute, value] of Object.entries({
@@ -1138,6 +1140,65 @@ renderScene(<><ReplaceableBox /><Spin target="box" y={1} /></>);`);
   await page.waitForFunction(mesh => window.liveCueProbe.box().mesh !== mesh, original.mesh);
   await tick(1);
   checkPhase((await probe("box")).rotation, 1 / 60, "Spin follows a remounted named mesh");
+
+  const delayed = `await new Promise(resolve => { window.releaseDisjointCue = resolve; });
+solid(0.27).out(o3);`;
+  await playCue(delayed, undefined, { pending: true });
+  await page.waitForFunction(() => typeof window.releaseDisjointCue === "function");
+  await pick("single-dot-jsx");
+  const status = page.locator("#status");
+  const currentStatus = await status.textContent();
+  const currentSource = await editor.inputValue();
+  const outputPicker = page.locator("#inspect-output");
+  const disjointOption = outputPicker.locator('option[value="o3"]');
+  assert.equal(await disjointOption.count(), 0);
+  assert.deepEqual(await probe("outputPasses", 3), []);
+
+  await page.evaluate(() => window.releaseDisjointCue());
+  await page.waitForFunction(() => {
+    window.liveCueProbe.tick(1, 0);
+    return window.liveCueProbe.outputPasses(3).length === 1;
+  });
+  await disjointOption.waitFor({ state: "attached" });
+  assert.equal(await status.textContent(), currentStatus);
+  assert.equal(await editor.inputValue(), currentSource);
+  assert.equal((await probe("graph")).display, "o0");
+  assert.equal(await probe("outputProducer", "o3", delayed), null);
+  await outputPicker.selectOption("o3");
+  assert.equal(await page.locator("#jump-to-cue").isDisabled(), true);
+  assert.match(await page.locator("#inspection-status").textContent(), /producing cue unavailable/i);
+  logRehearsal("Disjoint output on preset switch", renderer, {
+    output: "o3",
+    currentPreset: "single-dot-jsx",
+    currentStatus,
+    staleProducer: false,
+  });
+
+  // The probe only advances frames on demand outside cue preparation.
+  await page.locator("#scene-output").selectOption("o3");
+  await page.getByRole("button", { name: "Clear Scene" }).click();
+  await page.locator("#example-select").selectOption("textured-box");
+  await status.filter({ hasText: "Original sketch loaded" }).waitFor();
+  const afterSwitch = await status.textContent();
+  const newSource = await editor.inputValue();
+  await disjointOption.waitFor({ state: "attached" });
+  await outputPicker.selectOption("o3");
+
+  await page.waitForFunction(() => {
+    window.liveCueProbe.tick(1, 0);
+    return !window.liveCueProbe.availableOutputs().includes("o3");
+  });
+  await disjointOption.waitFor({ state: "detached" });
+  assert.equal(await outputPicker.inputValue(), "");
+  assert.equal(await page.locator("#output-inspection").isHidden(), true);
+  assert.equal(await status.textContent(), afterSwitch);
+  assert.equal(await editor.inputValue(), newSource);
+  assert.equal((await probe("graph")).display, "o0");
+  logRehearsal("Disjoint clear on preset switch", renderer, {
+    cleared: "o3",
+    currentPreset: "textured-box",
+    currentStatus: afterSwitch,
+  });
 }
 
 async function checkLineLoopThread({ probe, tick, playCue, renderer, editor }) {

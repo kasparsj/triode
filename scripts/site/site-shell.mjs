@@ -1,5 +1,5 @@
 const navigation = [
-  ["examples", "Examples", "examples/index.html"],
+  ["gallery", "Gallery", "index.html"],
   ["playground", "Playground", "playground/index.html"],
   ["docs", "Docs", "docs/getting-started/quickstart.html"],
 ];
@@ -15,7 +15,7 @@ export const renderSiteHead = ({ base }) => `
 export const renderSiteHeader = ({ base, active }) => `
       <a class="skip-link" href="#main-content">Skip to content</a>
       <header class="topbar">
-        <a class="brand" href="${base}index.html"${active === "home" ? ' aria-current="page"' : ""}>
+        <a class="brand" href="${base}index.html">
           <span class="brand-mark" aria-hidden="true"></span>
           <span>triode</span>
         </a>

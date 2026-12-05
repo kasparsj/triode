@@ -6,6 +6,7 @@ Patch Circuit is Triode’s website identity. Triode lets Hydra-style signals an
 
 The interactive prototype uses light styling for its System state. The live site reads the visitor’s system preference.
 
+- [Phase 1 gallery and Playground](https://www.figma.com/design/SVEn0jRq2Pvn2knbE45fP1?node-id=190-719)
 - [Website walkthrough](https://www.figma.com/design/SVEn0jRq2Pvn2knbE45fP1?node-id=147-1226)
 - [Light desktop start](https://www.figma.com/design/SVEn0jRq2Pvn2knbE45fP1?node-id=155-151) and [light mobile start](https://www.figma.com/design/SVEn0jRq2Pvn2knbE45fP1?node-id=155-643)
 - [Brand and web styles](https://www.figma.com/design/SVEn0jRq2Pvn2knbE45fP1?node-id=135-21), [selected marks](https://www.figma.com/design/SVEn0jRq2Pvn2knbE45fP1?node-id=120-21), and [native favicon sizes](https://www.figma.com/design/SVEn0jRq2Pvn2knbE45fP1?node-id=130-21)
@@ -42,8 +43,8 @@ System is the default and follows subsequent operating system preference changes
 
 ## Implementation decisions
 
-- The gallery shows stills captured from actual Triode output. The selected viewer owns one live runtime and gives visitors a still and a Play action under reduced motion. A failed preview keeps its still and retry action.
-- The viewer opens the same editable preset in a separate tab. A dirty editor asks before replacing its preset and keeps the previous draft available through its history. A failed cue retains the last published output.
+- The homepage gallery shows stills captured from Triode output. A maintained card opens its editable Playground preset. An archive-only card opens a viewer with a captured frame and the pinned original. A failed preview keeps the frame and offers Retry. Reduced motion starts on the frame and offers Play.
+- A card opens in the current tab and supports the browser’s native new-tab action. The Gallery link returns to the current browse filters. A dirty editor asks before replacing its preset and keeps the previous draft available through its history. A failed cue retains the last published output.
 - The Playground provides every existing runtime control and shortcut alongside the approved visual hierarchy. The Docs/API surfaces retain actual pages, anchors, and content. Prototype shortcuts and simplified copy are reconciled with those published contracts.
 - The original demo URLs continue to resolve to the pinned runnable archive. The archive is a historical artifact with its own UI, separate from the maintained themed site.
 

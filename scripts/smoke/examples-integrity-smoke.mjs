@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { editorExamples } from "../../site/playground-r3f/example-ports.js";
 import { playgroundExamples } from "../../site/playground/examples.js";
-import { exampleCatalog, renderExampleCards, sketchSourceAssets } from "../site/examples.mjs";
+import { exampleCatalog, renderExampleCards } from "../site/examples.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -182,12 +182,9 @@ const validateRecipeDeepLinks = async () => {
 
 const validateMaintainedCatalog = async () => {
   const presets = new Map(editorExamples.map(preset => [preset.id, preset]));
-  const assets = new Map(sketchSourceAssets);
   assert.equal(presets.size, editorExamples.length, "Duplicate maintained preset ID");
-  assert.equal(assets.size, sketchSourceAssets.length, "Duplicate sketch source path");
   assert.deepEqual(new Set(exampleCatalog.map(({ id }) => id)), new Set(presets.keys()));
   assert.equal(exampleCatalog.length, presets.size);
-  assert.equal(assets.size, presets.size);
   assert.deepEqual(exampleCatalog.slice(0, 5).map(({ id }) => id),
     ["textured-box-jsx", "feedback-kaleid", "mandelbrot", "texture-layout", "scene-texture-bridge-jsx"]);
   assert.equal(presets.get("feedback-kaleid"), playgroundExamples.find(({ id }) => id === "feedback-kaleid"));
@@ -196,18 +193,17 @@ const validateMaintainedCatalog = async () => {
   for (const entry of exampleCatalog) {
     const preset = presets.get(entry.id);
     assert.equal(entry.label, preset.label);
-    assert.equal(assets.get(`assets/sketch-source/${entry.id}.txt`), preset.code.trimStart());
     await fs.access(path.join(rootDir, entry.source));
     if (entry.archive) await fs.access(path.join(rootDir, "examples", entry.archive));
 
     const card = renderExampleCards({ entries: [entry], sourceTreeUrl });
-    assert.ok(card.includes(`examples/index.html?example=${entry.id}`));
+    assert.ok(card.includes(`playground/index.html?example=${entry.id}`));
     assert.ok(card.includes(`data-source="https://github.com/kasparsj/triode/blob/test-revision/${entry.source}"`));
   }
 
   const entries = new Map(exampleCatalog.map(entry => [entry.id, entry]));
   for (const [id, kind] of [
-    ["mandelbrot", "Hydra"], ["texture-layout", "JSX"], ["image-palette", "Hydra"], ["fluid-blue", "Hydra"],
+    ["mandelbrot", "Hydra"], ["texture-layout", "JSX"], ["image-palette", "Hydra"], ["fluid-blue", "Hydra"], ["waveform-scope", "Hydra"],
   ]) {
     const hosted = entries.get(id);
     assert.equal(hosted.kind, kind);

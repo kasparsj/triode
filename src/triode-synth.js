@@ -779,10 +779,10 @@ class TriodeRenderer {
   }
 
   // The host can keep drawing installed outputs, defer display, or present a published frame.
-  setOutputFrameHook(hook) {
+  setOutputFrameHook(hook, { presentationOutput } = {}) {
     if (typeof hook !== 'function') throw new TypeError('Expected an output frame hook');
     if (this._disposed) throw new Error('The renderer is disposed');
-    const registration = { hook };
+    const registration = { hook, presentationOutput };
     this._outputFrameHook = registration;
     return () => {
       if (this._outputFrameHook === registration) this._outputFrameHook = undefined;
@@ -837,7 +837,10 @@ class TriodeRenderer {
         this.s[i].tick(this.synth.time)
       }
       const shouldPresent = this._drawOutputs(this.timeSinceLastUpdate)
-      if (shouldPresent !== false) this.presentation.draw(this.renderer, this.output, this.o, this.isRenderingAll);
+      if (shouldPresent !== false) {
+        const inspection = this._outputFrameHook?.presentationOutput?.();
+        this.presentation.draw(this.renderer, inspection ?? this.output, this.o, inspection == null && this.isRenderingAll);
+      }
       if(this.synth.afterUpdate) {
         try { this.synth.afterUpdate(this.timeSinceLastUpdate) } catch (e) { this._handleRuntimeError(e, 'afterUpdate') }
       }

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 
 const example = "terrain-component-pilot-jsx";
 const title = "Terrain Component Pilot";
@@ -7,26 +9,30 @@ const liveKey = (name) => `component:o0:terrain-surface:${name}:relief`;
 const planeVertices = (subdivisions) => (subdivisions + 1) ** 2;
 
 function installTerrainProbe() {
-  const getContext = window.HTMLCanvasElement.prototype.getContext;
-  window.terrainPreviewBackends = new WeakMap();
-  window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
-    const context = getContext.call(this, kind, ...args);
-    if (context && (kind === "webgpu" || kind === "webgl2")) {
-      window.terrainPreviewBackends.set(this, kind);
-    }
-    return context;
-  };
-
   window.observeTriodePlayground = (runtime, host, _getLoop, { DataUtils }) => {
     const tick = runtime.tick.bind(runtime);
     // Keep painting and feedback drawing while holding the shader clock for pixel comparisons.
-    runtime.tick = () => tick(0);
+    let moving = false;
+    runtime.tick = (delta) => tick(moving ? delta : 0);
     const present = runtime.presentation.draw;
     let displayedFrames = 0;
+    let presented;
     runtime.presentation.draw = function (...args) {
       displayedFrames++;
+      presented = args[3] ? "all" : args[1].label;
       return present.apply(this, args);
     };
+    const run = host.run;
+    let evaluations = 0;
+    host.run = (lease, evaluate, options) =>
+      run(
+        lease,
+        (scope) => {
+          evaluations++;
+          return evaluate(scope);
+        },
+        options,
+      );
     const passIds = new WeakMap();
     let nextPass = 0;
     const passId = (pass) => {
@@ -42,6 +48,12 @@ function installTerrainProbe() {
     const references = new Map();
     window.terrainPilot = {
       frameCount: () => displayedFrames,
+      setMoving: (enabled) => { moving = enabled; },
+      presentation: () => ({
+        presented,
+        authored: runtime.isRenderingAll ? "all" : runtime.output.label,
+        evaluations,
+      }),
       snapshot: () => {
         const { o } = runtime;
         const scene = o[0].passes[0]?.scene;
@@ -82,28 +94,27 @@ function installTerrainProbe() {
   };
 }
 
-export async function checkTerrainComponentPilot(browser, baseUrl, {
-  selectedBackend, checkRenderer, waitForCueStatus, runCueBlock,
-}) {
-  const context = await browser.newContext({ viewport: { width: 1260, height: 900 } });
+export async function checkTerrainComponentPilot(
+  browser,
+  baseUrl,
+  { selectedBackend, checkRenderer, waitForCueStatus, runCueBlock },
+) {
+  const context = await browser.newContext({
+    viewport: { width: 1260, height: 900 },
+  });
   try {
+    const evidence = process.env.TRIODE_REHEARSAL_OUTPUT;
+    if (evidence) await mkdir(evidence, { recursive: true });
     await context.addInitScript(installTerrainProbe);
-    const gallery = await context.newPage();
-    const galleryUrl = selectedBackend(new URL("/examples/index.html", baseUrl));
-    assert.equal((await gallery.goto(galleryUrl.href)).status(), 200);
-    await gallery.getByRole("link", { name: title, exact: true }).click();
-    const preview = gallery.locator('.sketch-stage[data-preview-state="playing"] canvas');
-    await preview.waitFor();
-    const galleryBackend = await preview.evaluate((canvas) => window.terrainPreviewBackends.get(canvas));
-    assert.match(await gallery.getByRole("link", { name: "View source" }).getAttribute("href"),
-      /\/site\/playground-r3f\/components\/terrain-surface\.jsx$/);
-    const [page] = await Promise.all([
-      context.waitForEvent("page"),
-      gallery.getByRole("link", { name: "Open in Playground" }).click(),
-    ]);
+    const page = await context.newPage();
+    const galleryUrl = selectedBackend(new URL("/", baseUrl));
+    assert.equal((await page.goto(galleryUrl.href)).status(), 200);
+    await page.getByRole("link", { name: title, exact: true }).click();
     await waitForCueStatus(page, "");
-    await gallery.close();
     assert.equal(new URL(page.url()).searchParams.get("example"), example);
+    assert.match(await page.locator("#sketch-source-link").getAttribute("href"),
+      /\/site\/playground-r3f\/components\/terrain-surface\.jsx$/);
+    assert.match(await page.locator("#component-guide-link").getAttribute("href"), /#terrain-component-pilot$/);
     const status = page.locator("#status");
     const editor = page.getByLabel("Scene cue");
     const row = (name, control) => page.locator(`[data-component="${name}"] [data-control="${control}"]`);
@@ -127,6 +138,42 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
       await waitForCueStatus(page, previous);
       return snapshot();
     };
+    const outputPicker = page.locator("#inspect-output");
+    const outputOptions = () => outputPicker.locator("option").evaluateAll((options) => options.map(({ value }) => value));
+    const jump = page.locator("#jump-to-cue");
+    const returnToAuthored = page.locator("#return-authored-output");
+    const presentation = () =>
+      page.evaluate(() => window.terrainPilot.presentation());
+    const waitForDisplay = (display) =>
+      page.waitForFunction(
+        (target) => window.terrainPilot.presentation().presented === target,
+        display,
+      );
+    const inspectHeightAndJump = async ({ narrow = false, screenshot } = {}) => {
+      const before = await presentation();
+      const installed = await snapshot();
+      await outputPicker.selectOption("o2");
+      await waitForDisplay("o2");
+      await jump.click();
+      const selected = await editor.evaluate((input) =>
+        input.value.slice(input.selectionStart, input.selectionEnd),
+      );
+      assert.match(
+        selected.trim(),
+        /^\/\/ Height[^\n]*\nconst height[^\n]*\nheight\.out\(o2,[^\n]*\);$/,
+      );
+      assert.deepEqual(await presentation(), { ...before, presented: "o2" });
+      assert.deepEqual(await snapshot(), installed);
+      if (narrow) assert.equal(await page.locator("#code-tab").getAttribute("aria-selected"), "true");
+      if (evidence && screenshot) await page.screenshot({ path: path.join(evidence, screenshot) });
+      if (narrow) await page.locator("#preview-tab").click();
+      await returnToAuthored.click();
+      await waitForDisplay(before.authored);
+      assert.deepEqual(await presentation(), {
+        ...before,
+        presented: before.authored,
+      });
+    };
     const assertRejected = async (source, reason) => {
       await runCueBlock(editor, source, sceneCue);
       await status.filter({ hasText: reason }).waitFor();
@@ -134,9 +181,95 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
     };
 
     let score = await editor.inputValue();
+    assert.deepEqual(await outputOptions(), ["", "o0", "o1", "o2", "o3"]);
+    await inspectHeightAndJump({ screenshot: "terrain-height-desktop.png" });
+    await runFull();
+    await inspectHeightAndJump();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#preview-tab").click();
+    await inspectHeightAndJump({ narrow: true, screenshot: "terrain-height-phone-viewport.png" });
+    await page.setViewportSize({ width: 1260, height: 900 });
+
+    await outputPicker.selectOption("o2");
+    await waitForDisplay("o2");
+    await run(score.replace("render(o3);", "render();"), "render();");
+    assert.equal((await presentation()).authored, "all");
+    assert.equal((await presentation()).presented, "o2");
+    await returnToAuthored.click();
+    await waitForDisplay("all");
+    await outputPicker.selectOption("o3");
+    await waitForDisplay("o3");
+    await returnToAuthored.click();
+    await waitForDisplay("all");
+    await run(score, "render(o3);");
+    await waitForDisplay("o3");
+    const authored = await presentation();
+    for (const output of ["o0", "o1", "o3", "o3"]) {
+      await outputPicker.selectOption(output);
+      await waitForDisplay(output);
+      assert.deepEqual(await presentation(), { ...authored, presented: output });
+      await returnToAuthored.click();
+      await waitForDisplay("o3");
+    }
+
+    const beforeFailure = await snapshot();
+    await remember(3);
+    await page.evaluate(() => window.terrainPilot.setMoving(true));
+    const failMarker = 'throw new Error("Height rehearsal error");';
+    const brokenHeight = score.replace(
+      "height.out(o2,",
+      failMarker + "\nheight.out(o2,",
+    );
+    await runCueBlock(editor, brokenHeight, failMarker);
+    await status.filter({ hasText: "Height rehearsal error" }).waitFor();
+    const error = page.locator("#error");
+    assert.match(await error.textContent(), /Height/);
+    const expectedLine = brokenHeight
+      .slice(0, brokenHeight.indexOf(failMarker))
+      .split("\n").length;
+    assert.match(
+      await error.textContent(),
+      new RegExp(`(?:Line ${expectedLine}\\b|${expectedLine}:\\d+)`, "i"),
+    );
+    if (evidence) await page.screenshot({ path: path.join(evidence, "terrain-height-error.png") });
+    await afterFrames();
+    assert.deepEqual(await snapshot(), beforeFailure);
+    const errorFeedback = await changes(3);
+    assert.ok(errorFeedback.changed.some((count) => count > 100), JSON.stringify(errorFeedback));
+    await page.evaluate(() => window.terrainPilot.setMoving(false));
+    await outputPicker.selectOption("o2");
+    assert.equal(await jump.isDisabled(), true);
+    assert.match(
+      await page.locator("#inspection-status").textContent(),
+      /cue/i,
+    );
+    await returnToAuthored.click();
+    await waitForDisplay("o3");
+
+    const withoutLocation = 'throw "Height rehearsal without location";';
+    await runCueBlock(editor, brokenHeight.replace(failMarker, withoutLocation), withoutLocation);
+    await status.filter({ hasText: "Height rehearsal without location" }).waitFor();
+    assert.match(await error.textContent(), /Cue failed · Height\n/);
+    assert.doesNotMatch(await error.textContent(), /^Line \d+/m);
+    await afterFrames();
+    assert.deepEqual(await snapshot(), beforeFailure);
+
+    await run(score, "const height");
+    await inspectHeightAndJump();
+
+    const ambiguous = score + "\n\nsolid(0.5).out(o2);";
+    await editor.fill(ambiguous);
+    await runFull();
+    await outputPicker.selectOption("o2");
+    await waitForDisplay("o2");
+    assert.equal(await jump.isDisabled(), true);
+    await returnToAuthored.click();
+    await editor.fill(score);
+    await runFull();
+    await inspectHeightAndJump();
+
     const initial = await snapshot();
     checkRenderer(initial.rendering);
-    assert.equal(galleryBackend, initial.rendering.backend);
     assert.equal(initial.display, "o3");
     assert.ok(initial.passes.every((passes) => passes.length === 1));
     for (const name of ["Ridge", "Basin"]) {
@@ -282,6 +415,7 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
     assert.equal(await page.locator("[data-component]").count(), 0);
     const switched = await snapshot();
     assert.deepEqual(switched.passes.map((passes) => passes.length), [1, 0, 0, 0]);
+    assert.deepEqual(await outputOptions(), ["", "o0"]);
     await page.evaluate(() => window.releaseTerrainCue());
     await page.waitForFunction(() => window.terrainCueAttempted === true);
     await afterFrames();
@@ -300,12 +434,31 @@ export async function checkTerrainComponentPilot(browser, baseUrl, {
     assert.deepEqual(renamed.surfaces.Ridge, extension.surfaces.Ridge);
     assert.deepEqual(renamed.passes.slice(1), restored.passes.slice(1));
 
-    console.log(JSON.stringify({ score: title, galleryBackend, rendering: initial.rendering,
-      livePixels, producers: producerResults, subdivision: subdivided.surfaces.Ridge,
-      extension: extension.surfaces, extensionPixels, extensionFeedback,
-      feedbackEdited: true, switchPassCounts: switched.passes.map((passes) => passes.length),
-      lateFeedbackRetired: true, share: replay.liveParams, failuresRetained: true,
-      backRestored: true, renamed: renamed.surfaces }));
+    console.log(
+      JSON.stringify({
+        score: title,
+        rendering: initial.rendering,
+        livePixels,
+        producers: producerResults,
+        subdivision: subdivided.surfaces.Ridge,
+        extension: extension.surfaces,
+        extensionPixels,
+        extensionFeedback,
+        feedbackEdited: true,
+        switchPassCounts: switched.passes.map((passes) => passes.length),
+        lateFeedbackRetired: true,
+        share: replay.liveParams,
+        failuresRetained: true,
+        backRestored: true,
+        inspectedFreshAndWholeBuffer: true,
+        phoneViewportJump: true,
+        authoredAllRestored: true,
+        failedHeightLocation: expectedLine,
+        errorFeedback,
+        ambiguousProducerWithheld: true,
+        renamed: renamed.surfaces,
+      }),
+    );
   } finally {
     await context.close();
   }

@@ -6,15 +6,6 @@ const terrainId = "terrain-component-pilot-jsx";
 const componentKey = (slot, name, control) => `component:o${slot}:column-field:${name}:${control}`;
 
 function installColumnProbe() {
-  const contexts = new WeakMap();
-  window.columnCanvasBackend = (canvas) => contexts.get(canvas);
-  const getContext = window.HTMLCanvasElement.prototype.getContext;
-  window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
-    const context = getContext.call(this, kind, ...args);
-    if (context && (kind === "webgpu" || kind === "webgl2")) contexts.set(this, kind);
-    return context;
-  };
-
   window.observeTriodePlayground = (runtime, host) => {
     const { canvas, o, presentation, synth } = runtime;
     const passIds = new WeakMap();
@@ -87,8 +78,8 @@ export async function checkColumnFields(browser, baseUrl, {
   const context = await browser.newContext({ viewport: { width: 1260, height: 900 } });
   try {
     await context.addInitScript(installColumnProbe);
-    const exampleUrl = (id, path = "playground") =>
-      selectedBackend(new URL(`/${path}/index.html?example=${id}`, baseUrl));
+    const exampleUrl = (id) =>
+      selectedBackend(new URL(`/playground/index.html?example=${id}`, baseUrl));
     const page = await context.newPage();
     page.on("dialog", dialog => dialog.accept());
     const status = page.locator("#status");
@@ -117,25 +108,20 @@ export async function checkColumnFields(browser, baseUrl, {
       return snapshot();
     };
 
-    const gallery = await context.newPage();
-    const galleryBackends = [];
-    for (const id of [stockId, rehearsalId]) {
-      assert.equal((await gallery.goto(exampleUrl(id, "examples").href)).status(), 200);
-      const canvas = gallery.locator('.sketch-stage[data-preview-state="playing"] canvas');
-      await canvas.waitFor();
-      galleryBackends.push(await canvas.evaluate(element => window.columnCanvasBackend(element)));
-      assert.match(await gallery.getByRole("link", { name: "View source", exact: true }).getAttribute("href"),
+    for (const [id, label] of [[stockId, "Instanced Columns"], [rehearsalId, "Column Field Rehearsal"]]) {
+      assert.equal((await page.goto(selectedBackend(new URL("/", baseUrl)).href)).status(), 200);
+      await page.getByRole("link", { name: label, exact: true }).click();
+      await waitForCueStatus(page, "");
+      assert.equal(new URL(page.url()).searchParams.get("example"), id);
+      checkRenderer((await snapshot()).rendering);
+      assert.match(await page.locator("#sketch-source-link").getAttribute("href"),
         /\/site\/playground-r3f\/example-ports\.js$/);
-      assert.match(await gallery.getByRole("link", { name: "View component source" }).getAttribute("href"),
+      assert.match(await page.locator("#component-source-link").getAttribute("href"),
         /\/site\/playground-r3f\/components\/column-field\.jsx$/);
-      assert.equal(new URL(await gallery.getByRole("link", { name: "Open in Playground" })
-        .evaluate(link => link.href)).searchParams.get("example"), id);
     }
-    await gallery.close();
 
     const initial = await load(exampleUrl(stockId));
     checkRenderer(initial.rendering);
-    assert.deepEqual(galleryBackends, Array(2).fill(initial.rendering.backend));
     const original = initial.fields.Columns;
     assert.equal(original.count, 50000);
     assert.equal(original.capacity, 65536);
@@ -329,7 +315,7 @@ render(o0);`);
     assert.deepEqual(returned.passes.map(passes => passes.length), [1, 0, 0, 0]);
 
     console.log(JSON.stringify({ score: "Column Field Rehearsal", browser: browser.version(),
-      rendering: initial.rendering, galleryBackends, stock: { wide: wide.camera, orbit, minimum: minimum.count },
+      rendering: initial.rendering, stock: { wide: wide.camera, orbit, minimum: minimum.count },
       independent: [replay.fields.Ridge.count, replay.fields.Towers.count],
       validHydraPixels: true, failedSampleRetained: true, lateCueRetired: true, legacyLinksChecked: true,
       mountedColorCleared: true, editedDefaultReplayRetained: true }));

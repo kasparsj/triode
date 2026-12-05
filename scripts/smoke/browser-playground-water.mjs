@@ -12,8 +12,22 @@ const base =
 const formula = "0.35 * Math.sin(i / 5 + (t + i) / 7)";
 const revisedFormula = formula.replace("i / 5", "i / 9");
 const preset = "dynamic-water-geometry-jsx";
+const backends = process.argv.includes("--force-webgl2")
+  ? ["webgl2"]
+  : ["webgpu", "webgl2"];
 await mkdir(directory, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({
+  channel: "chrome",
+  ...(backends.includes("webgpu") &&
+    process.platform === "linux" && {
+      args: [
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--disable-vulkan-surface",
+      ],
+    }),
+});
 
 async function rehearse(backend) {
   const page = await browser.newPage({
@@ -51,7 +65,12 @@ async function rehearse(backend) {
         return original.call(this, type, listener, options);
       };
     }
-    window.observeTriodePlayground = (runtime, host) => {
+    window.observeTriodePlayground = (
+      runtime,
+      host,
+      _getLoop,
+      { DataUtils },
+    ) => {
       const tick = runtime.tick.bind(runtime);
       let watchPublication = false;
       runtime.tick = (delta) => tick(watchPublication ? delta : 0);
@@ -97,7 +116,7 @@ async function rehearse(backend) {
         };
         watchPublication = true;
       };
-      window.waterSample = (frames, capture) => {
+      window.waterSample = async (frames, capture) => {
         for (let n = 0; n < frames; n++) tick(1000 / 60);
         tick(0);
         const output = runtime.o[0];
@@ -106,10 +125,25 @@ async function rehearse(backend) {
         const mesh = pass?.scene?.children.find((object) => object.isMesh);
         let image;
         if (capture) {
+          // A headless WebGPU swapchain may already have released its canvas image.
+          const target = output.history.read;
+          const { width, height } = target;
+          const data = await runtime.renderer.readRenderTargetPixelsAsync(
+            target,
+            0,
+            0,
+            width,
+            height,
+          );
           const canvas = document.createElement("canvas");
-          canvas.width = runtime.canvas.width;
-          canvas.height = runtime.canvas.height;
-          canvas.getContext("2d").drawImage(runtime.canvas, 0, 0);
+          canvas.width = width;
+          canvas.height = height;
+          const context = canvas.getContext("2d");
+          const pixels = context.createImageData(width, height);
+          for (let i = 0; i < pixels.data.length; i++) {
+            pixels.data[i] = 255 * DataUtils.fromHalfFloat(data[i]);
+          }
+          context.putImageData(pixels, 0, 0);
           image = canvas.toDataURL("image/png").split(",")[1];
         }
         return {
@@ -313,11 +347,20 @@ async function rehearse(backend) {
     const accepted = await sample("late-rule-published");
     retained(navigated, accepted);
     assert.notDeepEqual(accepted.heights, navigated.heights);
+    await page.locator("#inspect-output").selectOption("o0");
+    const jump = page.locator("#jump-to-cue");
+    assert.equal(await jump.isEnabled(), true);
     const recovered = await sample("late-failure-recovered", 12, true);
     await wait(null, "Deformation: Expected a finite height at vertex 16383");
     expectWave(recovered, 9);
     assert.deepEqual(recovered.listeners, navigated.listeners);
     assert.deepEqual(recovered.position, navigated.position);
+    assert.equal(await jump.isDisabled(), true);
+    assert.match(
+      await page.locator("#inspection-status").textContent(),
+      /producing cue unavailable/i,
+    );
+    await page.locator("#return-authored-output").click();
     await walkAndTurn("after-recovery", initial.liveParams.movement);
 
     await run(revised.replace("render(o0);", "render(o1);"), "render(o1);");
@@ -551,7 +594,7 @@ async function rehearse(backend) {
 }
 
 try {
-  for (const backend of ["webgpu", "webgl2"]) await rehearse(backend);
+  for (const backend of backends) await rehearse(backend);
 } finally {
   await browser.close();
 }
