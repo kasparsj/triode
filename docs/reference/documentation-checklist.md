@@ -10,7 +10,6 @@ Use this checklist before merging documentation updates.
 
 ## Structure and discoverability
 
-- Add or update entries in the docs IA when introducing new topics.
 - Link new guides from at least one index page (`docs/index.md`, `docs/reference/index.md`, or section index).
 - Ensure new pages have clear "next step" links.
 
@@ -20,7 +19,6 @@ Use this checklist before merging documentation updates.
 - Run `npm run docs:verify-sync`.
 - Run `npm run docs:verify-coverage`.
 - Run `npm run docs:check-links`.
-- Run `npm run site:build`.
 
 ## Snippets
 
@@ -32,4 +30,4 @@ Use this checklist before merging documentation updates.
 
 - Add changelog notes for user-visible docs changes when relevant.
 - If API behavior changed, update both conceptual guides and reference pages.
-- Verify docs versioning and landing links still route correctly after site build.
+- Check links from the documentation index to any new or moved pages.

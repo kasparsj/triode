@@ -4,12 +4,11 @@ Use this page to discover runnable examples and recipe-oriented entry points.
 
 ## Main gallery
 
-- Local build output path: `site-dist/index.html` (after `npm run site:build`)
 - Published examples gallery: <https://triode.live/>
 
 ## Reproduce a Playground example
 
-Open a maintained sketch from the homepage to run its preset in the Playground. Use **Copy source** to reuse the current editor buffer or **Copy Link** to share the source and its parameter values. The [Playground component reference](./playground-components.md) describes the JSX components you can use in your own cues.
+Open a maintained sketch from the homepage to run its preset in the Playground. Use **Copy source** to reuse the current editor buffer or **Copy Link** to share the source and its parameter values. The [Playground component reference](https://triode.live/docs/reference/playground-components.html) describes the JSX components you can use in your own cues.
 
 ## Archived imperative examples
 

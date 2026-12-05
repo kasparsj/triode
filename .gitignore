@@ -53,7 +53,6 @@ typings/
 
 # Output of 'npm pack'
 *.tgz
-site-dist/
 
 # Yarn Integrity file
 .yarn-integrity

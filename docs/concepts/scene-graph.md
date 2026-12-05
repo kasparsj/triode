@@ -1,6 +1,6 @@
 # Scene Graph Guide
 
-The [Playground](../playground.md) accepts JSX scene graphs. Nest geometry and material under a mesh, and group objects under a `<group>` when they share transforms.
+The [Playground](https://triode.live/docs/playground.html) accepts JSX scene graphs. Nest geometry and material under a mesh, and group objects under a `<group>` when they share transforms.
 
 ```jsx
 osc(8, 0.1, 0.8).out(o1);

@@ -25,17 +25,11 @@ triode is a Three.js-powered runtime for Hydra-style live coding. The Playground
 
 ## Project Site
 
+This repository contains the engine, library documentation, and source examples. The site and Playground are developed separately.
+
 - [Project site](https://triode.live/)
 - [Interactive playground](https://triode.live/playground/index.html)
 - [Latest documentation](https://triode.live/docs/latest/). Versioned docs are published under `/docs/vX.Y.Z/`.
-- Local site build output: `site-dist/`
-- Local builds use the bundled d8a4d2c archive for original sketches and rollback. Its path and SHA-256 are in the [Playground guide](./docs/playground.md).
-
-```bash
-npm run build
-npm run site:build
-npm run site:build:versioned
-```
 
 ## Quickstart
 
@@ -55,7 +49,7 @@ render(o0);
 
 `TriodeMaterial` maps the animated Hydra pattern onto the cube. Drag the canvas to orbit it.
 
-For more on JSX scenes and live texture routing, see the [Playground guide](./docs/playground.md), [component reference](./docs/reference/playground-components.md), and [examples index](./docs/reference/examples-index.md).
+For more on JSX scenes and live texture routing, see the [Playground guide](https://triode.live/docs/playground.html), [component reference](https://triode.live/docs/reference/playground-components.html), and [examples index](./docs/reference/examples-index.md).
 
 ### Browser embedding
 
@@ -105,7 +99,6 @@ npm run lint
 npm run typecheck
 npx playwright install chromium firefox
 npm run test:smoke:browser
-npm run site:build
 ```
 
 ## Tests

@@ -60,7 +60,7 @@ H.render(H.o0);
 
 Use the interactive playground for fast recipe edits and sharable links:
 
-- [Playground Guide](../playground.md)
+- [Playground Guide](https://triode.live/docs/playground.html)
 - Published page: `https://triode.live/playground/index.html`
 
 ## Rehearse mesh motion

@@ -8,7 +8,7 @@ triode API docs are split into generated signatures and practical reference guid
 - [Core Materials](./materials.md)
 - [Parameter Reference](../reference/parameter-reference.md)
 - [Semantic Clarifications](../reference/semantic-clarifications.md)
-- [Playground Component Reference](../reference/playground-components.md)
+- [Playground Component Reference](https://triode.live/docs/reference/playground-components.html)
 
 ## API shape
 

@@ -19,8 +19,6 @@
 - The Examples gallery labels Three.js adaptations on their cards and shows the upstream credits, source, and MIT license in the viewer.
 - One TSL rendering pipeline through Three.js WebGPURenderer, with automatic WebGL 2 fallback and a renderer-independent `triode/graph` entry point.
 - A checked local build route for the pinned final GLSL JSX Playground, including original shader source and share parameters.
-- GitHub Pages site build pipeline (`npm run site:build`) that generates docs and runnable example pages from repository sources.
-- GitHub Pages deployment workflow (`.github/workflows/pages.yml`) for automatic publishing on `main`.
 - Cross-browser smoke tests (`npm run test:smoke:browser`) using Playwright Chromium and Firefox against `examples/quickstart.html`.
 - Non-global 3D browser smoke test (`npm run test:smoke:browser:non-global`) to guard against implicit global coupling regressions.
 - Regression smoke test (`npm run test:smoke:regression`) for runtime bug fixes in 3D helpers and media utilities.
@@ -34,12 +32,13 @@
   - `npm run format:check`
 
 ### Changed
+- The site and Playground moved to a separate repository. The public engine keeps the library, documentation, and source examples.
 - Points Waves and Terrain Displacement use reusable Playground components, with the sketch keeping control of texture routing and camera setup.
 - Instanced Columns uses a reusable JSX column field with grouped layout and height controls. The Column Field Rehearsal shows two fields with independent controls.
 - Dots Noise, Color Smear, Dense White Dots, Single Dot, and Scrolling Dots Storm use shorter `draw("dots", …)` cues in the Playground.
 - Textured Box is the default Playground sketch and replaces Hydra texture and JSX cube and Box over Yellow. The [Common Recipes](docs/recipes/common-recipes.md#layer-the-textured-box-over-yellow-noise) show how to layer the cube over yellow noise.
 - Seven Playground presets use shorter `trail()` cues with their existing fade and Trail controls. The Playground Guide shows how to open and close Shared Ring while keeping the same markers.
-- The JSX Playground uses `PointField`, `Path`, and `Segments` for drawing. Use `samples()` to share ordered positions and colors between a path and its markers. Inline `TriodeGrid` sketches require migration. See [Drawing in the Playground Guide](docs/playground.md#drawing).
+- The JSX Playground uses `PointField`, `Path`, and `Segments` for drawing. Use `samples()` to share ordered positions and colors between a path and its markers. Inline `TriodeGrid` sketches require migration. See [Drawing in the Playground Guide](https://triode.live/docs/playground.html#drawing).
 - Initialize library clients with `await Triode.create(options)`. The `rendering` property reports the actual backend and adapter.
 - Define custom transforms with `setFunction({ name, type, inputs, node })`. Raw GLSL and composer effects run in the archived editor. WebGL 1, shader precision options, and the GLSL registry package entry were removed.
 - Redesigned the Triode site, docs, Examples, and JSX Playground with persistent themes and a live example viewer.

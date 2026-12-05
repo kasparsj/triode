@@ -24,7 +24,7 @@ Open Textured Box to see the shader on a rotating mesh and change its parameters
 
 [Open in Playground](https://triode.live/playground/index.html?example=textured-box-jsx)
 
-Read the [Playground guide](../playground.md) for cue shortcuts and how to share a sketch.
+Read the [Playground guide](https://triode.live/docs/playground.html) for cue shortcuts and how to share a sketch.
 
 ## Next
 

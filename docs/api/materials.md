@@ -1,6 +1,6 @@
 # Core Materials
 
-Triode materials connect Hydra signals and output textures to Three.js meshes. The JSX bindings are available inside a [Playground scene](../reference/playground-components.md#renderscene).
+Triode materials connect Hydra signals and output textures to Three.js meshes. The JSX bindings are available inside a [Playground scene](https://triode.live/docs/reference/playground-components.html#renderscene).
 
 ## TriodeMaterial
 
@@ -29,7 +29,7 @@ renderScene(
 render(o0);
 ```
 
-[Textured Box](https://triode.live/playground/index.html?example=textured-box-jsx) adds a rotating mesh and live material inputs. [Scene Texture Bridge](https://triode.live/playground/index.html?example=scene-texture-bridge-jsx) samples an output with `mipmappedSource`. The [material factory](../../src/tsl/scene-material.js) compiles the signal, and the [scene host](../../site/playground-r3f/scene-host.jsx) binds it to the cue.
+[Textured Box](https://triode.live/playground/index.html?example=textured-box-jsx) adds a rotating mesh and live material inputs. [Scene Texture Bridge](https://triode.live/playground/index.html?example=scene-texture-bridge-jsx) samples an output with `mipmappedSource`. The [material factory](../../src/tsl/scene-material.js) compiles the signal for the Playground scene.
 
 ## DisplacedMaterial
 
@@ -43,4 +43,4 @@ Attach `<DisplacedMaterial>` inside a mesh with position, normal, and UV attribu
 | `wireframe`   | Draw edges when true. Defaults to false.                                       |
 | `flatShading` | Light each face separately when true. Defaults to false.                       |
 
-Height and paint follow the source filtering. Render-target UVs flip vertically. Live texture updates and uniform changes take effect during drawing. Run the scene cue to change the source bindings, flags, or geometry. In [Terrain Displacement](https://triode.live/playground/index.html?example=terrain-displacement-jsx), run the Height cue alone to reshape the live mesh while its paint stays in place. See [HeightShadows](../reference/playground-components.md#heightshadows) for shadow updates.
+Height and paint follow the source filtering. Render-target UVs flip vertically. Live texture updates and uniform changes take effect during drawing. Run the scene cue to change the source bindings, flags, or geometry. In [Terrain Displacement](https://triode.live/playground/index.html?example=terrain-displacement-jsx), run the Height cue alone to reshape the live mesh while its paint stays in place. See [HeightShadows](https://triode.live/docs/reference/playground-components.html#heightshadows) for shadow updates.

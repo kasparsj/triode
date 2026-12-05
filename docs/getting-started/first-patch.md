@@ -1,6 +1,6 @@
 # First Patch: Hydra Signal and JSX
 
-Open the [Playground](../playground.md) and run this full cue with Ctrl+Shift+Enter.
+Open the [Playground](https://triode.live/docs/playground.html) and run this full cue with Ctrl+Shift+Enter.
 
 ```jsx
 osc(8, 0.1, 0.8).out(o1);

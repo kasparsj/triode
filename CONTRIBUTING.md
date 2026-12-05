@@ -17,7 +17,6 @@ npm run docs:verify-sync
 npm run docs:verify-coverage
 npm run docs:check-links
 npm run build
-npm run site:build
 npm run test:smoke
 npm run pack:check
 npx playwright install chromium firefox

@@ -1,6 +1,6 @@
 # Common Creative Recipes
 
-In the [Playground](../playground.md), select a preset and change its sliders. Some controls take effect while the cue plays. The editor marks changes that need Run.
+In the [Playground](https://triode.live/docs/playground.html), select a preset and change its sliders. Some controls take effect while the cue plays. The editor marks changes that need Run.
 
 | Preset                                                                                                           | Starting point                                                                                                                         |
 | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |

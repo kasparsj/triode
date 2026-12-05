@@ -13,5 +13,5 @@
     "types": ["node"]
   },
   "include": ["scripts/**/*.mjs", "tests/src/public-api.types.ts"],
-  "exclude": ["node_modules", "dist", "site-dist", "site"]
+  "exclude": ["node_modules", "dist"]
 }

@@ -11,7 +11,7 @@ Use these docs before shipping:
 - Parameter reference tables: [`docs/reference/parameter-reference.md`](./reference/parameter-reference.md)
 - Semantic clarifications: [`docs/reference/semantic-clarifications.md`](./reference/semantic-clarifications.md)
 - Common creative recipes: [`docs/recipes/common-recipes.md`](./recipes/common-recipes.md)
-- Playground guide: [`docs/playground.md`](./playground.md)
+- Playground guide: [Published Playground guide](https://triode.live/docs/playground.html)
 - Advanced performance notes: [`docs/performance/advanced-performance.md`](./performance/advanced-performance.md)
 - Hydra compatibility + architecture differences: [`docs/upstream-differences.md`](./upstream-differences.md)
 - Production checklist: [`docs/production-checklist.md`](./production-checklist.md)

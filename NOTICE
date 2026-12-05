@@ -27,12 +27,3 @@ Significant upstream-derived components (modified/adapted)
 - `src/lib/mouse.js`, `src/lib/easing-functions.js`, `src/lib/screenmedia.js`, `src/lib/webcam.js` (upstream-origin files retained with minimal or no changes)
 
 Further audit detail is tracked in `docs/compliance/agpl_audit.md`.
-
-Three.js r157 Playground ports
------------------------------
-The presets in `site/playground-r3f/threejs/` adapt examples and shader
-logic from Three.js r157, copyright © 2010-2023 three.js authors, under
-the MIT License. See `site/static/licenses/threejs-r157.txt`.
-
-Dynamic Instancing and Dynamic Water Geometry load the r157 Suzanne
-geometry and water texture from the upstream revision at runtime.
