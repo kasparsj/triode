@@ -27,7 +27,7 @@ solid(0.15, 0.25, 0.5).out(o1);
 src(o1).layer(src(o2)).blend(src(o0), 0.15).out(o0);
 render(o0);
 
-const original = `const cube = React.createRef();
+const original = `const cube = ref();
 function Spin() {
   useFrame((_, dt) => {
     if (cube.current) cube.current.rotation.y += 0.8 * dt;

@@ -12,14 +12,13 @@ export const afterimage = {
   ],
   code: `
 // Three.js r157 · webgl_postprocessing_afterimage and AfterimageShader
-const cube = React.createRef();
 renderScene(
   <>
-    <mesh ref={cube}>
+    <mesh name="cube">
       <boxGeometry args={[1.5, 1.5, 1.5, 2, 2, 2]} />
       <nodeMaterial fragmentNode={TSL.vec4(TSL.normalView.mul(0.5).add(0.5), 1)} />
     </mesh>
-    <Spin target={cube} x={0.3} y={0.6} />
+    <Spin target="cube" x={0.3} y={0.6} />
   </>,
   o0,
   { cameraPosition: [0, 0, 4], fov: 70, clearAlpha: 1 },

@@ -232,16 +232,16 @@ render(o0);`);
     assert.ok(actual.every((value, index) => Math.abs(value - expected[index]) < 1e-12));
   };
   const changes = [];
-  const assertContinuity = (before, after) => {
+  const assertContinuity = (before, after, refBound) => {
     assert.equal(after.mesh, baseline.mesh);
     assert.equal(after.camera, baseline.camera);
     samePose(after.pose, baseline.pose);
     assert.deepEqual(after.textureIds, baseline.textureIds);
     assert.ok(after.rotation > before.rotation, "the live cube advances");
     assert.equal(after.callbacks, 1);
-    assert.equal(after.refBound, true);
+    assert.equal(after.refBound, refBound);
   };
-  async function run(label, source, expected, rejected) {
+  async function run(label, source, expected, rejected, refBound = true) {
     const before = await get();
     await page.evaluate(() => window.recordTriodePreview());
     await editor.fill(source);
@@ -251,7 +251,7 @@ render(o0);`);
     await page.waitForFunction((frame) => window.inspectTriodePreview().frame > frame + 3, statusFrame);
     const after = await get();
     const frames = await page.evaluate(() => window.readTriodePreview());
-    assertContinuity(before, after);
+    assertContinuity(before, after, refBound);
     if (rejected) assert.equal(after.commit, before.commit);
     else assert.ok(after.commit > before.commit);
     changes.push({ label, before, after, frames });
@@ -281,9 +281,9 @@ render(o0);`);
   assert.ok(aborted.rotation > prior.rotation);
   assert.deepEqual(aborted.scenePixel, prior.scenePixel);
 
-  const material = original.replace(starterMaterial,
+  const material = original.replace("React.createRef()", "ref()").replace(starterMaterial,
     "<TriodeMaterial signal={solid(0.9, 0.05, 0.02)} />");
-  const edited = await run("Material edit", material, "Scene committed", false);
+  const edited = await run("Material and ref shorthand edit", material, "Scene committed", false);
   assert.ok(edited.after.scenePixel[0] > edited.after.scenePixel[2], "edited material reaches the GPU");
 
   const rate = await run("Spin-rate edit", material.replace("y={0.8}", "y={1.6}"), "Scene committed", false);
@@ -296,6 +296,24 @@ render(o0);`);
   const elapsed = commits.at(-1).time - commits[0].time;
   assert.ok(elapsed > 0);
   assert.ok(Math.abs((commits.at(-1).rotation - commits[0].rotation) / elapsed - 1.6) < 1e-6);
+
+  const named = material.replace("const cube = ref();\n", "")
+    .replace("ref={cube}", 'name="cube"')
+    .replace("target={cube}", 'target="cube"');
+  const nameEdit = await run("Named Spin edit", named, "Scene committed", false, false);
+  const firstNamedFrame = nameEdit.frames.findIndex((frame) => frame.commit === nameEdit.after.commit);
+  assert.ok(firstNamedFrame > 0);
+  const [beforeNamed, afterNamed] = nameEdit.frames.slice(firstNamedFrame - 1, firstNamedFrame + 1);
+  assert.ok(Math.abs(afterNamed.rotation - beforeNamed.rotation
+    - 1.6 * (afterNamed.time - beforeNamed.time)) < 1e-6, "named Spin keeps the accumulated phase");
+  await run("Spin target in another output",
+    'renderScene(<mesh name="elsewhere" />, o3);\n' + named.replace('target="cube"', 'target="elsewhere"'),
+    'Spin target not found: "elsewhere"', true, false);
+  await run("Duplicate Spin target", named.replace("<ambientLight", '<ambientLight name="cube"'),
+    'Spin target name is ambiguous: "cube"', true, false);
+  await run("Empty Spin target", named.replace('target="cube"', 'target=""'),
+    "Spin target name must be non-empty", true, false);
+
   const ranges = [];
   async function rangeRun(label, source, from, to, action, expected, shouldCommit) {
     const before = await get();

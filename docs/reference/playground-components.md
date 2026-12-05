@@ -8,6 +8,10 @@ Use these JSX bindings inside a Triode Playground cue. The editor provides `Reac
 
 `renderScene(tree, output = o0, options = {})` publishes a JSX scene to a Triode output. Use `render(output)` to display it, or sample it with `src(output)`. Each scene follows the Playground clock and renderer. Run the cue to apply scene or camera setup changes. See the [Playground guide](../playground.md) for the camera, shadow, and static-scene options.
 
+### ref
+
+Use `const box = ref()` in a cue to create a React ref. Pass it to a JSX object with `<mesh ref={box}>`. Once the object mounts, `box.current` holds the Three.js mesh. Pass the same ref to a helper such as `<Spin target={box} y={0.8} />`, or read it in `useFrame`. The Playground's `ref()` is shorthand for `React.createRef()`.
+
 ### useFrame
 
 Call `useFrame((state, delta, frame) => { … })` inside a JSX component. `delta` is in seconds. Use `state.clock.elapsedTime` for elapsed time and `state.camera` for the scene camera. The callback also runs during a trial draw, so it should keep changes local to the scene and allow for the third argument to be undefined. Once the scene is published, the callback runs while its cue is active. [Points Waves](https://triode.live/playground/index.html?example=points-waves-jsx) uses the hook to advance a wave uniform.
@@ -90,11 +94,11 @@ The component controls default to `count: 50000`, `width: 0.02`, `depth: 0.02`, 
 
 ### Spin
 
-`<Spin target={ref} x={0} y={0} z={0} />` adds rotation to the object at a React ref. Each axis is a rate in radians per second. Each accepts a number or a getter called on every frame. [Textured Box](https://triode.live/playground/index.html?example=textured-box-jsx) shows how to bind two rates to sliders.
+`<Spin target="box" y={0.8} />` rotates an object with `name="box"` in the same scene. Use a unique, non-empty name. A cue with a missing or duplicate target keeps the last working scene running and reports an error. If you already have a React ref, pass it with `target={box}`. The `x`, `y`, and `z` rates default to zero and accept numbers or getters in radians per second. [Textured Box](https://triode.live/playground/index.html?example=textured-box-jsx) binds two rates to sliders.
 
 ### Motion
 
-`<Motion spinX={0} spinY={0} rotationX={0} scale={1}>…</Motion>` animates a group. Spin rates are in radians per second. `rotationX` adds an angle in radians to the accumulated X spin. `scale` sets uniform scale. Each value accepts a number or a function of elapsed time. Supply an optional `name` for the group. A compatible edit to a unique top-level Motion with one matching child can preserve its accumulated spin. Try the live spin and scale controls in [Torus Pulse](https://triode.live/playground/index.html?example=torus-pulse-jsx).
+`<Motion spinY={0.8}>…</Motion>` wraps its children in a group and spins them without a ref. `spinX` and `spinY` are rates in radians per second. `rotationX` adds an angle in radians to the accumulated X spin. `scale` sets uniform scale. Each value accepts a number or a function of elapsed time. Supply an optional `name` for the group. A compatible edit to a unique top-level Motion with one matching child can preserve its accumulated spin. Try the live spin and scale controls in [Torus Pulse](https://triode.live/playground/index.html?example=torus-pulse-jsx).
 
 ### PointerFollow
 
