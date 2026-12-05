@@ -501,7 +501,7 @@ function installPlaygroundCapture({ fixedTrail = false, observeHostedParameters 
       };
     }
 
-    window.capturePresetVisibility = (trackMotion) => {
+    window.capturePresetVisibility = ({ trackMotion, sampleCount }) => {
       const draw = presentation.draw;
       const samples = window.presetVisibilitySamples = [];
       let frames = 0;
@@ -515,7 +515,7 @@ function installPlaygroundCapture({ fixedTrail = false, observeHostedParameters 
         if (checkPalette) sample.palette = measurePalette(pixels);
         samples.push(sample);
         if (trackMotion) previousPixels = pixels;
-        if (samples.length === 3) {
+        if (samples.length === sampleCount) {
           if (checkPalette) paletteReference ??= pixels;
           presentation.draw = draw;
         }
@@ -585,12 +585,16 @@ const runVisibilityChecks = async (browser, baseUrl, only) => {
       return (current !== old && /^(Scene committed|Parameters applied)/.test(current))
         || Boolean(document.querySelector("#error:not([hidden])")?.textContent.trim());
     }, previous, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
+    // The thin thread can briefly turn edge-on during its loop.
+    const sampleCount = id === "line-loop-thread-jsx" ? 9 : 3;
     const checkVisibility = async (variant) => {
       assert.match(await status.textContent(), /^(Scene committed|Parameters applied)/, `${id} ${variant} cue`);
       assert.equal(await page.locator("#error:not([hidden])").count(), 0, "Playground error panel is open");
-      await page.evaluate((trackMotion) => window.capturePresetVisibility(trackMotion), minMotion !== undefined);
-      await page.waitForFunction(() => window.presetVisibilitySamples?.length === 3,
-        null, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
+      await page.evaluate((options) => window.capturePresetVisibility(options), {
+        trackMotion: minMotion !== undefined, sampleCount,
+      });
+      await page.waitForFunction((count) => window.presetVisibilitySamples?.length === count,
+        sampleCount, { timeout: PAGE_TIMEOUT_MS, polling: 100 });
       const { samples, rendering } = await page.evaluate(() => ({
         samples: window.presetVisibilitySamples, rendering: window.triodeRendering,
       }));
