@@ -1,4 +1,5 @@
 import { galleryReturn } from "./gallery-navigation.js";
+import { archiveAttributionMessage, canonicalAppUrl, createRendererBridge } from "./phase-two-bridge.js";
 
 const stage = document.querySelector(".sketch-stage");
 const still = stage.querySelector("img");
@@ -8,14 +9,41 @@ const original = document.querySelector("#archive-original");
 const gallery = document.querySelector("#archive-gallery");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const startupTimeout = 8000;
+let frame;
+let checkTimer;
 
 const galleryTarget = galleryReturn(gallery.href, new URLSearchParams(location.search)).href;
 const nav = document.querySelector('.nav a[href="../../index.html"]');
 if (nav) nav.href = galleryTarget;
 gallery.href = galleryTarget;
-
-let frame;
-let checkTimer;
+let linkFocus;
+const bridge = createRendererBridge({ restoreFocus: () => linkFocus?.focus() });
+const appUrl = canonicalAppUrl();
+if (bridge) {
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[href]");
+    if (!link || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    linkFocus = link;
+    bridge.openLink(new URL(link.href));
+  });
+  window.addEventListener("message", (event) => {
+    if (event.origin === location.origin && event.source === frame?.contentWindow &&
+      event.data?.type === archiveAttributionMessage && typeof event.data.href === "string") {
+      bridge.showAttribution(event.data.href);
+    }
+  });
+} else if (appUrl) {
+  const browse = new URL(galleryTarget);
+  gallery.href = new URL(browse.pathname + browse.search, appUrl).href;
+  if (nav) nav.href = gallery.href;
+  const openApp = document.createElement("a");
+  openApp.className = "gallery-secondary";
+  openApp.textContent = "Open in Triode";
+  openApp.href = appUrl.href;
+  gallery.after(openApp);
+}
 
 function showState(state, message, button) {
   stage.dataset.previewState = state;

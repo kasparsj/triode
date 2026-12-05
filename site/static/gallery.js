@@ -42,7 +42,7 @@ function filterCards() {
   const reference = browseReference();
   let matches = 0;
   for (const card of cards) {
-    const haystack = card.textContent.toLowerCase();
+    const haystack = card.firstElementChild.textContent.toLowerCase();
     const matchesFilter = technique === "Archive"
       ? card.hasAttribute("data-archive-only")
       : !technique || card.dataset.technique === technique;

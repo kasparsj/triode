@@ -6,8 +6,7 @@ import { spawnSync } from "node:child_process";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..", "..");
-const outDir = path.join(rootDir, "site-dist");
-const tempDir = path.join(rootDir, ".site-dist-tmp");
+const defaultOutput = path.join(rootDir, "site-dist");
 
 const readJsonIfExists = async (relativePath) => {
   try {
@@ -18,7 +17,7 @@ const readJsonIfExists = async (relativePath) => {
   }
 };
 
-const runBuildSite = () => {
+const runBuildSite = (tempDir, includeGlsl) => {
   const result = spawnSync(
     process.execPath,
     ["./scripts/site/build-site.mjs"],
@@ -27,6 +26,7 @@ const runBuildSite = () => {
       env: {
         ...process.env,
         SITE_OUT_DIR: tempDir,
+        TRIODE_GLSL_ARCHIVE_DIR: includeGlsl ? process.env.TRIODE_GLSL_ARCHIVE_DIR : "",
       },
       stdio: "inherit",
     },
@@ -44,7 +44,7 @@ const copyDir = async (from, to) => {
   await fs.cp(from, to, { recursive: true });
 };
 
-const main = async () => {
+export async function buildVersionedSite(outDir = defaultOutput, { includeGlsl = true } = {}) {
   const pkg = await readJsonIfExists("package.json");
   if (!pkg || !pkg.version) {
     throw new Error(
@@ -63,38 +63,42 @@ const main = async () => {
   const versions = Array.from(
     new Set([...defaultVersions, ...configuredVersions]),
   );
-
-  await fs.rm(tempDir, { recursive: true, force: true });
-  runBuildSite();
-
-  await fs.rm(outDir, { recursive: true, force: true });
-  await copyDir(tempDir, outDir);
-
-  for (let index = 0; index < versions.length; index += 1) {
-    const version = versions[index];
-    const versionPath = path.join(outDir, "docs", version);
-    await fs.rm(versionPath, { recursive: true, force: true });
-    await copyDir(tempDir, versionPath);
+  if (versions.some((version) => !/^[\w.-]+$/.test(version) || version === "." || version === "..")) {
+    throw new Error("Invalid generated version path");
   }
 
-  await fs.writeFile(
-    path.join(outDir, "docs", "versions.json"),
-    `${JSON.stringify(
-      {
-        latest: "latest",
-        versions,
-        generatedAt: new Date().toISOString(),
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
-  );
+  await fs.mkdir(path.dirname(outDir), { recursive: true });
+  const tempDir = await fs.mkdtemp(path.join(path.dirname(outDir), ".site-dist-tmp-"));
+  try {
+    runBuildSite(tempDir, includeGlsl);
+    if (outDir === defaultOutput) await fs.rm(outDir, { recursive: true, force: true });
+    else await fs.mkdir(outDir);
+    await copyDir(tempDir, outDir);
 
-  await fs.rm(tempDir, { recursive: true, force: true });
+    for (const version of versions) {
+      const versionPath = path.join(outDir, "docs", version);
+      await copyDir(tempDir, versionPath);
+    }
+
+    await fs.writeFile(
+      path.join(outDir, "docs", "versions.json"),
+      `${JSON.stringify(
+        {
+          latest: "latest",
+          versions,
+          generatedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
 
   console.log(`Versioned site generated at ${outDir}`);
   console.log(`Versions: ${versions.join(", ")}`);
-};
+}
 
-await main();
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) await buildVersionedSite();

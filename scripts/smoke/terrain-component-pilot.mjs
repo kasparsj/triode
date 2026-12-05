@@ -97,7 +97,7 @@ function installTerrainProbe() {
 export async function checkTerrainComponentPilot(
   browser,
   baseUrl,
-  { selectedBackend, checkRenderer, waitForCueStatus, runCueBlock },
+  { selectedBackend, checkRenderer, waitForCueStatus, runCueBlock, splitSite },
 ) {
   const context = await browser.newContext({
     viewport: { width: 1260, height: 900 },
@@ -106,18 +106,35 @@ export async function checkTerrainComponentPilot(
     const evidence = process.env.TRIODE_REHEARSAL_OUTPUT;
     if (evidence) await mkdir(evidence, { recursive: true });
     await context.addInitScript(installTerrainProbe);
-    const page = await context.newPage();
-    const galleryUrl = selectedBackend(new URL("/", baseUrl));
-    assert.equal((await page.goto(galleryUrl.href)).status(), 200);
-    await page.getByRole("link", { name: title, exact: true }).click();
+    if (splitSite) {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseUrl });
+      await context.route("**/*", (route) => {
+        const { origin } = new URL(route.request().url());
+        return [baseUrl, splitSite.rendererOrigin].includes(origin) ? route.continue() : route.abort();
+      });
+    }
+    const tab = await context.newPage();
+    const activeRenderer = async (tab) => {
+      if (!splitSite) return tab;
+      const element = await tab.locator("#app-main iframe").elementHandle();
+      const frame = await element.contentFrame();
+      assert(frame, "Expected the mounted renderer");
+      await frame.waitForURL((url) => url.origin === splitSite.rendererOrigin);
+      return frame;
+    };
+    const controls = splitSite ? tab.frameLocator("#app-main iframe") : tab;
+    const galleryUrl = selectedBackend(new URL(splitSite?.galleryPath ?? "/", baseUrl));
+    assert.equal((await tab.goto(galleryUrl.href)).status(), 200);
+    await tab.getByRole("link", { name: title, exact: true }).click();
+    let page = await activeRenderer(tab);
     await waitForCueStatus(page, "");
-    assert.equal(new URL(page.url()).searchParams.get("example"), example);
-    assert.match(await page.locator("#sketch-source-link").getAttribute("href"),
+    assert.equal(new URL(tab.url()).searchParams.get("example"), example);
+    assert.match(await controls.locator("#sketch-source-link").getAttribute("href"),
       /\/site\/playground-r3f\/components\/terrain-surface\.jsx$/);
-    assert.match(await page.locator("#component-guide-link").getAttribute("href"), /#terrain-component-pilot$/);
-    const status = page.locator("#status");
-    const editor = page.getByLabel("Scene cue");
-    const row = (name, control) => page.locator(`[data-component="${name}"] [data-control="${control}"]`);
+    assert.match(await controls.locator("#component-guide-link").getAttribute("href"), /#terrain-component-pilot$/);
+    const status = controls.locator("#status");
+    const editor = controls.getByLabel("Scene cue");
+    const row = (name, control) => controls.locator(`[data-component="${name}"] [data-control="${control}"]`);
     const value = (name, control) => row(name, control).getByRole("spinbutton");
     const snapshot = () => page.evaluate(() => window.terrainPilot.snapshot());
     const remember = (slot) => page.evaluate((slot) => window.terrainPilot.remember(slot), slot);
@@ -138,10 +155,10 @@ export async function checkTerrainComponentPilot(
       await waitForCueStatus(page, previous);
       return snapshot();
     };
-    const outputPicker = page.locator("#inspect-output");
+    const outputPicker = controls.locator("#inspect-output");
     const outputOptions = () => outputPicker.locator("option").evaluateAll((options) => options.map(({ value }) => value));
-    const jump = page.locator("#jump-to-cue");
-    const returnToAuthored = page.locator("#return-authored-output");
+    const jump = controls.locator("#jump-to-cue");
+    const returnToAuthored = controls.locator("#return-authored-output");
     const presentation = () =>
       page.evaluate(() => window.terrainPilot.presentation());
     const waitForDisplay = (display) =>
@@ -164,9 +181,9 @@ export async function checkTerrainComponentPilot(
       );
       assert.deepEqual(await presentation(), { ...before, presented: "o2" });
       assert.deepEqual(await snapshot(), installed);
-      if (narrow) assert.equal(await page.locator("#code-tab").getAttribute("aria-selected"), "true");
-      if (evidence && screenshot) await page.screenshot({ path: path.join(evidence, screenshot) });
-      if (narrow) await page.locator("#preview-tab").click();
+      if (narrow) assert.equal(await controls.locator("#code-tab").getAttribute("aria-selected"), "true");
+      if (evidence && screenshot) await tab.screenshot({ path: path.join(evidence, screenshot) });
+      if (narrow) await controls.locator("#preview-tab").click();
       await returnToAuthored.click();
       await waitForDisplay(before.authored);
       assert.deepEqual(await presentation(), {
@@ -185,10 +202,10 @@ export async function checkTerrainComponentPilot(
     await inspectHeightAndJump({ screenshot: "terrain-height-desktop.png" });
     await runFull();
     await inspectHeightAndJump();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator("#preview-tab").click();
+    await tab.setViewportSize({ width: 390, height: 844 });
+    await controls.locator("#preview-tab").click();
     await inspectHeightAndJump({ narrow: true, screenshot: "terrain-height-phone-viewport.png" });
-    await page.setViewportSize({ width: 1260, height: 900 });
+    await tab.setViewportSize({ width: 1260, height: 900 });
 
     await outputPicker.selectOption("o2");
     await waitForDisplay("o2");
@@ -222,7 +239,7 @@ export async function checkTerrainComponentPilot(
     );
     await runCueBlock(editor, brokenHeight, failMarker);
     await status.filter({ hasText: "Height rehearsal error" }).waitFor();
-    const error = page.locator("#error");
+    const error = controls.locator("#error");
     assert.match(await error.textContent(), /Height/);
     const expectedLine = brokenHeight
       .slice(0, brokenHeight.indexOf(failMarker))
@@ -231,7 +248,7 @@ export async function checkTerrainComponentPilot(
       await error.textContent(),
       new RegExp(`(?:Line ${expectedLine}\\b|${expectedLine}:\\d+)`, "i"),
     );
-    if (evidence) await page.screenshot({ path: path.join(evidence, "terrain-height-error.png") });
+    if (evidence) await tab.screenshot({ path: path.join(evidence, "terrain-height-error.png") });
     await afterFrames();
     assert.deepEqual(await snapshot(), beforeFailure);
     const errorFeedback = await changes(3);
@@ -240,7 +257,7 @@ export async function checkTerrainComponentPilot(
     await outputPicker.selectOption("o2");
     assert.equal(await jump.isDisabled(), true);
     assert.match(
-      await page.locator("#inspection-status").textContent(),
+      await controls.locator("#inspection-status").textContent(),
       /cue/i,
     );
     await returnToAuthored.click();
@@ -273,7 +290,7 @@ export async function checkTerrainComponentPilot(
     assert.equal(initial.display, "o3");
     assert.ok(initial.passes.every((passes) => passes.length === 1));
     for (const name of ["Ridge", "Basin"]) {
-      const group = page.locator(`[data-component="${name}"]`);
+      const group = controls.locator(`[data-component="${name}"]`);
       await group.getByRole("group", { name: "Surface" }).waitFor();
       await group.getByRole("group", { name: "Geometry" }).waitFor();
       assert.equal(await row(name, "relief").getAttribute("data-parameter-state"), "live");
@@ -372,8 +389,12 @@ export async function checkTerrainComponentPilot(
     }
 
     await editor.fill(score);
-    await page.getByRole("button", { name: "Copy Link" }).click();
-    const shared = new URL(page.url());
+    await tab.getByRole("button", { name: "Copy Link" }).click();
+    if (splitSite) await tab.locator("#app-status").filter({ hasText: "Link copied." }).waitFor();
+    const shared = new URL(splitSite
+      ? await tab.evaluate(() => navigator.clipboard.readText())
+      : tab.url());
+    assert.equal(shared.origin, baseUrl);
     assert.equal(shared.searchParams.get("code"), score);
     assert.deepEqual(JSON.parse(shared.searchParams.get("params")), {
       [liveKey("Ridge")]: 1.1,
@@ -381,8 +402,9 @@ export async function checkTerrainComponentPilot(
       [liveKey("Basin")]: 0.24,
       "component:o0:terrain-surface:Basin:subdivisions": 40,
     });
-    const reopened = await context.newPage();
-    assert.equal((await reopened.goto(shared.href)).status(), 200);
+    const shareTab = await context.newPage();
+    assert.equal((await shareTab.goto(shared.href)).status(), 200);
+    const reopened = await activeRenderer(shareTab);
     await reopened.locator("#status").filter({ hasText: "Shared sketch loaded" }).waitFor();
     assert.equal(await reopened.locator("[data-component]").count(), 0);
     const sharedEditor = reopened.getByLabel("Scene cue");
@@ -398,7 +420,7 @@ export async function checkTerrainComponentPilot(
     assert.deepEqual(replay.surfaces, extension.surfaces);
     assert.deepEqual(replay.liveParams, extension.liveParams);
     assert.ok(replay.passes.every((passes) => passes.length === 1));
-    await reopened.close();
+    await shareTab.close();
 
     // Textured Box only claims o0. A delayed feedback cue must lose its lease when this draft closes.
     const feedbackCue = "src(o3).scale";
@@ -408,19 +430,43 @@ export async function checkTerrainComponentPilot(
     await runCueBlock(editor, delayed, "await new Promise");
     await page.waitForFunction(() => typeof window.releaseTerrainCue === "function");
     await editor.fill(score);
-    page.on("dialog", (dialog) => dialog.accept());
     const previous = await status.textContent();
-    await page.locator("#example-select").selectOption("textured-box-jsx");
-    await waitForCueStatus(page, previous);
-    assert.equal(await page.locator("[data-component]").count(), 0);
+    const selector = controls.locator("#example-select");
+    if (splitSite) {
+      const confirmation = tab.getByRole("dialog", { name: "Switch sketches?" });
+      await selector.selectOption("textured-box-jsx");
+      await confirmation.getByRole("button", { name: "Cancel" }).click();
+      assert.equal(await editor.inputValue(), score);
+      assert.equal(await selector.inputValue(), example);
+      await controls.locator("#example-select:focus").waitFor();
+      await selector.selectOption("textured-box-jsx");
+      const departing = page;
+      const detached = tab.waitForEvent("framedetached", { predicate: (frame) => frame === departing });
+      await confirmation.getByRole("button", { name: "Switch", exact: true }).click();
+      await detached;
+      assert.equal(departing.isDetached(), true);
+      await tab.waitForURL((url) => url.searchParams.get("example") === "textured-box-jsx");
+      page = await activeRenderer(tab);
+      await waitForCueStatus(page, "");
+    } else {
+      tab.on("dialog", (dialog) => dialog.accept());
+      await selector.selectOption("textured-box-jsx");
+      await waitForCueStatus(page, previous);
+    }
+    assert.equal(await controls.locator("[data-component]").count(), 0);
     const switched = await snapshot();
     assert.deepEqual(switched.passes.map((passes) => passes.length), [1, 0, 0, 0]);
     assert.deepEqual(await outputOptions(), ["", "o0"]);
-    await page.evaluate(() => window.releaseTerrainCue());
-    await page.waitForFunction(() => window.terrainCueAttempted === true);
+    if (splitSite) {
+      assert.equal(await page.evaluate(() => window.terrainCueAttempted), undefined);
+    } else {
+      await page.evaluate(() => window.releaseTerrainCue());
+      await page.waitForFunction(() => window.terrainCueAttempted === true);
+    }
     await afterFrames();
     assert.deepEqual(await snapshot(), switched);
-    await page.goBack();
+    await tab.goBack();
+    page = await activeRenderer(tab);
     await status.filter({ hasText: "Shared sketch loaded" }).waitFor();
     assert.equal(await editor.inputValue(), score);
     const restored = await runFull();
@@ -428,11 +474,16 @@ export async function checkTerrainComponentPilot(
     assert.deepEqual(restored.liveParams, extension.liveParams);
 
     const renamed = await run(score.replace('name="Basin"', 'name="Shelf"'), sceneCue);
-    assert.equal(await page.locator('[data-component="Basin"]').count(), 0);
+    assert.equal(await controls.locator('[data-component="Basin"]').count(), 0);
     assert.equal(await value("Shelf", "relief").inputValue(), "0.6");
     assert.deepEqual(renamed.surfaces.Shelf, initial.surfaces.Basin);
     assert.deepEqual(renamed.surfaces.Ridge, extension.surfaces.Ridge);
     assert.deepEqual(renamed.passes.slice(1), restored.passes.slice(1));
+    if (splitSite) {
+      await tab.goForward();
+      await tab.waitForURL((url) => url.searchParams.get("example") === "textured-box-jsx");
+      await status.filter({ hasText: "Run to apply it." }).waitFor();
+    }
 
     console.log(
       JSON.stringify({
@@ -450,6 +501,7 @@ export async function checkTerrainComponentPilot(
         share: replay.liveParams,
         failuresRetained: true,
         backRestored: true,
+        ...(splitSite && { forwardRestoredForReview: true, rendererOrigin: splitSite.rendererOrigin }),
         inspectedFreshAndWholeBuffer: true,
         phoneViewportJump: true,
         authoredAllRestored: true,

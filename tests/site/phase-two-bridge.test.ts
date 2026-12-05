@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import {
+  acceptBridgeMessage,
+  postBridgeMessage,
+  unpackDraftUrl,
+  validDraft,
+  validNavigation,
+  writeDraft,
+} from "../../site/static/phase-two-bridge.js";
+
+const draft = {
+  code: "  // Preserved indentation\nsolid(0.5).out(o1);\n",
+  params: '{"unknown":false,"frequency":0,"component:output:scope:control:key":2}',
+  preset: "textured-box",
+  mode: "restart",
+  hash: "#%E2%9C%93",
+  dirty: true,
+  review: true,
+};
+const origin = "http://127.0.0.1:8082";
+const generation = "08724853-b7b3-4ba0-9e57-65beffa5df1e";
+
+describe("Phase 2 renderer bridge", () => {
+  it("preserves source, raw parameters, mode, fragment, and mount on round trip", () => {
+    const url = new URL("http://localhost:8081/triode/docs/v1.0.0/legacy-playground/playground/index.html?backend=webgl2&example=textured-box");
+    expect(validDraft(draft)).toBe(true);
+    const recovered = new URL(writeDraft(url, draft));
+    expect(recovered.pathname).toBe("/triode/docs/v1.0.0/legacy-playground/playground/index.html");
+    expect(recovered.searchParams.get("backend")).toBe("webgl2");
+    expect(recovered.searchParams.get("code")).toBe(draft.code);
+    expect(recovered.searchParams.get("params")).toBe(draft.params);
+    expect(recovered.searchParams.get("example")).toBe(draft.preset);
+    expect(recovered.searchParams.get("mode")).toBe(draft.mode);
+    expect(recovered.hash).toBe(draft.hash);
+    const updated = writeDraft(recovered, { ...draft, code: "", params: "{broken", preset: "arbitrary-catalog-id" });
+    expect(updated.searchParams.get("code")).toBe("");
+    expect(updated.searchParams.get("params")).toBe("{broken");
+    expect(updated.searchParams.get("example")).toBe("textured-box");
+  });
+
+  it("uses a bounded fragment for large drafts and preserves literal envelope-like anchors", () => {
+    const base = new URL("http://localhost:8081/triode/docs/v1.0.0/playground/index.html?example=grid-jsx");
+    const hash = "#triode-draft-v1=%7B%22literal%22%3Atrue%7D";
+    const small = writeDraft(base, { ...draft, hash });
+    expect(small.hash).toBe(hash);
+    expect(unpackDraftUrl(small)?.hash).toBe(hash);
+    const code = "// %?#&+' 🌱 λ\n".repeat(2200);
+    const large = writeDraft(base, { ...draft, code, hash });
+    expect(large.search.length).toBeLessThan(150);
+    expect(large.searchParams.has("code")).toBe(false);
+    const decoded = unpackDraftUrl(large);
+    expect(decoded?.searchParams.get("code")).toBe(code);
+    expect(decoded?.searchParams.get("params")).toBe(draft.params);
+    expect(decoded?.searchParams.get("example")).toBe("grid-jsx");
+    expect(decoded?.hash).toBe(hash);
+    large.searchParams.set("code", "conflict");
+    expect(unpackDraftUrl(large)).toBeNull();
+  });
+
+  it("accepts only the exact frame window, origin, and generation", () => {
+    let event;
+    const frame = {
+      postMessage(data, target) {
+        expect(target).toBe(origin);
+        event = { source: frame, origin, data };
+      },
+    };
+    postBridgeMessage(frame, origin, generation, { type: "draft", revision: 1, draft });
+    expect(acceptBridgeMessage(event, frame, origin, generation).draft).toEqual(draft);
+    expect(acceptBridgeMessage({ ...event, source: {} }, frame, origin, generation)).toBeNull();
+    expect(acceptBridgeMessage({ ...event, origin: "http://localhost:8082" }, frame, origin, generation)).toBeNull();
+    expect(acceptBridgeMessage(event, frame, origin, "earlier-entry")).toBeNull();
+  });
+
+  it("rejects malformed or oversized draft and navigation requests", () => {
+    expect(validDraft({ ...draft, code: "x".repeat(131073) })).toBe(false);
+    expect(validDraft({ ...draft, draftReturn: "/api/account" })).toBe(false);
+    expect(validDraft({ ...draft, review: 1 })).toBe(false);
+    expect(validNavigation({ kind: "current", preset: "grid-jsx", transfer: false })).toBe(true);
+    expect(validNavigation({ kind: "original", preset: "https://test.invalid", transfer: true })).toBe(false);
+    expect(validNavigation({ kind: "retry", account: "untrusted" })).toBe(false);
+    expect(validNavigation({ kind: "sign-in", preset: null, transfer: false })).toBe(false);
+  });
+});

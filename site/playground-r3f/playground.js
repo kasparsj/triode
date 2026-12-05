@@ -11,6 +11,9 @@ import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
 import { galleryReturn } from "../static/gallery-navigation.js";
 import {
+  canonicalAppUrl, createRendererBridge, draftKey, frameKey, packDraftUrl, reviewKey, reviewOnEntry, unpackDraftUrl,
+} from "../static/phase-two-bridge.js";
+import {
   configureMandelbrotZoom, connectMandelbrotNavigation, createMandelbrotLandmarks,
 } from "./mandelbrot-navigation.js";
 import { threejsExampleSource } from "./threejs-source.js";
@@ -120,6 +123,15 @@ const state = {
   locallyEdited: false,
   waitingForPlay: false,
 };
+const directAppUrl = canonicalAppUrl();
+const phaseTwo = directAppUrl !== null;
+const phaseTwoEntry = phaseTwo ? unpackDraftUrl(location.href) : null;
+const bridge = createRendererBridge({
+  snapshot: rendererSnapshot,
+  restoreFocus: () => (frameNavigationFocus ?? els.exampleSelect).focus({ preventScroll: true }),
+});
+let frameNavigationFocus;
+const directAppLink = phaseTwo && !bridge ? document.createElement("a") : null;
 
 const asNumber = (value) => {
   const parsed = Number.parseFloat(value);
@@ -222,7 +234,7 @@ const toParamState = (example) => {
   }, {});
 };
 
-const readUrlState = (search = window.location.search) => {
+const readUrlState = (search = phaseTwoEntry?.search ?? window.location.search) => {
   const query = new URLSearchParams(search);
   let paramOverrides = null;
 
@@ -276,7 +288,11 @@ const collectParamOverrides = () => {
 };
 
 const buildShareUrl = () => {
-  const nextUrl = new URL(window.location.href);
+  const nextUrl = phaseTwo ? unpackDraftUrl(location.href) ?? new URL(location.href) : new URL(location.href);
+  if (phaseTwo && !phaseTwoEntry) {
+    nextUrl.searchParams.delete(draftKey);
+    nextUrl.hash = "";
+  }
   const query = new URLSearchParams(nextUrl.search);
   const codeValue = els.code.value;
   const defaultCode = state.selectedExample.code.trimStart();
@@ -289,7 +305,7 @@ const buildShareUrl = () => {
     query.delete(URL_KEYS.newSketch);
     query.set(URL_KEYS.example, state.selectedExample.id);
   }
-  if (state.explicitCode || codeValue !== defaultCode) {
+  if (state.explicitCode || codeValue !== defaultCode || (phaseTwo && state.locallyEdited)) {
     query.set(URL_KEYS.code, state.rawCode ?? codeValue);
   } else {
     query.delete(URL_KEYS.code);
@@ -306,6 +322,34 @@ const buildShareUrl = () => {
   nextUrl.search = query.toString();
   return nextUrl;
 };
+
+function rendererSnapshot() {
+  if (!draftEntry) return null;
+  const url = buildShareUrl();
+  const query = url.searchParams;
+  const code = query.get(URL_KEYS.code);
+  const params = query.get(URL_KEYS.params);
+  const dirty = state.locallyEdited || code !== null || params !== null;
+  return {
+    code, params, dirty, preset: query.get(URL_KEYS.example),
+    mode: query.get("mode"), hash: url.hash,
+    review: dirty || state.reviewBeforeRun,
+  };
+}
+
+function syncDirectAppLink(url) {
+  if (!directAppLink) return;
+  directAppUrl.search = url.search;
+  directAppUrl.searchParams.delete(frameKey);
+  directAppUrl.searchParams.delete(reviewKey);
+  directAppUrl.hash = url.hash;
+  directAppLink.href = packDraftUrl(directAppUrl).href;
+}
+
+function requestFrameNavigation(target, destination) {
+  frameNavigationFocus = target;
+  bridge.navigate(destination);
+}
 
 function newDraftEntry() {
   return window.crypto.getRandomValues(new Uint32Array(4)).join("-");
@@ -385,8 +429,8 @@ function restoreDraft() {
       // The URL remains the authoritative share format.
     }
   }
-  let url = new URL(location.href);
-  let reviewBeforeRun = history.state?.[DRAFT_REVIEW] === true;
+  let url = phaseTwoEntry ?? new URL(location.href);
+  let reviewBeforeRun = history.state?.[DRAFT_REVIEW] === true || (phaseTwo && (reviewOnEntry || !phaseTwoEntry));
   if (saved) {
     try {
       const candidate = new URL(saved.href);
@@ -402,7 +446,7 @@ function restoreDraft() {
       forgetDraft();
     }
   }
-  const seed = readUrlState(url.search);
+  const seed = readUrlState((phaseTwo ? unpackDraftUrl(url) ?? url : url).search);
   loadExample(seed.exampleId, {
     ...seed,
     syncShare: false,
@@ -434,7 +478,8 @@ function hasDraftChanges() {
 function checkpointDraft() {
   if (!hasDraftChanges()) return true;
   window.clearTimeout(shareDebounceId);
-  const current = buildShareUrl();
+  const url = buildShareUrl();
+  const current = phaseTwo ? packDraftUrl(url) : url;
   rememberDraft(current, true);
   if (replaceDraftUrl(current, true)) return true;
   setShareStatus("Could not save this draft in history. Try again.", true);
@@ -470,6 +515,11 @@ function choosePreset(event) {
   const id = event.target.value;
   const previous = state.selectedExample.id;
   if (id === previous) return;
+  if (bridge) {
+    els.exampleSelect.value = previous;
+    requestFrameNavigation(els.exampleSelect, { kind: "current", preset: id || null, transfer: false });
+    return;
+  }
   const preserveDraft = hasDraftChanges();
   if (preserveDraft && !window.confirm("Switch sketches? You can return to this draft with Back.")) {
     els.exampleSelect.value = previous;
@@ -480,14 +530,19 @@ function choosePreset(event) {
 
 function resetPreset() {
   const id = state.selectedExample.id;
+  if (bridge) {
+    requestFrameNavigation(els.resetButton, { kind: "current", preset: id || null, transfer: false });
+    return;
+  }
   if (hasDraftChanges()) openPreset(id, true);
   else loadExample(id, { neutral: state.selectedExample === newSketch });
 }
 
 const syncArchiveLink = (shareUrl = buildShareUrl()) => {
+  syncDirectAppLink(shareUrl);
   archiveUrl.search = shareUrl.search;
   archiveUrl.hash = shareUrl.hash;
-  els.legacyLink.href = archiveUrl.href;
+  els.legacyLink.href = phaseTwo ? packDraftUrl(archiveUrl).href : archiveUrl.href;
   if (glslArchiveUrl && glslArchiveUrl.pathname.includes("/glsl-playground/playground/")) {
     glslArchiveUrl.search = shareUrl.search;
     glslArchiveUrl.hash = shareUrl.hash;
@@ -498,7 +553,11 @@ const syncArchiveLink = (shareUrl = buildShareUrl()) => {
 const queueShareSync = () => {
   const shareUrl = buildShareUrl();
   syncArchiveLink(shareUrl);
-  rememberDraft(shareUrl);
+  if (bridge) {
+    bridge.publish();
+    return;
+  }
+  rememberDraft(phaseTwo ? packDraftUrl(shareUrl) : shareUrl);
   window.clearTimeout(shareDebounceId);
   shareDebounceId = window.setTimeout(flushPendingDraft, 160);
 };
@@ -527,7 +586,8 @@ async function copySource() {
 }
 
 function syncGalleryLinks() {
-  const gallery = galleryReturn(new URL("../", location.href), new URLSearchParams(location.search));
+  const galleryBase = phaseTwo && !bridge ? directAppUrl : location.href;
+  const gallery = galleryReturn(new URL("../", galleryBase), new URLSearchParams(location.search));
   els.exampleDetails.href = gallery.href;
   if (els.galleryNav) els.galleryNav.href = gallery.href;
 }
@@ -794,10 +854,17 @@ const loadExample = (exampleId, options = {}) => {
     codeOverride = "",
     paramOverrides = null,
     rawParams = null,
-    reviewBeforeRun = false,
+    reviewBeforeRun: restoredReview = false,
     syncShare = true,
   } = options;
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
+  let reviewBeforeRun = restoredReview;
+  if (phaseTwo) {
+    const query = phaseTwoEntry?.searchParams ?? new URLSearchParams(location.search);
+    const startupKeys = new Set(["example", "return", "backend", "new", frameKey, reviewKey]);
+    reviewBeforeRun ||= rawParams !== null || (exampleId !== null && !requestedExample) ||
+      [...query.keys()].some((key) => !startupKeys.has(key));
+  }
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (neutral ? newSketch : hasCodeOverride ? legacyExamples[0] : defaultExample);
   // A blank draft starts a new graph. Preset switches retain the existing
@@ -863,6 +930,7 @@ const loadExample = (exampleId, options = {}) => {
   } else {
     syncArchiveLink();
   }
+  bridge?.publish();
   const runnable = editorExamples.includes(nextExample);
   const draft = hasCodeOverride || (reviewBeforeRun && runnable);
   state.waitingForPlay = runnable && !draft && reducedMotion.matches;
@@ -926,9 +994,12 @@ function updateParameterStatus() {
   parameterStatus.textContent = pending.length ? `Parameters pending. Run to apply ${pending.join(", ")}.` : "";
 }
 
-async function runSketch(gesture) {
+async function runSketch(gesture, event) {
   if (!rendererReady || state.runtime._lost) return;
   const source = els.code.value;
+  if (phaseTwo && !event?.isTrusted &&
+    (event || state.locallyEdited || state.explicitCode || state.reviewBeforeRun ||
+      !editorExamples.includes(state.selectedExample) || source !== state.selectedExample.code.trimStart())) return;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
   if (!range || !source.slice(...range).trim()) return;
   state.waitingForPlay = false;
@@ -1108,6 +1179,12 @@ compactView.addEventListener("change", () => {
 applyPanel(els.main.dataset.panel);
 
 async function initialize() {
+  if (phaseTwo) els.copyLinkButton.hidden = true;
+  if (directAppLink) {
+    directAppLink.className = "playground-quiet";
+    directAppLink.textContent = "Open in Triode";
+    els.main.prepend(directAppLink);
+  }
   els.exampleSelect.append(new Option(newSketch.label, newSketch.id));
   for (const [label, examples] of [
     ["Playground", editorExamples.filter(({ reference }) => !reference)],
@@ -1121,6 +1198,7 @@ async function initialize() {
   }
 
   listen(window, "pagehide", (event) => {
+    if (bridge) return void shutdown();
     if (state.locallyEdited || state.reviewBeforeRun) checkpointDraft();
     else flushPendingDraft();
     audioBands?.stop();
@@ -1136,15 +1214,31 @@ async function initialize() {
       els.main.focus();
       return;
     }
+    if (bridge && (link.origin !== location.origin ||
+      link.getAttribute("href") === "../assets/licenses/threejs-r157.txt")) {
+      event.preventDefault();
+      bridge.showAttribution(link.href);
+      return;
+    }
+    if (bridge && link.origin === location.origin) {
+      event.preventDefault();
+      frameNavigationFocus = link;
+      if (link === els.legacyLink) {
+        requestFrameNavigation(link, { kind: "original", preset: null, transfer: true });
+      } else {
+        bridge.openLink(new URL(link.href));
+      }
+      return;
+    }
     if (state.locallyEdited || state.reviewBeforeRun) {
       if (!checkpointDraft()) event.preventDefault();
     } else {
       flushPendingDraft();
     }
   }, { capture: true, signal: listeners.signal });
-  listen(window, "popstate", restoreHistoryEntry);
+  if (!bridge) listen(window, "popstate", restoreHistoryEntry);
   listen(els.exampleSelect, "change", choosePreset);
-  listen(els.runButton, "click", () => runSketch("block"));
+  listen(els.runButton, "click", (event) => runSketch("block", event));
   listen(els.resetButton, "click", resetPreset);
   listen(els.copyLinkButton, "click", copyShareLink);
   listen(els.copySourceButton, "click", copySource);
@@ -1159,10 +1253,10 @@ async function initialize() {
     applyPanel("code");
     editorPresentation.revealRange(producer.range);
   });
-  listen(els.playPreview, "click", () => {
+  listen(els.playPreview, "click", (event) => {
     const fullscreen = els.main.querySelector("[data-enter-presentation]");
     fullscreen.focus({ preventScroll: true });
-    void runSketch("buffer");
+    void runSketch("buffer", event);
   });
   listen(els.code, "input", () => {
     if (!rendererReady && els.code.value !== state.selectedExample.code.trimStart()) autoRunOnReady = false;
@@ -1185,7 +1279,7 @@ async function initialize() {
     const gesture = event.altKey ? "block" : event.ctrlKey ? (event.shiftKey ? "buffer" : "line") : null;
     if (!gesture) return;
     event.preventDefault();
-    runSketch(gesture);
+    runSketch(gesture, event);
   });
   listen(els.clearButton, "click", async () => {
     if (!rendererReady || state.runtime._lost) return;
@@ -1210,6 +1304,10 @@ async function initialize() {
   });
   listen(document.querySelector("#shutdown-btn"), "click", shutdown);
   listen(els.retryButton, "click", () => {
+    if (bridge) {
+      requestFrameNavigation(els.retryButton, { kind: "retry" });
+      return;
+    }
     if ((state.locallyEdited || state.reviewBeforeRun) && !checkpointDraft()) return;
     window.location.reload();
   });
@@ -1218,7 +1316,13 @@ async function initialize() {
     els.fallbackLabel.textContent = "Still image unavailable.";
   });
 
-  restoreDraft();
+  if (bridge) {
+    draftEntry = newDraftEntry();
+    const seed = readUrlState();
+    loadExample(seed.exampleId, { ...seed, syncShare: false, reviewBeforeRun: reviewOnEntry || !phaseTwoEntry });
+  } else {
+    restoreDraft();
+  }
   const recover = (error) => {
     if (stopping) return;
     invocation++;

@@ -6,7 +6,7 @@ import { build as buildBundle } from "vite";
 import { execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  archiveCatalog, exampleCatalog, renderArchiveExample, renderExamplesCompatibility, renderGallery,
+  archiveCatalog, exampleCatalog, readArchiveExampleSources, renderArchiveExample, renderExamplesCompatibility, renderGallery,
 } from "./examples.mjs";
 import { renderSiteHead, renderSiteHeader } from "./site-shell.mjs";
 
@@ -988,8 +988,7 @@ const createExampleOutputMap = (exampleSources) => {
 const collectArchiveManifest = async () => {
   const directory = path.join(outDir, "legacy-playground/examples");
   const index = await fs.readFile(path.join(directory, "index.html"), "utf8");
-  const manifest = [...index.matchAll(/<p><code>([a-z0-9/-]+\.js)<\/code><\/p>/g)]
-    .map((match) => match[1]);
+  const manifest = readArchiveExampleSources(index);
   await Promise.all(manifest.map((source) => fs.access(path.join(directory, source.replace(/\.js$/, ".html")))));
   return manifest;
 };

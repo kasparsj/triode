@@ -25,6 +25,37 @@ for (const { id, label, gallery, code, params } of editorExamples) {
 const galleryPresets = [...editorExamples].sort((a, b) => a.gallery.order - b.gallery.order);
 export const exampleCatalog = galleryPresets.map(sketchMetadata);
 
+export function playgroundAttribution(sourceTreeUrl, archiveSources) {
+  const archived = `${repo}/tree/${archiveRevision}`;
+  const links = [
+    repo,
+    sourceTreeUrl,
+    projectSourceHref(sourceTreeUrl, "LICENSE"),
+    archived,
+    projectSourceHref(archived, "LICENSE"),
+    "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  ];
+  for (const { source, reference, hosted, componentGuide } of exampleCatalog) {
+    if (source) links.push(projectSourceHref(sourceTreeUrl, source));
+    if (reference) links.push(threejsExampleSource(reference));
+    if (hosted) links.push(hosted);
+    if (componentGuide) links.push(projectSourceHref(
+      sourceTreeUrl, `site/playground-r3f/components/${componentGuide.source}`,
+    ));
+  }
+  for (const source of archiveSources) {
+    links.push(projectSourceHref(archived, `examples/${source}`));
+    links.push(projectSourceHref(repo, `examples/${source}`));
+  }
+  return [...new Set(links.map((link) => {
+    const url = new URL(link);
+    if (url.protocol !== "https:" || url.username || url.password) {
+      throw new Error("Playground attribution requires an HTTPS URL");
+    }
+    return url.href;
+  }))];
+}
+
 // One pinned source can have more than one maintained interpretation.
 const archiveAliases = {
   "points/dots.js": ["dots-storm-scroll-jsx", "dots-smear-jsx", "dots-dense-jsx", "single-dot-jsx"],
@@ -79,10 +110,15 @@ function escapeHtml(value) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function cardDestination(entry) {
+export function cardDestination(entry) {
   return entry.archiveOnly
     ? `archive/${entry.id}/index.html`
     : `playground/index.html?example=${encodeURIComponent(entry.id)}`;
+}
+
+export function readArchiveExampleSources(index) {
+  return [...index.matchAll(/<p><code>([a-z0-9/-]+\.js)<\/code><\/p>/g)]
+    .map((match) => match[1]);
 }
 
 export function renderExampleCards({ base = "", entries = exampleCatalog, sourceTreeUrl }) {
