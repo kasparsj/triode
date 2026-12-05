@@ -38,4 +38,4 @@ npm run site:build
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site-dist
 ```
 
-Open `http://127.0.0.1:8000/examples/` to browse maintained Playground presets. The original sketches listed above also run locally from the pinned archive under `/legacy-playground/examples/`.
+Open `http://127.0.0.1:8000/` to browse maintained presets and archive-only sketches. The original sketches listed above also run locally from the pinned archive under `/legacy-playground/examples/`.

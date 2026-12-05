@@ -1,6 +1,6 @@
 import { hookNames } from './cue-bindings.js';
 import {
-  createProgram, createSourceFile, flattenDiagnosticMessageText, forEachChild, isArrayLiteralExpression,
+  createProgram, createSourceFile, decodeMappings, flattenDiagnosticMessageText, forEachChild, isArrayLiteralExpression,
   isArrowFunction, isBinaryExpression, isBindingElement, isComputedPropertyName,
   isCallExpression, isClassDeclaration, isElementAccessExpression, isExpressionStatement, isFunctionDeclaration, isFunctionExpression,
   isIdentifier, isJsxAttribute,
@@ -41,6 +41,21 @@ function blockRange(text, caret) {
   return [before?.end ?? 0, after?.start ?? text.length];
 }
 
+function cueBlocks(source) {
+  const boundaries = cueBoundaries(source, parse(source));
+  const blocks = [];
+  let start = 0;
+  for (const boundary of [...boundaries, { start: source.length }]) {
+    const text = source.slice(start, boundary.start);
+    if (text.trim()) {
+      const label = text.trimStart().match(/^\/\/(?!\s*@cue)\s*([^\n]+)/)?.[1];
+      blocks.push({ range: [start, boundary.start], name: label?.split('·')[0].trim() });
+    }
+    start = boundary.end;
+  }
+  return blocks;
+}
+
 export function cueRange(source, anchor, focus, gesture) {
   if (gesture === 'buffer') return [0, source.length];
   if (anchor !== focus) return [Math.min(anchor, focus), Math.max(anchor, focus)];
@@ -52,9 +67,14 @@ export function cueRange(source, anchor, focus, gesture) {
   return blockRange(source, anchor);
 }
 
-export function cueLocation(source, offset) {
+export function cueFailureDetails(source, range, offset) {
+  const blocks = cueBlocks(source).filter(({ range: [start, end] }) => range[0] < end && start < range[1]);
+  const block = offset === undefined
+    ? (blocks.length === 1 ? blocks[0] : undefined)
+    : blocks.find(({ range: [start, end] }) => start <= offset && offset < end);
+  if (offset === undefined) return { name: block?.name };
   const { line, character } = parse(source).getLineAndCharacterOfPosition(offset);
-  return `${line + 1}:${character + 1}`;
+  return { name: block?.name, line: line + 1, column: character + 1 };
 }
 
 function cueChecker(parsed, text) {
@@ -67,7 +87,7 @@ function cueChecker(parsed, text) {
   }).getTypeChecker();
 }
 
-function transformTextureReaders(text) {
+function transformTextureReaders(text, changes) {
   if (!text.includes('setFunction')) return text;
   const parsed = createSourceFile('cue.jsx', text, ScriptTarget.ESNext, true, ScriptKind.JSX);
   if (parsed.parseDiagnostics.length) return text;
@@ -236,33 +256,36 @@ const ${mark} = value => { ${containers}[${containers}.length] = value; return v
     markerArgument = `, ${containers}`;
   }
   for (const [offset, readers] of registrations) insertions.push([offset, readers + markerArgument]);
-  for (const [offset, insertion] of insertions.sort(([a], [b]) => b - a)) {
-    text = text.slice(0, offset) + insertion + text.slice(offset);
-  }
-  return text;
+  return insertCueText(text, insertions, changes);
 }
 
-function transformParameterKeys(text, plan) {
+function transformParameterKeys(text, plan, changes) {
   if (!plan?.computed.length) return text;
   const insertions = plan.computed.flatMap(({ id, start, end }) => [
     [start, `${plan.recorder}(${id}, (`], [end, '))'],
   ]);
+  return insertCueText(text, insertions, changes);
+}
+
+function insertCueText(text, insertions, changes) {
   for (const [offset, insertion] of insertions.sort(([a], [b]) => b - a)) {
     text = text.slice(0, offset) + insertion + text.slice(offset);
+    changes?.push([offset, insertion.length]);
   }
   return text;
 }
 
-export function compileCue(source, range, gesture, parameterPlan) {
+export function compileCue(source, range, gesture, parameterPlan, tracking) {
   const [start, end] = range;
   const text = source.slice(start, end);
-  const input = transformTextureReaders(transformParameterKeys(text, parameterPlan));
+  const changes = tracking ? [] : undefined;
+  const input = transformTextureReaders(transformParameterKeys(text, parameterPlan, changes), changes);
   const options = {
     fileName: 'cue.jsx',
     reportDiagnostics: true,
-    compilerOptions: { jsx: JsxEmit.React, target: ScriptTarget.ESNext },
+    compilerOptions: { jsx: JsxEmit.React, target: ScriptTarget.ESNext, sourceMap: Boolean(tracking) },
   };
-  const { outputText, diagnostics } = transpileModule(input, options);
+  const { outputText, diagnostics, sourceMapText } = transpileModule(input, options);
   if (diagnostics.length) {
     const [diagnostic] = input === text ? diagnostics : transpileModule(text, options).diagnostics;
     if (!diagnostic) throw new Error('Unable to prepare cue bindings');
@@ -274,7 +297,25 @@ export function compileCue(source, range, gesture, parameterPlan) {
     error.stage = 'Parse';
     throw error;
   }
-  return outputText;
+  if (!tracking) return outputText;
+
+  const mappings = new Map();
+  for (const mapping of decodeMappings(JSON.parse(sourceMapText).mappings)) {
+    if (!mappings.has(mapping.generatedLine)) mappings.set(mapping.generatedLine, []);
+    mappings.get(mapping.generatedLine).push(mapping);
+  }
+  const lineStarts = parse(input).getLineStarts();
+  tracking.sourceOffset = (line, column) => {
+    const mapping = mappings.get(line)?.findLast(({ generatedCharacter }) => generatedCharacter <= column);
+    if (mapping?.sourceLine === undefined) return undefined;
+    let offset = lineStarts[mapping.sourceLine] + mapping.sourceCharacter;
+    for (let i = changes.length - 1; i >= 0; i--) {
+      const [at, count] = changes[i];
+      if (offset >= at) offset -= Math.min(count, offset - at);
+    }
+    return start + offset;
+  };
+  return outputText.slice(0, outputText.lastIndexOf('//# sourceMappingURL='));
 }
 
 const outputName = /^o[0-3]$/;
@@ -284,7 +325,7 @@ const otherDestinations = new Set(['display', 'registry', 'capture', ...hookName
 export const heightParameterKey = output => `height:${output}`;
 const parameterOutput = /^(height:)?o[0-3]$/;
 
-function readDestinations(text, parsed, root = parsed, heightPublisher) {
+function readDestinations(text, parsed, root = parsed, heightPublisher, onOutput) {
   const declared = [...text.matchAll(/^[\t ]*\/\/[\t ]*@cue[\t ]+writes[\t ]*=[\t ]*([^\n]+)/gm)]
     .flatMap((match) => match[1].split(',').map((part) => part.trim()));
   const destinations = new Set(declared);
@@ -312,6 +353,7 @@ function readDestinations(text, parsed, root = parsed, heightPublisher) {
       let target;
       if (isIdentifier(expression) && expression.text === 'renderScene') {
         target = destination(args[1], parsed.parseDiagnostics.length ? undefined : 'o0');
+        onOutput?.(target, node);
         if (!target && !declared.length) unknown = true;
       } else if (isIdentifier(expression) && expression.text === 'render') {
         target = 'display';
@@ -330,6 +372,7 @@ function readDestinations(text, parsed, root = parsed, heightPublisher) {
         target = expression.expression.text;
       } else if (isPropertyAccessExpression(expression) && ['out', 'render'].includes(expression.name.text)) {
         target = destination(args[0], 'o0');
+        onOutput?.(target, node);
         if (heightPublisher?.(expression.expression)) {
           if (target) target = heightParameterKey(target);
           else unknownHeight = true;
@@ -342,7 +385,7 @@ function readDestinations(text, parsed, root = parsed, heightPublisher) {
     forEachChild(node, visit);
   }
   visit(root);
-  return { destinations, unknown, unknownHeight };
+  return { destinations, declared, unknown, unknownHeight };
 }
 
 export function cueDestinations(source, range, gesture) {
@@ -357,6 +400,73 @@ export function cueDestinations(source, range, gesture) {
     throw error;
   }
   return destinations;
+}
+
+function directWrite(node) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    switch (parent.kind) {
+      case SyntaxKind.SourceFile:
+        return true;
+      case SyntaxKind.AwaitExpression:
+      case SyntaxKind.ExpressionStatement:
+      case SyntaxKind.ParenthesizedExpression:
+      case SyntaxKind.VariableDeclaration:
+      case SyntaxKind.VariableDeclarationList:
+      case SyntaxKind.VariableStatement:
+        break;
+      default:
+        return false;
+    }
+  }
+  return false;
+}
+
+export function cueProducerLookup(source, range) {
+  const candidates = new Map();
+  for (const block of cueBlocks(source)) {
+    const start = Math.max(range[0], block.range[0]);
+    const end = Math.min(range[1], block.range[1]);
+    if (start >= end) continue;
+    const text = source.slice(start, end);
+    const parsed = createSourceFile('cue.jsx', text, ScriptTarget.ESNext, true, ScriptKind.JSX);
+    const locations = new Map();
+    const { destinations, declared } = readDestinations(text, parsed, parsed, undefined, (target, call) => {
+      if (!directWrite(call) || call.questionDotToken || call.expression.questionDotToken) return;
+      if (!locations.has(target)) locations.set(target, []);
+      locations.get(target).push(call);
+    });
+    for (const output of destinations) {
+      if (!outputName.test(output)) continue;
+      if (candidates.has(output)) {
+        candidates.set(output, null);
+        continue;
+      }
+      const calls = [...(locations.get(output) ?? []), ...(declared.includes(output) ? locations.get(undefined) ?? [] : [])];
+      candidates.set(output, {
+        block, start, parsed, calls,
+        declared: declared.includes(output),
+      });
+    }
+  }
+  return (output, offset) => {
+    const candidate = candidates.get(output);
+    if (!candidate || offset === undefined) return null;
+    const { block, start, parsed, calls, declared } = candidate;
+    const contains = node => node.getStart(parsed) <= offset - start && offset - start < node.end;
+    if (calls.some(contains)) return block;
+    if (!declared) return null;
+
+    // A declared writer can be a directly invoked alias. Keep conditional and
+    // nested calls unavailable, even when their enclosing cue declares a slot.
+    let node = parsed.statements.find(contains);
+    while (node) {
+      if (isCallExpression(node) && directWrite(node) && !node.questionDotToken && !node.expression.questionDotToken) {
+        return block;
+      }
+      node = node.forEachChild(child => contains(child) ? child : undefined);
+    }
+    return null;
+  };
 }
 
 export function cueParameterFootprints(source, range, destinations) {

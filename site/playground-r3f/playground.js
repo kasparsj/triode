@@ -2,24 +2,28 @@ import { DataUtils, Mesh } from 'three';
 import { playgroundExamples as legacyExamples } from "../playground/examples.js";
 import Triode from "../../src/triode-synth.js";
 import { createSceneHost } from "./scene-host.jsx";
-import { cueDestinations, cueLocation, cueParameterFootprints, cueRange } from "./cue-source.js";
-import { runCue } from "./cue-runner.js";
+import { cueDestinations, cueParameterFootprints, cueRange } from "./cue-source.js";
+import { cueErrorLocation, runCue } from "./cue-runner.js";
 import { editorExamples } from "./example-ports.js";
 import { audioBandHistory, createAudioBandControls } from "./audio-band-history.js";
 import { cueError } from "./cue-bindings.js";
 import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
+import { galleryReturn } from "../static/gallery-navigation.js";
 import {
   configureMandelbrotZoom, connectMandelbrotNavigation, createMandelbrotLandmarks,
 } from "./mandelbrot-navigation.js";
 import { threejsExampleSource } from "./threejs-source.js";
+import { archiveRevision, projectSourceHref, sketchMetadata } from "./sketch-metadata.js";
 
 const defaultExample = editorExamples.find(({ id }) => id === "textured-box-jsx");
+const newSketch = { label: "New sketch", id: "", code: "", params: [] };
 const terrainPilotId = "terrain-component-pilot-jsx";
 const trailHistoryExamples = new Set(["line-loop-thread-jsx", "dots-storm-jsx", "points-trail-jsx", terrainPilotId]);
 const retainedCueExamples = new Set([terrainPilotId, "column-field-rehearsal-jsx", audioBandHistory.id]);
 const archivedExamples = legacyExamples.filter((example) => !editorExamples.includes(example));
 const playgroundExamples = [...editorExamples, ...archivedExamples];
+const activeCues = new Set();
 const listeners = new AbortController();
 const listen = (target, type, handler) =>
   target.addEventListener(type, handler, { signal: listeners.signal });
@@ -31,6 +35,7 @@ let autoRunOnReady = false;
 let revision = 0;
 let invocation = 0;
 let hasWorkingOutput = false;
+let inspectedOutput;
 let parameterScope;
 let disconnectMandelbrot;
 let audioBands;
@@ -41,6 +46,7 @@ const URL_KEYS = Object.freeze({
   example: "example",
   code: "code",
   params: "params",
+  newSketch: "new",
 });
 const FLOAT_EPSILON = 1e-9;
 const DRAFT_ENTRY = "triodeDraftEntry";
@@ -50,10 +56,12 @@ const draftBackups = new Map();
 let draftEntry;
 let shareDebounceId;
 const compactView = window.matchMedia("(max-width: 720px)");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const els = {
   main: document.querySelector(".playground-page"),
   exampleDetails: document.getElementById("example-details"),
+  galleryNav: document.querySelector(".nav a[href='../index.html']"),
   exampleSelect: document.getElementById("example-select"),
   exampleAttribution: document.getElementById("example-attribution"),
   exampleCredit: document.getElementById("example-credit"),
@@ -61,6 +69,7 @@ const els = {
   runButton: document.getElementById("run-btn"),
   resetButton: document.getElementById("reset-btn"),
   copyLinkButton: document.getElementById("copy-link-btn"),
+  copySourceButton: document.getElementById("copy-source-btn"),
   legacyLink: document.getElementById("legacy-link"),
   glslArchiveLink: document.getElementById("glsl-archive-link"),
   retryButton: document.getElementById("retry-renderer-btn"),
@@ -71,10 +80,19 @@ const els = {
   stageCaption: document.querySelector(".stage-caption"),
   code: document.getElementById("code-editor"),
   canvas: document.getElementById("playground-canvas"),
+  fallback: document.getElementById("stage-fallback"),
+  still: document.getElementById("stage-still"),
+  fallbackLabel: document.getElementById("stage-fallback-label"),
+  playPreview: document.getElementById("play-preview-btn"),
   error: document.getElementById("error"),
   errorHint: document.getElementById("cue-feedback-hint"),
   editorOutput: document.getElementById("editor-output-label"),
   stageOutput: document.getElementById("stage-output-label"),
+  outputPicker: document.getElementById("inspect-output"),
+  outputInspection: document.getElementById("output-inspection"),
+  inspectionStatus: document.getElementById("inspection-status"),
+  returnOutput: document.getElementById("return-authored-output"),
+  jumpToCue: document.getElementById("jump-to-cue"),
 };
 const parameterStatus = document.createElement("p");
 parameterStatus.id = "parameter-status";
@@ -83,6 +101,7 @@ els.controls.after(parameterStatus);
 
 const archiveUrl = new URL(els.legacyLink.href);
 const glslArchiveUrl = els.glslArchiveLink ? new URL(els.glslArchiveLink.href) : null;
+const sourceTreeUrl = document.getElementById("source-code-link").href;
 
 const state = {
   runtime: null,
@@ -96,6 +115,8 @@ const state = {
   explicitCode: false,
   reviewBeforeRun: false,
   rawParams: null,
+  locallyEdited: false,
+  waitingForPlay: false,
 };
 
 const asNumber = (value) => {
@@ -125,7 +146,7 @@ const setStatus = (text, isError = false) => {
   if (state.runtime) {
     const label = state.runtime.isRenderingAll ? "" : state.runtime.output?.label;
     els.editorOutput.textContent = label || "";
-    els.stageOutput.textContent = label ? "Output " + label : "";
+    els.stageOutput.textContent = state.runtime.isRenderingAll ? "All outputs" : label ? "Output " + label : "";
   }
 };
 
@@ -147,6 +168,32 @@ const showError = (message) => {
   els.error.hidden = false;
   els.error.parentElement.hidden = false;
 };
+
+function refreshInspection() {
+  const outputs = rendererReady ? host.availableOutputs() : [];
+  if ([...els.outputPicker.options].slice(1).map(({ value }) => value).join() !== outputs.join()) {
+    els.outputPicker.replaceChildren(new Option("Sketch output", ""),
+      ...outputs.map((label) => new Option(label, label)));
+  }
+  if (inspectedOutput && !outputs.includes(inspectedOutput)) {
+    host?.setInspectedOutput(null);
+    inspectedOutput = undefined;
+  }
+  els.outputPicker.disabled = outputs.length === 0;
+  els.outputPicker.value = inspectedOutput ?? "";
+  els.outputInspection.hidden = !inspectedOutput;
+  const producer = inspectedOutput && host.outputProducer(inspectedOutput, els.code.value);
+  els.jumpToCue.disabled = !producer;
+  const details = producer ? producer.name : "Producing cue unavailable for this source.";
+  els.inspectionStatus.textContent = inspectedOutput
+    ? ["Inspecting " + inspectedOutput, details].filter(Boolean).join(" · ") : "";
+}
+
+function inspectOutput(label) {
+  if (!rendererReady || !host.setInspectedOutput(label || null)) return;
+  inspectedOutput = label || undefined;
+  refreshInspection();
+}
 
 const setShareStatus = (text, isError = false) => {
   if (!els.shareStatus) {
@@ -190,6 +237,7 @@ const readUrlState = (search = window.location.search) => {
 
   return {
     exampleId: query.get(URL_KEYS.example),
+    neutral: query.get(URL_KEYS.newSketch) === "1",
     hasCodeOverride: query.has(URL_KEYS.code),
     codeOverride: query.get(URL_KEYS.code) || "",
     paramOverrides,
@@ -232,7 +280,13 @@ const buildShareUrl = () => {
   const defaultCode = state.selectedExample.code.trimStart();
   const paramOverrides = collectParamOverrides();
 
-  query.set(URL_KEYS.example, state.selectedExample.id);
+  if (state.selectedExample === newSketch) {
+    query.set(URL_KEYS.newSketch, "1");
+    query.delete(URL_KEYS.example);
+  } else {
+    query.delete(URL_KEYS.newSketch);
+    query.set(URL_KEYS.example, state.selectedExample.id);
+  }
   if (state.explicitCode || codeValue !== defaultCode) {
     query.set(URL_KEYS.code, state.rawCode ?? codeValue);
   } else {
@@ -263,10 +317,11 @@ function selectDraftEntry() {
   }
 }
 
-function rememberDraft(url) {
-  draftBackups.set(draftEntry, url.href);
+function rememberDraft(url, review = state.locallyEdited || state.reviewBeforeRun) {
+  const backup = { href: url.href, review };
+  draftBackups.set(draftEntry, backup);
   try {
-    sessionStorage.setItem(DRAFT_STORAGE_PREFIX + draftEntry, url.href);
+    sessionStorage.setItem(DRAFT_STORAGE_PREFIX + draftEntry, JSON.stringify(backup));
   } catch {
     // When storage is blocked, same-document history can still restore the in-memory backup.
   }
@@ -283,7 +338,7 @@ function forgetDraft() {
 
 function replaceDraftUrl(url, reviewBeforeRun = false) {
   try {
-    if (url.href !== location.href || reviewBeforeRun) {
+    if (url.href !== location.href || (reviewBeforeRun && !history.state?.[DRAFT_REVIEW])) {
       const entry = reviewBeforeRun ? { ...history.state, [DRAFT_REVIEW]: true } : history.state;
       history.replaceState(entry, "", url);
     }
@@ -302,7 +357,7 @@ function flushPendingDraft() {
   window.clearTimeout(shareDebounceId);
   const pending = draftBackups.get(draftEntry);
   if (pending && history.state?.[DRAFT_ENTRY] === draftEntry) {
-    replaceDraftUrl(new URL(pending));
+    replaceDraftUrl(new URL(pending.href), pending.review);
   }
 }
 
@@ -312,19 +367,22 @@ function restoreDraft() {
   let saved = draftBackups.get(draftEntry);
   if (!saved) {
     try {
-      saved = sessionStorage.getItem(DRAFT_STORAGE_PREFIX + draftEntry);
+      const backup = sessionStorage.getItem(DRAFT_STORAGE_PREFIX + draftEntry);
+      saved = backup?.startsWith("{") ? JSON.parse(backup) : backup && { href: backup, review: false };
     } catch {
       // The URL remains the authoritative share format.
     }
   }
   let url = new URL(location.href);
+  let reviewBeforeRun = history.state?.[DRAFT_REVIEW] === true;
   if (saved) {
     try {
-      const candidate = new URL(saved);
+      const candidate = new URL(saved.href);
       if (candidate.origin === url.origin && candidate.pathname === url.pathname) {
         url = candidate;
-        draftBackups.set(draftEntry, url.href);
-        replaceDraftUrl(url);
+        reviewBeforeRun ||= saved.review;
+        draftBackups.set(draftEntry, saved);
+        replaceDraftUrl(url, reviewBeforeRun);
       } else {
         forgetDraft();
       }
@@ -336,33 +394,35 @@ function restoreDraft() {
   loadExample(seed.exampleId, {
     ...seed,
     syncShare: false,
-    reviewBeforeRun: history.state?.[DRAFT_REVIEW] === true,
+    reviewBeforeRun,
   });
 }
 
 function hasDraftChanges() {
-  return state.explicitCode || state.rawParams !== null
+  return state.locallyEdited || state.reviewBeforeRun || state.explicitCode || state.rawParams !== null
     || els.code.value !== state.selectedExample.code.trimStart()
     || Object.keys(collectParamOverrides()).length > 0;
 }
 
+function checkpointDraft() {
+  if (!hasDraftChanges()) return true;
+  window.clearTimeout(shareDebounceId);
+  const current = buildShareUrl();
+  rememberDraft(current, true);
+  if (replaceDraftUrl(current, true)) return true;
+  setShareStatus("Could not save this draft in history. Try again.", true);
+  return false;
+}
+
 function openPreset(id, preserveDraft) {
-  if (preserveDraft) {
-    window.clearTimeout(shareDebounceId);
-    const current = buildShareUrl();
-    rememberDraft(current);
-    if (!replaceDraftUrl(current, true)) {
-      setShareStatus("Could not save this draft in history. Try again.", true);
-      return false;
-    }
-  } else {
-    flushPendingDraft();
-  }
+  if (preserveDraft && !checkpointDraft()) return false;
 
   const url = new URL(location.href);
   url.searchParams.delete(URL_KEYS.code);
   url.searchParams.delete(URL_KEYS.params);
-  url.searchParams.set(URL_KEYS.example, id);
+  const neutral = id === newSketch.id;
+  url.searchParams.delete(neutral ? URL_KEYS.example : URL_KEYS.newSketch);
+  url.searchParams.set(neutral ? URL_KEYS.newSketch : URL_KEYS.example, neutral ? "1" : id);
   const nextEntry = newDraftEntry();
   try {
     history.pushState({ [DRAFT_ENTRY]: nextEntry }, "", url);
@@ -373,7 +433,7 @@ function openPreset(id, preserveDraft) {
   }
   draftEntry = nextEntry;
   setShareStatus("");
-  loadExample(id, { syncShare: false });
+  loadExample(id, { neutral, syncShare: false });
   return true;
 }
 
@@ -392,14 +452,16 @@ function choosePreset(event) {
 function resetPreset() {
   const id = state.selectedExample.id;
   if (hasDraftChanges()) openPreset(id, true);
-  else loadExample(id);
+  else loadExample(id, { neutral: state.selectedExample === newSketch });
 }
 
 const syncArchiveLink = (shareUrl = buildShareUrl()) => {
   archiveUrl.search = shareUrl.search;
+  archiveUrl.hash = shareUrl.hash;
   els.legacyLink.href = archiveUrl.href;
-  if (glslArchiveUrl) {
+  if (glslArchiveUrl && glslArchiveUrl.pathname.includes("/glsl-playground/playground/")) {
     glslArchiveUrl.search = shareUrl.search;
+    glslArchiveUrl.hash = shareUrl.hash;
     els.glslArchiveLink.href = glslArchiveUrl.href;
   }
 };
@@ -417,18 +479,29 @@ const copyShareLink = async () => {
   rememberDraft(shareUrl);
   flushPendingDraft();
   try {
-    if (
-      !navigator.clipboard ||
-      typeof navigator.clipboard.writeText !== "function"
-    ) {
-      throw new Error("Clipboard API unavailable");
-    }
     await navigator.clipboard.writeText(shareUrl.href);
     setShareStatus("Link copied.");
   } catch (_error) {
-    setShareStatus("Clipboard blocked. Copy from the address bar.", true);
+    setShareStatus(shareUrl.href === location.href
+      ? "Clipboard blocked. Copy from the address bar."
+      : "Clipboard blocked. The draft link could not be copied.", true);
   }
 };
+
+async function copySource() {
+  try {
+    await navigator.clipboard.writeText(els.code.value);
+    setShareStatus("Source copied.");
+  } catch {
+    setShareStatus("Clipboard blocked. Copy directly from the editor.", true);
+  }
+}
+
+function syncGalleryLinks() {
+  const gallery = galleryReturn(new URL("../", location.href), new URLSearchParams(location.search));
+  els.exampleDetails.href = gallery.href;
+  if (els.galleryNav) els.galleryNav.href = gallery.href;
+}
 
 const createControl = (param) => {
   const wrapper = document.createElement("div");
@@ -453,6 +526,7 @@ const createControl = (param) => {
       isSameParamNumber(param.name, value, state.values[param.name])) return;
     if (!rendererReady) autoRunOnReady = false;
     revision++;
+    state.locallyEdited = true;
     state.rawParams = null;
     state.values[param.name] = value;
     // Keep an explicit saved component value in sync with edits to its old control.
@@ -589,6 +663,7 @@ const renderControls = () => {
     }
     groups.get(param.group).append(createControl(param));
   }
+  document.getElementById("no-parameters").hidden = els.controls.childElementCount > 0;
 };
 
 function setMandelbrotView(view) {
@@ -622,8 +697,67 @@ function syncComponentControls() {
   if (changed || legacyChanged || consumedOverrides || defaultsChanged) queueShareSync();
 }
 
+function updateSketchDetails(example) {
+  const metadata = editorExamples.includes(example) && sketchMetadata(example);
+  const { hosted, source, archive, componentGuide } = metadata ?? {};
+  const setLink = (id, href) => {
+    const link = document.getElementById(id);
+    link.hidden = !href;
+    if (href) link.href = href;
+    else link.removeAttribute("href");
+  };
+  document.title = example.label + " | Triode";
+  document.getElementById("sketch-title").textContent = example.label;
+  const description = document.getElementById("sketch-description");
+  description.textContent = metadata?.description ?? "";
+  description.hidden = !metadata?.description;
+  setLink("sketch-source-link", source && projectSourceHref(sourceTreeUrl, source));
+  setLink("sketch-license-link", source && projectSourceHref(sourceTreeUrl, "LICENSE"));
+  setLink("hosted-sketch-link", hosted);
+  document.getElementById("hosted-license-link").hidden = !hosted;
+  setLink("archive-demo-link", archive && "../legacy-playground/examples/" + archive.replace(/\.js$/, ".html"));
+  setLink("archive-source-link", archive && `https://github.com/kasparsj/triode/blob/${archiveRevision}/examples/${archive}`);
+  setLink("component-source-link", componentGuide &&
+    projectSourceHref(sourceTreeUrl, "site/playground-r3f/components/" + componentGuide.source));
+  const guide = componentGuide ? "../docs/reference/playground-components.html#" + componentGuide.section
+    : example.id === terrainPilotId ? "../docs/playground.html#terrain-component-pilot" : null;
+  setLink("component-guide-link", guide);
+  const reproduction = document.getElementById("component-reproduction");
+  reproduction.textContent = componentGuide?.step ?? "";
+  reproduction.hidden = !componentGuide;
+  els.exampleAttribution.hidden = !example.reference;
+  if (example.reference) els.exampleUpstream.href = threejsExampleSource(example.reference);
+  else els.exampleUpstream.removeAttribute("href");
+  els.exampleCredit.textContent = example.referenceCredit
+    ? " · Original example by " + example.referenceCredit
+    : "";
+  return metadata;
+}
+
+function showFallback(message, showStill = false) {
+  const example = state.selectedExample;
+  const hasStill = showStill && state.previewImage && !state.explicitCode &&
+    els.code.value === example.code.trimStart();
+  els.fallbackLabel.textContent = hasStill ? "Still from " + example.label + " · " + message : message;
+  els.still.hidden = !hasStill;
+  if (hasStill) {
+    els.still.alt = "Still from " + example.label;
+    if (els.still.getAttribute("src") !== state.previewImage) els.still.src = state.previewImage;
+  } else {
+    els.still.removeAttribute("src");
+  }
+  els.fallback.hidden = false;
+  els.canvas.setAttribute("aria-hidden", "true");
+}
+
+function hideFallback() {
+  els.fallback.hidden = true;
+  els.canvas.removeAttribute("aria-hidden");
+}
+
 const loadExample = (exampleId, options = {}) => {
   const {
+    neutral = false,
     hasCodeOverride = false,
     codeOverride = "",
     paramOverrides = null,
@@ -633,8 +767,13 @@ const loadExample = (exampleId, options = {}) => {
   } = options;
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
-  const nextExample = requestedExample ?? (hasCodeOverride ? legacyExamples[0] : defaultExample);
-  for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
+  const nextExample = requestedExample ?? (neutral ? newSketch : hasCodeOverride ? legacyExamples[0] : defaultExample);
+  for (const lease of activeCues) lease.cancel();
+  activeCues.clear();
+  if (nextExample === newSketch) host?.resetOutputs();
+  else host?.resetOutputInspection();
+  inspectedOutput = undefined;
+  hasWorkingOutput = false;
   if (audioBands) {
     audioBands.dispose();
     host?.retirePreset(audioBandHistory, state.runtime.s[0], audioBands.canvas);
@@ -642,6 +781,7 @@ const loadExample = (exampleId, options = {}) => {
   audioBands = nextExample === audioBandHistory ? createAudioBandControls("playground-quiet") : undefined;
   if (audioBands) els.stageCaption.append(audioBands.controls);
   revision++;
+  state.locallyEdited = false;
   state.explicitCode = hasCodeOverride;
   state.reviewBeforeRun = reviewBeforeRun;
   state.rawCode = hasCodeOverride ? codeOverride : null;
@@ -662,19 +802,11 @@ const loadExample = (exampleId, options = {}) => {
     : nextExample.code.trimStart();
   updateHighlight();
   els.exampleSelect.value = nextExample.id;
-  els.exampleDetails.href = editorExamples.includes(nextExample)
-    ? "../examples/index.html?example=" + encodeURIComponent(nextExample.id)
-    : "../legacy-playground/examples/index.html";
-  els.exampleAttribution.hidden = !nextExample.reference;
-  if (nextExample.reference) {
-    els.exampleUpstream.href = threejsExampleSource(nextExample.reference);
-  } else {
-    els.exampleUpstream.removeAttribute("href");
-  }
-  els.exampleCredit.textContent = nextExample.referenceCredit
-    ? " · Original example by " + nextExample.referenceCredit
-    : "";
+  const metadata = updateSketchDetails(nextExample);
+  state.previewImage = metadata && (metadata.hosted ? metadata.image : "../" + metadata.image);
+  syncGalleryLinks();
   renderControls();
+  refreshInspection();
   disconnectMandelbrot?.();
   disconnectMandelbrot = nextExample.id === "mandelbrot"
     ? connectMandelbrotNavigation(els.canvas, nextExample.params, () => {
@@ -693,7 +825,10 @@ const loadExample = (exampleId, options = {}) => {
   }
   const runnable = editorExamples.includes(nextExample);
   const draft = hasCodeOverride || (reviewBeforeRun && runnable);
-  const autoRun = runnable && !draft;
+  state.waitingForPlay = runnable && !draft && reducedMotion.matches;
+  els.playPreview.hidden = !state.waitingForPlay;
+  showInitialPreview(runnable, draft);
+  const autoRun = runnable && !draft && !state.waitingForPlay;
   if (rendererReady) {
     if (autoRun) runSketch("buffer");
     else showLoadedStatus(draft);
@@ -702,20 +837,33 @@ const loadExample = (exampleId, options = {}) => {
   }
 };
 
+function showInitialPreview(runnable, draft) {
+  if (rendererUnavailable) showFallback("Live preview unavailable.", runnable && !draft);
+  else if (state.waitingForPlay) showFallback("Select Play preview to start.", true);
+  else if (state.selectedExample === newSketch && !els.code.value) showFallback("Write a cue in Code, then Run.");
+  else if (draft) showFallback("Run to preview this draft.", true);
+  else if (!runnable) showFallback("Open the legacy Playground to run the original sketch.");
+  else showFallback("Starting live preview.", true);
+}
+
 function showLoadedStatus(draft) {
   invocation++;
+  if (rendererUnavailable) return;
   clearError();
-  setStatus(draft ? "Shared sketch loaded. Run to apply it."
+  setStatus(state.waitingForPlay ? "Preview paused."
+    : state.selectedExample === newSketch && !els.code.value ? "New sketch ready."
+    : draft ? "Shared sketch loaded. Run to apply it."
     : "Original sketch loaded. Open the legacy Playground to run it.");
 }
 
-function report(cause, range, source, initiatingRevision, { updateStatus = true } = {}) {
+function report(cause, range, source, { updateStatus = true } = {}) {
   audioErrorInvocation = invocation;
   audioBands?.setAvailable(false);
   const error = cueError(cause, "Evaluation");
   if (updateStatus) setStatus(error.stage + ": " + error.message, true);
-  const location = range ? cueLocation(source, range[0]) + " · Draft " + initiatingRevision + "\n" : "";
-  showError(location + error.message);
+  const { name, line, column } = cueErrorLocation(cause, source, range);
+  const details = [name, line && ("Line " + line + (column ? ", column " + column : ""))].filter(Boolean);
+  showError([...details, error.message].join("\n"));
   if (error.stage === "Deformation") updateParameterStatus();
 }
 
@@ -740,6 +888,8 @@ async function runSketch(gesture) {
   const source = els.code.value;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
   if (!range || !source.slice(...range).trim()) return;
+  state.waitingForPlay = false;
+  els.playPreview.hidden = true;
   const params = currentParams();
   const paramOwner = parameterScope;
   const reads = new Set();
@@ -786,9 +936,10 @@ async function runSketch(gesture) {
       return key;
     };
     const id = await runCue(host, {
-      source, range, gesture,
+      source, range, gesture, trackProducers: true,
       prepare(destinations, admitted) {
         lease = admitted;
+        activeCues.add(lease);
         retainedCues?.add(lease);
         const parameterPlan = cueParameterFootprints(source, range, destinations);
         return {
@@ -806,26 +957,33 @@ async function runSketch(gesture) {
         };
       },
     });
+    if (entry !== draftEntry || parameterScope !== paramOwner || rendererUnavailable) return;
     syncComponentControls();
     updateParameterStatus();
+    refreshInspection();
     if (activeAudio && activeAudio === audioBands) {
       // Disjoint cues can commit after a newer cue updates the editor status.
       if (state.runtime.s[0].src !== activeAudio.canvas) activeAudio.setAvailable(false);
       else if (attempt > audioErrorInvocation) activeAudio.setAvailable(true);
     }
-    if (attempt !== invocation) return;
     hasWorkingOutput = true;
+    hideFallback();
+    if (attempt !== invocation) return;
     setStatus("Scene committed (" + id + ")");
   } catch (error) {
-    if (attempt === invocation) report(error, range, source, sourceRevision);
+    if (attempt === invocation) {
+      report(error, range, source);
+      if (!hasWorkingOutput) showFallback("Live preview unavailable.", true);
+    }
     else if (activeAudio && activeAudio === audioBands) {
       const cancellation = lease?.signal.reason;
       if (!cancellation || (error !== cancellation && error?.cause !== cancellation)) {
-        report(error, range, source, sourceRevision, { updateStatus: false });
+        report(error, range, source, { updateStatus: false });
       }
     }
   } finally {
     retainedCues?.delete(lease);
+    activeCues.delete(lease);
   }
 }
 
@@ -857,22 +1015,56 @@ async function shutdown() {
 
 function applyPanel(panel) {
   els.main.dataset.panel = panel;
-  for (const button of els.main.querySelectorAll("[data-playground-panel]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.playgroundPanel === panel));
+  const tabbed = compactView.matches && !els.main.hasAttribute("data-presentation");
+  for (const button of panelButtons) {
+    const active = button.dataset.playgroundPanel === panel;
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+    const region = document.getElementById(button.getAttribute("aria-controls"));
+    region.inert = tabbed && !active;
+    if (tabbed) {
+      region.setAttribute("role", "tabpanel");
+      region.setAttribute("aria-labelledby", button.id);
+    } else {
+      region.removeAttribute("role");
+      region.removeAttribute("aria-labelledby");
+    }
   }
-  const hideInactive = compactView.matches && !els.main.hasAttribute("data-presentation");
-  document.getElementById("playground-code").inert = hideInactive && panel !== "code";
-  document.getElementById("playground-preview").inert = hideInactive && panel !== "preview";
 }
 
-for (const button of els.main.querySelectorAll("[data-playground-panel]")) {
-  button.addEventListener("click", () => applyPanel(button.dataset.playgroundPanel));
+const panelButtons = [...els.main.querySelectorAll("[data-playground-panel]")];
+const editorPresentation = mountEditorPresentation(els.main, () => applyPanel(els.main.dataset.panel));
+const { updateHighlight } = editorPresentation;
+for (const [index, button] of panelButtons.entries()) {
+  const select = (tab) => editorPresentation.preserveScroll(() => applyPanel(tab.dataset.playgroundPanel));
+  button.addEventListener("click", () => select(button));
+  button.addEventListener("keydown", (event) => {
+    let target;
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") target = panelButtons[1 - index];
+    else if (event.key === "Home") target = panelButtons[0];
+    else if (event.key === "End") target = panelButtons.at(-1);
+    else return;
+    event.preventDefault();
+    select(target);
+    target.focus();
+  });
 }
-compactView.addEventListener("change", () => applyPanel(els.main.dataset.panel));
-const updateHighlight = mountEditorPresentation(els.main, () => applyPanel(els.main.dataset.panel));
+for (const button of els.main.querySelectorAll("[data-playground-layout]")) {
+  button.addEventListener("click", () => {
+    editorPresentation.preserveScroll(() => { els.main.dataset.layout = button.dataset.playgroundLayout; });
+    for (const option of els.main.querySelectorAll("[data-playground-layout]")) {
+      option.setAttribute("aria-pressed", String(option === button));
+    }
+  });
+}
+compactView.addEventListener("change", () => {
+  const editing = document.getElementById("playground-code").contains(document.activeElement);
+  applyPanel(compactView.matches && editing ? "code" : els.main.dataset.panel);
+});
 applyPanel(els.main.dataset.panel);
 
 async function initialize() {
+  els.exampleSelect.append(new Option(newSketch.label, newSketch.id));
   for (const [label, examples] of [
     ["Playground", editorExamples.filter(({ reference }) => !reference)],
     ["Three.js adaptations", editorExamples.filter(({ reference }) => reference)],
@@ -885,12 +1077,21 @@ async function initialize() {
   }
 
   listen(window, "pagehide", (event) => {
-    flushPendingDraft();
+    if (state.locallyEdited || state.reviewBeforeRun) checkpointDraft();
+    else flushPendingDraft();
     audioBands?.stop();
     if (!event.persisted) void shutdown();
   });
   document.addEventListener("click", (event) => {
-    if (event.target.closest("a[href]")) flushPendingDraft();
+    const link = event.target.closest("a[href]");
+    if (!link || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
+      (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+    if (state.locallyEdited || state.reviewBeforeRun) {
+      if (!checkpointDraft()) event.preventDefault();
+    } else {
+      flushPendingDraft();
+    }
   }, { capture: true, signal: listeners.signal });
   listen(window, "popstate", () => {
     if (history.state?.[DRAFT_ENTRY] !== draftEntry) restoreDraft();
@@ -899,13 +1100,38 @@ async function initialize() {
   listen(els.runButton, "click", () => runSketch("block"));
   listen(els.resetButton, "click", resetPreset);
   listen(els.copyLinkButton, "click", copyShareLink);
+  listen(els.copySourceButton, "click", copySource);
+  listen(els.outputPicker, "change", () => inspectOutput(els.outputPicker.value));
+  listen(els.returnOutput, "click", () => {
+    inspectOutput("");
+    els.outputPicker.focus({ preventScroll: true });
+  });
+  listen(els.jumpToCue, "click", () => {
+    const producer = inspectedOutput && host?.outputProducer(inspectedOutput, els.code.value);
+    if (!producer) return;
+    applyPanel("code");
+    editorPresentation.revealRange(producer.range);
+  });
+  listen(els.playPreview, "click", () => {
+    const fullscreen = els.main.querySelector("[data-enter-presentation]");
+    fullscreen.focus({ preventScroll: true });
+    void runSketch("buffer");
+  });
   listen(els.code, "input", () => {
     if (!rendererReady && els.code.value !== state.selectedExample.code.trimStart()) autoRunOnReady = false;
     revision++;
-    state.explicitCode = false;
+    state.locallyEdited = true;
+    state.explicitCode ||= state.selectedExample === newSketch;
     state.rawCode = null;
     state.legacyDraft = Boolean(state.selectedExample.usesLegacyControls?.(els.code.value));
     queueShareSync();
+    refreshInspection();
+    if (rendererUnavailable) showFallback("Live preview unavailable.", true);
+    else if (!hasWorkingOutput) {
+      state.waitingForPlay = false;
+      els.playPreview.hidden = true;
+      showInitialPreview(editorExamples.includes(state.selectedExample), true);
+    }
   });
   listen(els.code, "keydown", (event) => {
     if (event.key !== "Enter") return;
@@ -917,24 +1143,31 @@ async function initialize() {
   listen(els.clearButton, "click", async () => {
     if (!rendererReady || state.runtime._lost) return;
     const output = document.querySelector("#scene-output").value;
+    const entry = draftEntry;
     const attempt = ++invocation;
     try {
       const id = await host.clear(state.runtime.synth[output]);
+      if (entry !== draftEntry || !rendererReady) return;
+      hasWorkingOutput = host.availableOutputs().length > 0;
       if (attempt === invocation) {
         clearError();
         setStatus("Scene cleared (" + id + ")");
       }
       syncComponentControls();
       updateParameterStatus();
+      refreshInspection();
     } catch (error) {
       if (attempt === invocation) report(error);
     }
   });
   listen(document.querySelector("#shutdown-btn"), "click", shutdown);
   listen(els.retryButton, "click", () => {
-    rememberDraft(buildShareUrl());
-    flushPendingDraft();
+    if ((state.locallyEdited || state.reviewBeforeRun) && !checkpointDraft()) return;
     window.location.reload();
+  });
+  listen(els.still, "error", () => {
+    els.still.hidden = true;
+    els.fallbackLabel.textContent = "Still image unavailable.";
   });
 
   restoreDraft();
@@ -948,6 +1181,9 @@ async function initialize() {
     els.retryButton.hidden = false;
     els.runButton.disabled = true;
     els.clearButton.disabled = true;
+    els.playPreview.hidden = true;
+    showFallback("Live preview unavailable.", true);
+    refreshInspection();
     report(error);
   };
 
@@ -985,9 +1221,11 @@ async function initialize() {
     rendererReady = true;
     els.runButton.disabled = false;
     els.clearButton.disabled = false;
+    els.playPreview.disabled = false;
+    refreshInspection();
     const runnable = editorExamples.includes(state.selectedExample);
     if (autoRunOnReady) runSketch("buffer");
-    else if (state.explicitCode || state.reviewBeforeRun || !runnable) {
+    else if (state.waitingForPlay || state.explicitCode || state.reviewBeforeRun || !runnable) {
       showLoadedStatus(state.explicitCode || (runnable && state.reviewBeforeRun));
     } else {
       setStatus("Draft ready. Run to apply it.");

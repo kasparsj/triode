@@ -277,7 +277,7 @@
     },
     {
       "name": "setOutputFrameHook",
-      "signature": "setOutputFrameHook(hook: TriodeOutputFrameHook): () => void",
+      "signature": "setOutputFrameHook(hook: TriodeOutputFrameHook, options?: { /** Return a temporary presentation output, or undefined to show the authored display. */ presentationOutput?: () => unknown; }): () => void",
       "description": "Install a frame hook for this renderer. The disposer removes only this installation."
     },
     {

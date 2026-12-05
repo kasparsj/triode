@@ -268,7 +268,10 @@ declare class TriodeRenderer {
   tick(dt: number, uniforms?: unknown): void;
   onFrame(callback: (dt: number, time: number) => void): void;
   /** Install a frame hook for this renderer. The disposer removes only this installation. */
-  setOutputFrameHook(hook: TriodeOutputFrameHook): () => void;
+  setOutputFrameHook(hook: TriodeOutputFrameHook, options?: {
+    /** Return a temporary presentation output, or undefined to show the authored display. */
+    presentationOutput?: () => unknown;
+  }): () => void;
   liveGlobals(enable?: boolean): boolean;
   dispose(): void;
 }

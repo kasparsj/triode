@@ -123,9 +123,22 @@ describe('triode-synth deterministic tick and non-fatal errors', () => {
     expect(runtime.presentation.draw).toHaveBeenCalledTimes(2)
     expect(runtime.presentation.draw).toHaveBeenLastCalledWith(runtime.renderer, selected, runtime.o, false)
     removePublished()
+    let inspected = runtime.o[1]
+    runtime.isRenderingAll = true
+    const removeInspection = runtime.setOutputFrameHook(({ drawRetained }) => {
+      drawRetained()
+    }, { presentationOutput: () => inspected })
     runtime.tick(20)
     expect(runtime.o[0].tick).toHaveBeenCalledTimes(2)
+    expect(runtime.o[1].tick).toHaveBeenCalledTimes(2)
     expect(runtime.presentation.draw).toHaveBeenCalledTimes(3)
+    expect(runtime.presentation.draw).toHaveBeenLastCalledWith(runtime.renderer, inspected, runtime.o, false)
+    expect(runtime.isRenderingAll).toBe(true)
+    expect(runtime.output).toBe(selected)
+    inspected = undefined
+    runtime.tick(20)
+    expect(runtime.presentation.draw).toHaveBeenLastCalledWith(runtime.renderer, selected, runtime.o, true)
+    removeInspection()
     expect(runtime._handleRuntimeError).not.toHaveBeenCalled()
   })
 

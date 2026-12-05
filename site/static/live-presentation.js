@@ -1,16 +1,18 @@
-export function mountPresentation(root, enter, onChange) {
+export function mountPresentation(root, enter, onChange, preserveView) {
   const exit = root.querySelector("[data-exit-presentation]");
   let session;
 
   function finish() {
     const { siblings, restoreFocus, scroll } = session;
     session = undefined;
-    delete root.dataset.presentation;
-    root.removeAttribute("role");
-    root.removeAttribute("aria-modal");
-    document.removeEventListener("keydown", handleKey);
-    for (const sibling of siblings) sibling.inert = false;
-    onChange(false);
+    preserveView(() => {
+      delete root.dataset.presentation;
+      root.removeAttribute("role");
+      root.removeAttribute("aria-modal");
+      document.removeEventListener("keydown", handleKey);
+      for (const sibling of siblings) sibling.inert = false;
+      onChange(false);
+    });
     if (restoreFocus) {
       window.scrollTo(...scroll);
       enter.focus({ preventScroll: true });
@@ -44,11 +46,13 @@ export function mountPresentation(root, enter, onChange) {
       }
     }
     session = { siblings, restoreFocus: true, scroll: [window.scrollX, window.scrollY] };
-    root.dataset.presentation = "page";
-    root.setAttribute("role", "dialog");
-    root.setAttribute("aria-modal", "true");
-    document.addEventListener("keydown", handleKey);
-    onChange(true);
+    preserveView(() => {
+      root.dataset.presentation = "page";
+      root.setAttribute("role", "dialog");
+      root.setAttribute("aria-modal", "true");
+      document.addEventListener("keydown", handleKey);
+      onChange(true);
+    });
     exit.focus({ preventScroll: true });
     try {
       // Enter is a user gesture. The page overlay is already usable if denied.

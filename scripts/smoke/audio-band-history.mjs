@@ -6,14 +6,6 @@ import { audioBandHistory } from "../../site/playground-r3f/audio-band-history.j
 function observeAudio() {
   const NativeAudioContext = window.AudioContext;
   const sessions = [];
-  const backends = new WeakMap();
-  const nativeGetContext = window.HTMLCanvasElement.prototype.getContext;
-  window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
-    const context = nativeGetContext.call(this, kind, ...args);
-    if (context && (kind === "webgpu" || kind === "webgl2"))
-      backends.set(this, kind);
-    return context;
-  };
 
   window.AudioContext = class extends NativeAudioContext {
     constructor() {
@@ -57,7 +49,6 @@ function observeAudio() {
   };
 
   window.bandHistoryProbe = {
-    backend: (canvas) => backends.get(canvas),
     sessions: () =>
       sessions.map(({ context, ...sample }) => ({
         ...sample,
@@ -205,13 +196,11 @@ export async function checkAudioBandHistory(
   });
   await context.addInitScript(observeAudio);
   try {
-    const gallery = await context.newPage();
-    const galleryErrors = attachErrorCollectors(gallery, baseUrl);
-    const galleryURL = selectedBackend(
-      new URL("/examples/index.html", baseUrl),
-    );
-    await gallery.goto(galleryURL.href);
-    await checkLoop(gallery, thumbnail);
+    const editor = await context.newPage();
+    const editorErrors = attachErrorCollectors(editor, baseUrl);
+    editor.on("dialog", (dialog) => dialog.accept());
+    await editor.goto(selectedBackend(new URL("/", baseUrl)).href);
+    await checkLoop(editor, thumbnail);
     if (thumbnail) return;
 
     const audio = (page) => page.getByRole("group", { name: label });
@@ -276,72 +265,14 @@ export async function checkAudioBandHistory(
       );
     };
 
-    const openGalleryPreset = () =>
-      gallery.getByRole("link", { name: label, exact: true }).click();
-    await openGalleryPreset();
-    const preview = gallery
-      .locator('.sketch-stage[data-preview-state="playing"]')
-      .getByLabel(`${label} live preview`);
-    await preview.waitFor();
-    await playButton(gallery).evaluate((button) => button.click());
-    assert.deepEqual(
-      await readSessions(gallery),
-      [],
-      "The gallery opens silently and ignores scripted Play clicks",
-    );
-    const backend = await preview.evaluate((canvas) =>
-      window.bandHistoryProbe.backend(canvas),
-    );
-    const still = await preview.screenshot();
-    await play(gallery, 0);
-    assert.ok(
-      !(await preview.screenshot()).equals(still),
-      "The gallery feedback displays the live texture",
-    );
-    await gallery
-      .getByRole("button", { name: "Fullscreen", exact: true })
-      .click();
-    const presentation = gallery.getByRole("dialog");
-    await presentation
-      .getByRole("button", { name: "Pause audio", exact: true })
-      .waitFor();
-    await pause(gallery, 0);
-    await play(gallery, 0);
-    await presentation
-      .getByRole("button", { name: "Exit fullscreen", exact: true })
-      .click();
-    await presentation.waitFor({ state: "hidden" });
-    const editorHref = await gallery
-      .getByRole("link", { name: "Open in Playground" })
-      .getAttribute("href");
-    await gallery.getByRole("link", { name: "Back to Examples" }).click();
-    await closed(gallery, 0);
-    await openGalleryPreset();
-    await preview.waitFor();
-    await playButton(gallery).waitFor();
-    assert.equal(
-      (await readSessions(gallery)).length,
-      1,
-      "Returning to the gallery preset needs a new gesture",
-    );
-    assert.deepEqual(galleryErrors, []);
-    await gallery.close();
-
-    const editor = await context.newPage();
-    const editorErrors = attachErrorCollectors(editor, baseUrl);
-    editor.on("dialog", (dialog) => dialog.accept());
-    await editor.goto(new URL(editorHref, galleryURL).href);
+    await editor.getByRole("link", { name: label, exact: true }).click();
     await waitForCueStatus(editor, "");
     const rendering = await editor.evaluate(
       () => window.bandHistoryProbe.rendering,
     );
     checkRenderer(rendering);
-    assert.equal(backend, rendering.backend);
-    assert.deepEqual(
-      await readSessions(editor),
-      [],
-      "The Playground opens silently",
-    );
+    await playButton(editor).evaluate((button) => button.click());
+    assert.deepEqual(await readSessions(editor), [], "Opening a sketch and scripted Play stay silent");
 
     const canvas = editor.getByLabel("Triode stage", { exact: true });
     const sourceTexture = () =>
@@ -360,6 +291,9 @@ export async function checkAudioBandHistory(
       "The Playground displays the live feedback",
     );
     await pause(editor, 0);
+    await editor.getByRole("button", { name: "Fullscreen", exact: true }).click();
+    assert.equal(await playButton(editor).isVisible(), true);
+    await editor.getByRole("button", { name: "Exit fullscreen", exact: true }).click();
     const held = await sourceTexture();
     await editor.waitForTimeout(160);
     assert.equal(
@@ -506,7 +440,7 @@ export async function checkAudioBandHistory(
     await closed(editor, 5);
     assert.deepEqual(editorErrors, []);
     console.log(
-      `Audio Band History passed in Examples and Playground (${rendering.backend})`,
+      `Audio Band History passed from the gallery through the Playground (${rendering.backend})`,
     );
   } finally {
     await context.close();

@@ -3,10 +3,11 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkCommunityRoutes, checkArchiveViewer } from "./community-routes.mjs";
 import { chromium, firefox } from "playwright";
 import { playgroundExamples } from "../../site/playground/examples.js";
 import {
-  editorExamples, fluidBlueSketchUrl, imagePaletteSketchUrl, textureLayoutSketchUrl, waveformScopeSketchUrl,
+  editorExamples, fluidBlueSketchUrl, imagePaletteSketchUrl, mandelbrotSketchUrl, textureLayoutSketchUrl, waveformScopeSketchUrl,
 } from "../../site/playground-r3f/example-ports.js";
 import { cueDestinations, cueRange } from "../../site/playground-r3f/cue-source.js";
 import { checkLiveCueRehearsals } from "./live-cue-rehearsals.mjs";
@@ -74,13 +75,13 @@ const contentTypes = {
 
 const resolvePath = (requestPath) => {
   const cleanPath = requestPath.split("?")[0];
-  // The archived GUI fixture checks the repository's vendored copy first.
-  if (cleanPath === "/vendor/dat.gui.min.js") {
+  // Mount the same emitted tree at a Pages-style project prefix.
+  const mountedPath = cleanPath.replace(/^\/triode(?=\/)/, "");
+  if (mountedPath === "/vendor/dat.gui.min.js") {
     return path.join(rootDir, "vendor/dat.gui.min.js");
   }
-  const relativePath = decodeURIComponent(cleanPath).replace(/^\/+/, "");
-  const filePath = path.resolve(siteDistDir, relativePath);
-
+  const relativePath = decodeURIComponent(mountedPath).replace(/^\/+/, "");
+  const filePath = path.resolve(siteDistDir, relativePath || "index.html");
   if (!filePath.startsWith(siteDistDir + path.sep)) {
     return null;
   }
@@ -91,17 +92,18 @@ const resolvePath = (requestPath) => {
 const server = createServer(async (req, res) => {
   try {
     const urlPath = req.url || "/";
-    const filePath = resolvePath(
-      urlPath === "/" ? "/examples/index.html" : urlPath,
-    );
+    const filePath = resolvePath(urlPath);
     if (!filePath) {
       res.writeHead(403);
       res.end("Forbidden");
       return;
     }
 
-    const data = await fs.readFile(filePath);
-    const ext = path.extname(filePath);
+    const file = (await fs.stat(filePath)).isDirectory()
+      ? path.join(filePath, "index.html")
+      : filePath;
+    const data = await fs.readFile(file);
+    const ext = path.extname(file);
     res.writeHead(200, {
       "content-type": contentTypes[ext] || "application/octet-stream",
       "cache-control": "no-store",
@@ -994,10 +996,8 @@ const checkPlaygroundAttribution = async (browser, baseUrl) => {
     }
 
     await picker.selectOption(drawRange);
-    await page.getByRole("button", { name: "Preview", exact: true }).click();
-    const copyLink = page.getByRole("button", { name: "Copy link", exact: true });
-    await copyLink.focus();
-    await page.keyboard.press("Tab");
+    await page.locator("#preview-tab").click();
+    await source.focus();
     assert.ok(await source.evaluate(link => link === document.activeElement));
     await page.keyboard.press("Tab");
     assert.ok(await license.evaluate(link => link === document.activeElement));
@@ -1007,7 +1007,7 @@ const checkPlaygroundAttribution = async (browser, baseUrl) => {
     assert.equal(response.status(), 200);
     assert.match(await response.text(), /Copyright © 2010-2023 three\.js authors/);
 
-    await page.getByRole("button", { name: "Code", exact: true }).click();
+    await page.locator("#code-tab").click();
     const preset = await editor.inputValue();
     const edited = preset + "\n// Attribution smoke draft\n";
     await editor.fill(edited);
@@ -1030,166 +1030,59 @@ const checkPlaygroundAttribution = async (browser, baseUrl) => {
 };
 
 const checkGalleryAttribution = async (browser, baseUrl) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-  const cards = page.locator(".examples-grid .sketch-card");
-  const viewer = page.locator("#sketch-viewer");
-  const source = viewer.getByRole("link", { name: "Original Three.js source" });
-  const license = viewer.getByRole("link", { name: "MIT license" });
-  const origin = "Three.js adaptation";
-  const copyCue = viewer.getByRole("button", { name: "Copy cue", exact: true });
-  const cueStatus = viewer.getByRole("status").and(viewer.locator("[data-copy-cue-status]"));
-  const componentSource = viewer.getByRole("link", { name: "View component source" });
-  const componentReference = viewer.getByRole("link", { name: "Read the Playground component reference" });
-
-  async function checkComponentGuide(id, componentPath, section, step) {
-    await copyCue.waitFor();
-    assert.match(await componentSource.getAttribute("href"), componentPath);
-    assert.equal(await componentReference.getAttribute("href"), `../docs/reference/playground-components.html#${section}`);
-    assert.ok(await viewer.getByText(step).isVisible());
-    assert.equal(await cueStatus.textContent(), "", "The empty clipboard status remains in the accessibility tree");
-    await copyCue.click();
-    await cueStatus.filter({ hasText: "select all the editor text, and paste to replace it" }).waitFor();
-    assert.equal(await page.evaluate(() => window.copiedGalleryCue),
-      editorExamples.find(example => example.id === id).code.trimStart());
-  }
-
+  const page = await browser.newPage({ reducedMotion: "reduce" });
   try {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, "clipboard", {
-        value: { async writeText(text) { window.copiedGalleryCue = text; } },
-      });
-    });
-    const url = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
-    await page.goto(url.href);
-    const entries = await cards.evaluateAll(elements => elements.map(card => ({
-      id: card.dataset.sketch,
-      source: card.dataset.reference ?? null,
-      origin: card.querySelector(".sketch-origin")?.textContent ?? null,
-    })));
-    assert.deepEqual(new Map(entries.map(({ id, ...entry }) => [id, entry])),
-      new Map(editorExamples.map(({ id, reference }) => [id, {
-        source: reference ? upstreamExamples + reference : null,
-        origin: reference ? origin : null,
-      }])));
+    await page.goto(selectedBackend(new URL(baseUrl)).href);
+    await page.getByRole("searchbox", { name: "Search sketches" }).fill("Three.js adaptation");
+    const cards = page.locator(".sketch-card:visible");
+    assert.equal(await cards.count(), editorExamples.filter(({ reference }) => reference).length);
+    await page.getByRole("link", { name: "BufferGeometry Draw Range", exact: true }).click();
 
-    await page.getByRole("searchbox", { name: "Search sketches" }).fill(origin);
-    assert.equal(await cards.filter({ visible: true }).count(), editorExamples.filter(({ reference }) => reference).length);
-    const drawRange = page.getByRole("link", { name: "BufferGeometry Draw Range" });
-    await drawRange.locator(".sketch-origin").waitFor();
-    assert.match(await drawRange.getAttribute("aria-describedby"), /^sketch-origin-draw-range-jsx$/);
-    await drawRange.click();
-    await viewer.locator(".sketch-origin").waitFor();
+    const source = page.getByRole("link", { name: "Original Three.js source" });
     assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_buffergeometry_drawrange.html");
-    assert.match(await viewer.locator(".sketch-attribution").innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
-    await checkComponentGuide("draw-range-jsx", /\/components\/particle-links\.jsx$/, "particlelinks",
-      /Set Link distance to zero in the Playground/);
-    assert.match(await viewer.getByRole("link", { name: "View source", exact: true }).getAttribute("href"),
-      /\/threejs\/draw-range\.js$/);
-    const referencePage = await page.request.get(await componentReference.evaluate(link => link.href));
-    assert.equal(referencePage.status(), 200);
-    const referenceHtml = await referencePage.text();
-    assert.match(referenceHtml, /id="particlelinks"/);
-    const componentHref = await componentSource.getAttribute("href");
-    assert.ok(referenceHtml.includes(`href="${componentHref}"`), "Docs and gallery links use the same source revision");
+    assert.match(await page.locator("#example-attribution").innerText(), /© 2010–2023 three\.js authors.*fernandojsg/);
+    const guide = page.locator("#component-guide-link");
+    const component = page.locator("#component-source-link");
+    const componentHref = await component.getAttribute("href");
+    assert.match(componentHref, /\/components\/particle-links\.jsx$/);
+    const response = await page.request.get(await guide.evaluate(link => link.href));
+    assert.equal(response.status(), 200);
+    const reference = await response.text();
+    assert.match(reference, /id="particlelinks"/);
+    assert.ok(reference.includes(`href="${componentHref}"`), "Docs and Playground share the source revision");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goBack();
-    await drawRange.locator(".sketch-origin").waitFor();
     await page.getByRole("link", { name: "Morph Targets", exact: true }).click();
-    await viewer.locator(".sketch-origin").waitFor();
-    assert.match(await viewer.locator(".sketch-attribution").innerText(), /Discover three\.js/);
+    assert.match(await page.locator("#example-attribution").innerText(), /Discover three\.js/);
     assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_morphtargets.html");
-    await source.focus();
-    await page.keyboard.press("Tab");
-    assert.ok(await license.evaluate(link => link === document.activeElement));
+    const license = page.getByRole("link", { name: "MIT license" });
     const notice = await page.request.get(await license.evaluate(link => link.href));
     assert.equal(notice.status(), 200);
     assert.match(await notice.text(), /Copyright © 2010-2023 three\.js authors/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-
-    url.searchParams.set("example", "column-field-rehearsal-jsx");
-    await page.goto(url.href);
-    await checkComponentGuide("column-field-rehearsal-jsx", /\/components\/column-field\.jsx$/, "columnfield",
-      /Change Ridge → Count in the Playground.*Ridge cue and choose Run.*Alt\+Enter/);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-
-    await page.getByRole("link", { name: "Back to Examples" }).click();
-    await page.getByRole("link", { name: "Instanced Columns", exact: true }).click();
-    await checkComponentGuide("instanced-columns-jsx", /\/components\/column-field\.jsx$/, "columnfield",
-      /Choose City as the Height rule in the Playground.*renderScene and choose Run.*Ctrl\+Shift\+Enter/);
-
-    await page.getByRole("link", { name: "Back to Examples" }).click();
-    await page.getByRole("link", { name: "Textured Box", exact: true }).click();
-    await viewer.getByRole("heading", { name: "Textured Box", exact: true }).waitFor();
-    assert.equal(await viewer.locator(".sketch-origin").count(), 0);
-    assert.equal(await viewer.locator(".sketch-attribution").isVisible(), false);
-    assert.equal(await copyCue.isVisible(), false);
-    assert.equal(await componentSource.isVisible(), false);
-    assert.ok(await viewer.getByRole("link", { name: "Read the quickstart" }).isVisible());
-    console.log("Examples gallery attribution and component guides passed (desktop and mobile viewers)");
   } finally {
     await page.close();
   }
 };
 
 const checkGalleryIndex = async (browser, baseUrl) => {
-  const page = await browser.newPage();
+  const editor = await browser.newPage();
   try {
-    await routeHostedAssets(page);
-    await page.context().addInitScript(() => {
+    await editor.context().addInitScript(() => {
       window.observeTriodePlayground = (runtime, host) => {
         window.triodeRendering = runtime.rendering;
         window.inspectGalleryBox = () => host.inspect(runtime.o[0]);
       };
-      const getContext = window.HTMLCanvasElement.prototype.getContext;
-      window.galleryCanvasContexts = new WeakMap();
-      window.HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
-        const context = getContext.call(this, kind, ...args);
-        if (context && (kind === "webgpu" || kind === "webgl2")) window.galleryCanvasContexts.set(this, kind);
-        return context;
-      };
     });
-    const response = await page.goto(selectedBackend(new URL(`${baseUrl}/examples/index.html`)).href);
+    const response = await editor.goto(selectedBackend(new URL(baseUrl)).href);
     assert.equal(response.status(), 200);
-    const links = await page.locator(".examples-grid a").evaluateAll((anchors) =>
-      anchors.map((anchor) => [anchor.querySelector("h3").textContent, anchor.href]),
-    );
-    assert.deepEqual(
-      new Map(links),
-      new Map(editorExamples.map(({ id, label }) => {
-        const details = selectedBackend(new URL(`${baseUrl}/examples/index.html`));
-        details.searchParams.set("example", id);
-        return [label, details.href];
-      })),
-    );
-    assert.equal(links.length, editorExamples.length);
-    const images = await page.locator(".examples-grid img").evaluateAll(stills => stills.map(img => img.src));
-    assert.equal(images.length, links.length);
-    await Promise.all(images.map(async source => {
-      const response = await page.request.get(hostedAssetUrl(source));
-      assert.equal(response.status(), 200, source);
-      const image = await response.body();
-      assert.equal(image.toString("ascii", 8, 12), "WEBP", source);
-    }));
-    assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
-
-    const search = page.getByRole("searchbox", { name: "Search sketches" });
-    await search.fill("no sketch matches this");
-    await page.getByRole("heading", { name: "No sketches found" }).waitFor();
-    await page.getByRole("button", { name: "Clear search" }).click();
-    assert.equal(await search.inputValue(), "");
-
-    await page.getByRole("link", { name: "Textured Box", exact: true }).click();
-    const preview = page.locator('.sketch-stage[data-preview-state="playing"] canvas');
-    await preview.waitFor({ timeout: PAGE_TIMEOUT_MS });
-    if (expectedBackend) assert.equal(await preview.evaluate(canvas => window.galleryCanvasContexts.get(canvas)), expectedBackend);
-    const [editor] = await Promise.all([
-      page.context().waitForEvent("page"),
-      page.getByRole("link", { name: "Open in Playground" }).click(),
-    ]);
+    assert.match(await response.text(), /New sketch/);
+    await editor.getByRole("link", { name: "Textured Box", exact: true }).click();
     const status = editor.locator("#status");
     await status.filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
     const editorUrl = new URL(editor.url());
+    assert.equal(editorUrl.pathname, "/playground/index.html");
     assert.equal(editorUrl.searchParams.get("example"), texturedBoxId);
     assert.equal(editorUrl.searchParams.get("backend"), forcedWebgl2 ? "webgl2" : null);
     checkRenderer(await editor.evaluate(() => window.triodeRendering));
@@ -1229,64 +1122,38 @@ const checkGalleryIndex = async (browser, baseUrl) => {
     await field.press("Control+Shift+Enter");
     await status.filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
     assert.equal(await editor.locator("#stage-output-label").textContent(), "Output o0");
-    await editor.close();
-    await page.getByRole("link", { name: "Back to Examples" }).click();
-    await page.getByRole("link", { name: "Textured Box", exact: true }).waitFor();
-    assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
-
-    for (const id of ["mixed-sketch", "yellow-box-jsx"]) {
-      const unavailable = new URL(`${baseUrl}/examples/index.html?example=${id}`);
-      await page.goto(unavailable.href);
-      await page.getByRole("heading", { name: "Sketch not found" }).waitFor();
-
-      const retiredPreset = selectedBackend(new URL(`${baseUrl}/playground/index.html?example=${id}`));
-      await page.goto(retiredPreset.href);
-      await page.locator("#status").filter({ hasText: "Scene committed (1)" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
-      assert.equal(await page.locator("#example-select").inputValue(), texturedBoxId);
-    }
-    const retiredDraft = selectedBackend(new URL(`${baseUrl}/playground/index.html`));
-    const code = '// Saved edit 🎛️\r\nsolid(params.spin / 4).out(o1);\r\n';
-    const params = '{ "spin": 3 }';
-    retiredDraft.searchParams.set("example", "mixed-sketch");
-    retiredDraft.searchParams.set("code", code);
-    retiredDraft.searchParams.set("params", params);
-    await page.goto(retiredDraft.href);
-    await page.locator("#status").filter({ hasText: "Shared sketch loaded" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
-    assert.equal(await page.getByLabel("Scene cue").inputValue(), code.replaceAll("\r\n", "\n"));
-    await page.getByRole("button", { name: "Copy Link" }).click();
-    const recovered = new URL(page.url());
-    assert.equal(recovered.searchParams.get("example"), "textured-box");
-    assert.equal(recovered.searchParams.get("code"), code);
-    assert.equal(recovered.searchParams.get("params"), params);
   } finally {
-    await page.close();
+    await editor.close();
   }
 };
 
 const checkHostedGallery = async (browser, baseUrl, { title, sketchUrl, checkCanvas }) => {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ reducedMotion: "reduce" });
   const errors = attachErrorCollectors(page, baseUrl);
   try {
     await routeHostedAssets(page);
-    await page.goto(selectedBackend(new URL(`${baseUrl}/examples/index.html`)).href);
+    await page.addInitScript(() => {
+      window.observeTriodePlayground = runtime => { window.hostedRendering = runtime.rendering; };
+    });
+    await page.goto(selectedBackend(new URL(baseUrl)).href);
     await page.getByRole("link", { name: title, exact: true }).click();
-    const stage = page.locator('.sketch-stage[data-preview-state="playing"]');
-    const canvas = stage.getByLabel(`${title} live preview`);
-    await canvas.waitFor({ timeout: PAGE_TIMEOUT_MS });
-    if (expectedBackend) {
-      assert.ok(await canvas.evaluate((surface, backend) => Boolean(surface.getContext(backend)), expectedBackend));
-    }
-    const viewer = page.locator("#sketch-viewer");
-    assert.equal(await viewer.getByRole("link", { name: "Triode Extensions" }).getAttribute("href"),
-      sketchUrl);
-    assert.ok(await viewer.getByRole("link", { name: "CC BY-NC-SA 4.0" }).isVisible());
-    const still = viewer.getByAltText(`Still from ${title}`);
+    const standalone = page.locator("#hosted-sketch-link");
+    await standalone.waitFor();
+    assert.equal(await standalone.getAttribute("href"), sketchUrl);
+    assert.ok(await page.getByRole("link", { name: "CC BY-NC-SA 4.0" }).isVisible());
+    const still = page.getByAltText(`Still from ${title}`);
+    await still.waitFor();
     assert.equal(await still.getAttribute("src"), `${sketchUrl}preview.webp`);
     await still.evaluate(image => image.decode());
 
-    await checkCanvas(page, canvas);
+    await page.locator("#play-preview-btn").click();
+    await page.locator("#status").filter({ hasText: "Scene committed" }).waitFor({ timeout: PAGE_TIMEOUT_MS });
+    const canvas = page.locator("#playground-canvas");
+    const rendering = await page.evaluate(() => window.hostedRendering);
+    checkRenderer(rendering);
+    if (checkCanvas) await checkCanvas(page, canvas);
     assert.deepEqual(errors, [], errors.join("\n"));
-    console.log(`${title} gallery passed (${expectedBackend ?? "automatic backend"}, hosted preview and live frames)`);
+    console.log(`${title} direct gallery route passed (${rendering.backend}, hosted preview and live frame)`);
   } finally {
     await page.close();
   }
@@ -1323,8 +1190,8 @@ const checkFluidBlueGallery = (browser, baseUrl) => checkHostedGallery(browser, 
   async checkCanvas(page, canvas) {
     const first = await canvas.screenshot();
     await page.waitForTimeout(300);
-    assert.ok(!(await canvas.screenshot()).equals(first), "Fluid Blue animates in the gallery");
-    await page.getByRole("link", { name: "Back to Examples" }).click();
+    assert.ok(!(await canvas.screenshot()).equals(first), "Fluid Blue animates in the Playground");
+    await page.locator("#example-details").click();
     await page.locator('iframe[title="Triode extension"]').waitFor({ state: "detached", timeout: PAGE_TIMEOUT_MS });
   },
 });
@@ -1353,86 +1220,6 @@ const checkImagePaletteGallery = (browser, baseUrl) => checkHostedGallery(browse
     assert.ok(colors >= 4, "The Image Palette live preview shows multiple palette bands");
   },
 });
-
-const checkGalleryRecovery = async (browser, baseUrl) => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  try {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
-      const probe = { blocked: true, contextAttempts: 0, captures: 0 };
-      const keyListeners = new Map([
-        ["keydown", new Set()],
-        ["keyup", new Set()],
-      ]);
-      probe.listenerCount = () => [...keyListeners.values()].reduce((sum, listeners) => sum + listeners.size, 0);
-      const add = document.addEventListener;
-      const remove = document.removeEventListener;
-      document.addEventListener = function (type, listener, options) {
-        keyListeners.get(type)?.add(listener);
-        return add.call(this, type, listener, options);
-      };
-      document.removeEventListener = function (type, listener, options) {
-        keyListeners.get(type)?.delete(listener);
-        return remove.call(this, type, listener, options);
-      };
-      const getContext = window.HTMLCanvasElement.prototype.getContext;
-      const captureStream = window.HTMLCanvasElement.prototype.captureStream;
-      window.HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
-        if (kind.includes("webgl") && this.closest(".sketch-stage")) {
-          probe.contextAttempts++;
-          if (probe.blocked) return null;
-        }
-        return getContext.call(this, kind, ...options);
-      };
-      window.HTMLCanvasElement.prototype.captureStream = function (...options) {
-        if (this.closest(".sketch-stage")) probe.captures++;
-        return captureStream?.apply(this, options);
-      };
-      window.galleryProbe = probe;
-    });
-
-    await page.goto(`${baseUrl}/examples/index.html`);
-    const filters = page.locator(".sketch-filter-list button");
-    await filters.first().focus();
-    let previous = -Infinity;
-    for (const filter of await filters.all()) {
-      const left = await filter.evaluate((button) => {
-        if (document.activeElement !== button) throw new Error("Keyboard order differs from DOM order");
-        return button.offsetLeft;
-      });
-      assert.ok(left > previous, "Keyboard order must follow visible filter order");
-      previous = left;
-      await page.keyboard.press("Tab");
-    }
-
-    await page.getByRole("link", { name: "Textured Box", exact: true }).click();
-    const failed = page.locator('.sketch-stage[data-preview-state="failed"]');
-    const retry = page.getByRole("button", { name: "Retry preview" });
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await failed.waitFor({ timeout: PAGE_TIMEOUT_MS });
-      await page.waitForFunction(() => window.galleryProbe.listenerCount() === 0);
-      assert.equal(await failed.locator("canvas").count(), 0);
-      assert.equal(await failed.locator("img").isVisible(), true);
-      const contexts = await page.evaluate(() => window.galleryProbe.contextAttempts);
-      if (attempt < 2) {
-        await retry.click();
-        await page.waitForFunction((count) => window.galleryProbe.contextAttempts > count, contexts);
-      }
-    }
-
-    await page.evaluate(() => { window.galleryProbe.blocked = false; });
-    await retry.click();
-    await page.locator('.sketch-stage[data-preview-state="playing"] canvas').waitFor({ timeout: PAGE_TIMEOUT_MS });
-    assert.ok(await page.evaluate(() => window.galleryProbe.listenerCount() >= 2),
-      "the live stage owns at least the runtime's keydown and keyup listeners");
-    assert.equal(await page.evaluate(() => window.galleryProbe.captures), 0);
-    await page.getByRole("button", { name: "Pause preview" }).click();
-    await page.waitForFunction(() => window.galleryProbe.listenerCount() === 0);
-    assert.equal(await page.locator(".sketch-stage canvas").count(), 0);
-  } finally {
-    await page.close();
-  }
-};
 
 const checkPresetOwnership = async (browser, baseUrl) => {
   const page = await browser.newPage();
@@ -1469,6 +1256,7 @@ const checkPresetOwnership = async (browser, baseUrl) => {
     });
     await page.goto(`${baseUrl}/playground/index.html?example=render-to-texture-jsx&backend=webgl2`);
     await waitForCommit(1);
+    await page.getByRole("button", { name: "Side by side" }).click();
     assert.deepEqual(await readOutputs(), { passes: [0, 1, 1, 0], cameraZ: 100 });
 
     await source.fill("solid(0.7, 0.1, 0.2).out(o3);");
@@ -2623,6 +2411,11 @@ const main = async () => {
   });
 
   try {
+    if (process.argv.includes("--community-routes-only")) {
+      await checkCommunityRoutes(browser, baseUrl, { selectedBackend, hostedAssetUrl });
+      await checkArchiveViewer(browser, baseUrl);
+      return;
+    }
     if (thumbnail || process.argv.includes("--audio-band-history-only")) {
       await checkAudioBands();
       return;
@@ -2704,8 +2497,11 @@ const main = async () => {
     await checkWaveformGallery(browser, baseUrl);
     await checkFluidBlueGallery(browser, baseUrl);
     await checkImagePaletteGallery(browser, baseUrl);
+    await checkHostedGallery(browser, baseUrl, { title: "Mandelbrot", sketchUrl: mandelbrotSketchUrl });
+    await checkHostedGallery(browser, baseUrl, { title: "Texture Layout", sketchUrl: textureLayoutSketchUrl });
     await checkGalleryIndex(browser, baseUrl);
-    await checkGalleryRecovery(browser, baseUrl);
+    await checkCommunityRoutes(browser, baseUrl, { selectedBackend, hostedAssetUrl });
+    await checkArchiveViewer(browser, baseUrl);
     await checkPresetOwnership(browser, baseUrl);
     const generatedFailures = await runGeneratedExampleChecks(
       browser,

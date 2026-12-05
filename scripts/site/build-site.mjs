@@ -5,7 +5,9 @@ import { createHash } from "node:crypto";
 import { build as buildBundle } from "vite";
 import { execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { exampleCatalog, renderExampleCards, renderExamples, sketchSourceAssets } from "./examples.mjs";
+import {
+  archiveCatalog, exampleCatalog, renderArchiveExample, renderExamplesCompatibility, renderGallery,
+} from "./examples.mjs";
 import { renderSiteHead, renderSiteHeader } from "./site-shell.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -878,41 +880,14 @@ const collectSearchEntries = (page, markdown, headings) => {
 const sourceHrefFor = (source) =>
   `${githubRepoUrl}/blob/${buildMetadata.gitSha || "main"}/${normalize(source)}`;
 
-const renderHome = (body) => {
-  const featuredIds = ["textured-box-jsx", "feedback-kaleid", "scene-texture-bridge-jsx"];
-  const featured = featuredIds.map((id) => exampleCatalog.find((entry) => entry.id === id));
-  return `
-    <main class="home" id="main-content" tabindex="-1">
-      <section class="home-hero" aria-labelledby="home-title">
-        <div class="home-intro">
-          <h1 id="home-title">Live-code<br>your visuals.</h1>
-          <p>Run Hydra-style signals and JSX scenes on the same stage.</p>
-          <div class="home-actions">
-            <a class="btn primary" href="examples/index.html">Browse examples</a>
-            <a class="btn quiet" href="${quickstartOutput}">Read the quickstart</a>
-          </div>
-        </div>
-        <figure class="home-hero-visual">
-          <img src="assets/examples/textured-box-hero.webp" alt="A cube wrapped in a blue and gold shader texture" width="543" height="411" fetchpriority="high">
-          <figcaption>
-            <a href="examples/index.html?example=textured-box-jsx">Textured Box</a>
-            <span>Live shader texture on JSX geometry</span>
-          </figcaption>
-        </figure>
-      </section>
-      <section class="home-featured" aria-labelledby="featured-title">
-        <div class="home-featured-heading">
-          <h2 id="featured-title">Start with a sketch</h2>
-          <a class="btn quiet" href="examples/index.html">All examples</a>
-        </div>
-        <div class="home-cards">${renderExampleCards({ entries: featured })}</div>
-      </section>
+const renderHome = (body, entries) => `
+    <main class="gallery-page" id="main-content" tabindex="-1">
+      ${renderGallery({ entries, sourceTreeUrl: buildMetadata.sourceTreeUrl })}
       <section class="home-docs prose" aria-labelledby="triode-documentation">
         ${body}
         <p class="doc-meta"><a href="${escapeAttr(sourceHrefFor("docs/index.md"))}">View documentation source</a></p>
       </section>
     </main>`;
-};
 
 const renderDocPage = (page, body, headings) => {
   const pageIndex = paginationPages.indexOf(page);
@@ -951,7 +926,7 @@ const renderDocPage = (page, body, headings) => {
     </main>`;
 };
 
-const buildDocPages = async (exampleOutputBySource) => {
+const buildDocPages = async (exampleOutputBySource, galleryEntries) => {
   const searchEntries = [];
 
   for (const page of docPages) {
@@ -966,10 +941,10 @@ const buildDocPages = async (exampleOutputBySource) => {
     await writeText(page.output, renderLayout({
       title: page.label,
       outputPath: page.output,
-      activeKey: isHome ? "home" : "docs",
-      content: isHome ? renderHome(body) : renderDocPage(page, body, headings),
+      activeKey: isHome ? "gallery" : "docs",
+      content: isHome ? renderHome(body, galleryEntries) : renderDocPage(page, body, headings),
       styles: isHome ? '<link rel="stylesheet" href="assets/gallery.css">' : "",
-      scripts: isHome ? "" : `<script type="module" src="${escapeAttr(relativeHref(page.output, "assets/docs.js"))}"></script>`,
+      scripts: `<script type="module" src="${escapeAttr(relativeHref(page.output, isHome ? "assets/gallery.js" : "assets/docs.js"))}"></script>`,
     }));
   }
 
@@ -1010,19 +985,37 @@ const createExampleOutputMap = (exampleSources) => {
   return outputBySource;
 };
 
-const renderExamplesIndex = async () => {
+const collectArchiveManifest = async () => {
+  const directory = path.join(outDir, "legacy-playground/examples");
+  const index = await fs.readFile(path.join(directory, "index.html"), "utf8");
+  const manifest = [...index.matchAll(/<p><code>([a-z0-9/-]+\.js)<\/code><\/p>/g)]
+    .map((match) => match[1]);
+  await Promise.all(manifest.map((source) => fs.access(path.join(directory, source.replace(/\.js$/, ".html")))));
+  return manifest;
+};
+
+const renderExamplesIndex = async (entries) => {
   const outputPath = "examples/index.html";
-  const { content, styles, scripts } = renderExamples({
-    sourceTreeUrl: buildMetadata.sourceTreeUrl,
-  });
   await writeText(outputPath, renderLayout({
-    title: "Examples",
+    title: "Gallery",
     outputPath,
-    activeKey: "examples",
-    content,
-    styles,
-    scripts,
+    content: renderExamplesCompatibility(entries),
+    styles: '<link rel="stylesheet" href="../assets/gallery.css">',
+    scripts: '<script type="module" src="../assets/examples-compatibility.js"></script>',
   }));
+};
+
+const renderArchivePages = async (entries) => {
+  for (const entry of entries) {
+    const outputPath = `archive/${entry.id}/index.html`;
+    await writeText(outputPath, renderLayout({
+      title: entry.label,
+      outputPath,
+      content: renderArchiveExample(entry),
+      styles: '<link rel="stylesheet" href="../../assets/gallery.css">',
+      scripts: '<script type="module" src="../../assets/archive-viewer.js"></script>',
+    }));
+  }
 };
 
 const renderExamplePages = async (exampleSources, outputBySource) => {
@@ -1045,7 +1038,6 @@ const renderExamplePages = async (exampleSources, outputBySource) => {
 
 const copyStaticAssets = async (archive, glslSource) => {
   await fs.cp(path.join(rootDir, "site/static"), path.join(outDir, "assets"), { recursive: true });
-  await Promise.all(sketchSourceAssets.map(([filename, source]) => writeText(filename, source)));
 
   await fs.mkdir(path.join(outDir, "dist"), { recursive: true });
   await fs.copyFile(
@@ -1074,16 +1066,7 @@ const copyStaticAssets = async (archive, glslSource) => {
     build: {
       outDir: playgroundDir,
       rollupOptions: {
-        preserveEntrySignatures: "exports-only",
-        input: {
-          index: path.join(rootDir, "site/playground-r3f/index.html"),
-          "gallery-stage": path.join(rootDir, "site/playground-r3f/gallery-stage.js"),
-        },
-        output: {
-          entryFileNames: ({ name }) => name === "gallery-stage"
-            ? "gallery-stage.js"
-            : "assets/[name]-[hash].js",
-        },
+        input: path.join(rootDir, "site/playground-r3f/index.html"),
       },
     },
   });
@@ -1162,7 +1145,15 @@ const build = async () => {
   const exampleOutputBySource = createExampleOutputMap(exampleSources);
 
   await copyStaticAssets(archive, glslSource);
-  const searchEntries = await buildDocPages(exampleOutputBySource);
+  const manifest = await collectArchiveManifest();
+  const archiveEntries = archiveCatalog(manifest);
+  const galleryEntries = [...exampleCatalog, ...archiveEntries];
+  const pinnedSources = new Set(manifest.map((source) => `examples/${source}`));
+  for (const source of exampleSources) {
+    if (!pinnedSources.has(source)) throw new Error(`No pinned demo for original example: ${source}`);
+  }
+  await Promise.all(galleryEntries.filter((entry) => !entry.hosted).map((entry) => fs.access(path.join(outDir, entry.image))));
+  const searchEntries = await buildDocPages(exampleOutputBySource, galleryEntries);
   await writeText(
     "docs/search-index.json",
     `${JSON.stringify(
@@ -1174,13 +1165,14 @@ const build = async () => {
       2,
     )}\n`,
   );
-  await renderExamplesIndex();
-  await renderExamplePages(exampleSources, exampleOutputBySource);
+  await renderExamplesIndex(galleryEntries);
+  await renderArchivePages(archiveEntries);
+  await renderExamplePages([...pinnedSources], createExampleOutputMap(pinnedSources));
   await writeNotFoundPage();
 
   console.log(`Site generated at ${outDir}`);
   console.log(`Docs pages: ${docPages.length}`);
-  console.log(`Example pages: ${exampleSources.length}`);
+  console.log(`Gallery: ${exampleCatalog.length} maintained, ${archiveEntries.length} archive-only · ${pinnedSources.size} original demo routes`);
   console.log(`Source offer: ${buildMetadata.sourceTreeUrl} (${buildMetadata.displayLabel})`);
 };
 
