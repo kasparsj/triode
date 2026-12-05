@@ -1000,7 +1000,7 @@ async function runSketch(gesture) {
         };
       },
     });
-    if (rendererUnavailable) return;
+    if (!rendererReady) return;
     refreshInspection();
     if (entry !== draftEntry || parameterScope !== paramOwner) return;
     syncComponentControls();
@@ -1131,6 +1131,11 @@ async function initialize() {
     if (!link || event.defaultPrevented || event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
       (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+    if (link.matches('.skip-link[href="#main-content"]')) {
+      event.preventDefault();
+      els.main.focus();
+      return;
+    }
     if (state.locallyEdited || state.reviewBeforeRun) {
       if (!checkpointDraft()) event.preventDefault();
     } else {
@@ -1189,7 +1194,9 @@ async function initialize() {
     const attempt = ++invocation;
     try {
       const id = await host.clear(state.runtime.synth[output]);
-      if (entry !== draftEntry || !rendererReady) return;
+      if (!rendererReady) return;
+      refreshInspection();
+      if (entry !== draftEntry) return;
       hasWorkingOutput = host.availableOutputs().length > 0;
       if (attempt === invocation) {
         clearError();
@@ -1197,7 +1204,6 @@ async function initialize() {
       }
       syncComponentControls();
       updateParameterStatus();
-      refreshInspection();
     } catch (error) {
       if (attempt === invocation) report(error);
     }

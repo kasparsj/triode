@@ -385,6 +385,17 @@ async function checkSameDocumentRecovery(page, root) {
   await page.locator("#example-select").selectOption(box);
   await settled(page, "Scene committed (1)");
   const studio = page.url();
+  const skip = page.locator('.skip-link[href="#main-content"]');
+  await skip.press("Enter");
+  assert.equal(page.url(), studio);
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    "main-content",
+  );
+  assert.equal(
+    await page.locator("#status").textContent(),
+    "Scene committed (1)",
+  );
   const draft =
     "// Unsaved across same-document Back\nwindow.communityEvaluated = 1;\nsolid(1).out(o0);";
   await page.evaluate((code) => {

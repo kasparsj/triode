@@ -201,6 +201,7 @@ function installRehearsalProbe() {
       },
       outputPasses: slot => o[slot].passes.map(id),
       outputProducer: (label, source) => host.outputProducer(label, source),
+      availableOutputs: () => host.availableOutputs(),
       resizeStage() {
         const { width, height } = runtime;
         host.resize(width + 8, height + 6);
@@ -1171,6 +1172,32 @@ solid(0.27).out(o3);`;
     currentPreset: "single-dot-jsx",
     currentStatus,
     staleProducer: false,
+  });
+
+  // The probe only advances frames on demand outside cue preparation.
+  await page.locator("#scene-output").selectOption("o3");
+  await page.getByRole("button", { name: "Clear Scene" }).click();
+  await page.locator("#example-select").selectOption("textured-box");
+  await status.filter({ hasText: "Original sketch loaded" }).waitFor();
+  const afterSwitch = await status.textContent();
+  const newSource = await editor.inputValue();
+  await disjointOption.waitFor({ state: "attached" });
+  await outputPicker.selectOption("o3");
+
+  await page.waitForFunction(() => {
+    window.liveCueProbe.tick(1, 0);
+    return !window.liveCueProbe.availableOutputs().includes("o3");
+  });
+  await disjointOption.waitFor({ state: "detached" });
+  assert.equal(await outputPicker.inputValue(), "");
+  assert.equal(await page.locator("#output-inspection").isHidden(), true);
+  assert.equal(await status.textContent(), afterSwitch);
+  assert.equal(await editor.inputValue(), newSource);
+  assert.equal((await probe("graph")).display, "o0");
+  logRehearsal("Disjoint clear on preset switch", renderer, {
+    cleared: "o3",
+    currentPreset: "textured-box",
+    currentStatus: afterSwitch,
   });
 }
 
