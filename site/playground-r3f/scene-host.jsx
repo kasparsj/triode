@@ -153,6 +153,7 @@ export async function createSceneHost(runtime, onError) {
   const committed = new Map();
   const outputProducers = new Map();
   let inspectedOutput;
+  let inspectionEpoch = 0;
   const presetOwners = new Map();
   const disjointPresetSwitches = new Map(runtime.o.map(output => [output, new Map()]));
   const historyEntries = new Map();
@@ -427,7 +428,10 @@ export async function createSceneHost(runtime, onError) {
       const { geometry } = ref.current;
       const position = geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
       const surface = createHeightSurface(position,
-        error => onError(cueError(error, 'Deformation')),
+        error => {
+          if (candidate.active) outputProducers.delete(candidate.output);
+          onError(cueError(error, 'Deformation'));
+        },
         rule => { if (candidate.active) liveParameters.recoverDeformation(candidate.output, rule); });
       candidate.heightSurface = surface;
       return () => { candidate.heightSurface = undefined; };
@@ -1169,7 +1173,7 @@ export async function createSceneHost(runtime, onError) {
       liveReaders: new Map(), params, paramScope, preset,
       componentOverrides: new Map(paramScope?.componentOverrides),
       paramFootprints, paramReads, computedParamReads, draftEntry, resetTrailHistory,
-      findProducer, producers: new Map(),
+      findProducer, producers: new Map(), inspectionEpoch,
       lifetime: new AbortController(), lease, display: null,
       width: runtime.width, height: runtime.height,
     };
@@ -1484,7 +1488,9 @@ export async function createSceneHost(runtime, onError) {
     for (const output of retiringOutputs(job)) retireOutput(output);
     for (const output of new Set([...job.graphs.keys(), ...job.heightRules.keys()])) {
       const producer = job.producers.get(output);
-      if (producer && outputAvailable(output)) outputProducers.set(output, producer);
+      if (job.inspectionEpoch === inspectionEpoch && producer && outputAvailable(output)) {
+        outputProducers.set(output, producer);
+      }
       else outputProducers.delete(output);
     }
     if (inspectedOutput && !outputAvailable(inspectedOutput)) inspectedOutput = undefined;
@@ -1547,6 +1553,7 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function resetOutputInspection() {
+    inspectionEpoch++;
     outputProducers.clear();
     inspectedOutput = undefined;
   }

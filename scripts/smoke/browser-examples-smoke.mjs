@@ -1054,7 +1054,7 @@ const checkGalleryAttribution = async (browser, baseUrl) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goBack();
     await page.getByRole("link", { name: "Morph Targets", exact: true }).click();
-    assert.match(await page.locator("#example-attribution").innerText(), /Discover three\.js/);
+    await page.locator("#example-attribution").filter({ hasText: "Discover three.js" }).waitFor();
     assert.equal(await source.getAttribute("href"), upstreamExamples + "webgl_morphtargets.html");
     const license = page.getByRole("link", { name: "MIT license" });
     const notice = await page.request.get(await license.evaluate(link => link.href));
@@ -1158,6 +1158,20 @@ const checkHostedGallery = async (browser, baseUrl, { title, sketchUrl, checkCan
     await page.close();
   }
 };
+
+const checkMandelbrotGallery = (browser, baseUrl) => checkHostedGallery(browser, baseUrl, {
+  title: "Mandelbrot",
+  sketchUrl: mandelbrotSketchUrl,
+  async checkCanvas(page, canvas) {
+    const zoom = page.locator("#param-zoom");
+    const initial = await zoom.inputValue();
+    await canvas.scrollIntoViewIfNeeded();
+    const rect = await canvas.boundingBox();
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.wheel(0, -180);
+    await page.waitForFunction(value => document.querySelector("#param-zoom").value !== value, initial);
+  },
+});
 
 const checkWaveformGallery = (browser, baseUrl) => checkHostedGallery(browser, baseUrl, {
   title: "Waveform Scope",
@@ -2497,7 +2511,7 @@ const main = async () => {
     await checkWaveformGallery(browser, baseUrl);
     await checkFluidBlueGallery(browser, baseUrl);
     await checkImagePaletteGallery(browser, baseUrl);
-    await checkHostedGallery(browser, baseUrl, { title: "Mandelbrot", sketchUrl: mandelbrotSketchUrl });
+    await checkMandelbrotGallery(browser, baseUrl);
     await checkHostedGallery(browser, baseUrl, { title: "Texture Layout", sketchUrl: textureLayoutSketchUrl });
     await checkGalleryIndex(browser, baseUrl);
     await checkCommunityRoutes(browser, baseUrl, { selectedBackend, hostedAssetUrl });

@@ -317,9 +317,16 @@ function selectDraftEntry() {
   }
 }
 
+function guardDraftExit(event) {
+  if (checkpointDraft()) return;
+  event.preventDefault();
+  event.returnValue = true;
+}
+
 function rememberDraft(url, review = state.locallyEdited || state.reviewBeforeRun) {
   const backup = { href: url.href, review };
   draftBackups.set(draftEntry, backup);
+  if (review) listen(window, "beforeunload", guardDraftExit);
   try {
     sessionStorage.setItem(DRAFT_STORAGE_PREFIX + draftEntry, JSON.stringify(backup));
   } catch {
@@ -328,6 +335,7 @@ function rememberDraft(url, review = state.locallyEdited || state.reviewBeforeRu
 }
 
 function forgetDraft() {
+  window.removeEventListener("beforeunload", guardDraftExit);
   draftBackups.delete(draftEntry);
   try {
     sessionStorage.removeItem(DRAFT_STORAGE_PREFIX + draftEntry);
@@ -685,7 +693,8 @@ function syncComponentControls() {
   const overrideCount = parameterScope.componentOverrides.size;
   const consumedOverrides = overrideCount !== parameterScope.componentOverrideCount;
   if (consumedOverrides) parameterScope.componentOverrideCount = overrideCount;
-  if (consumedOverrides || defaultsChanged) state.rawParams = null;
+  // Opening a shared URL can apply or consume a component override without editing it.
+  if (state.locallyEdited && (consumedOverrides || defaultsChanged)) state.rawParams = null;
   state.componentControls = next;
   state.legacyControls = legacy;
   if (changed) {
@@ -768,10 +777,16 @@ const loadExample = (exampleId, options = {}) => {
   const requestedExample = playgroundExamples.find((example) => example.id === exampleId);
   // The original editor used its first preset as the parameter schema for code-only links.
   const nextExample = requestedExample ?? (neutral ? newSketch : hasCodeOverride ? legacyExamples[0] : defaultExample);
-  for (const lease of activeCues) lease.cancel();
-  activeCues.clear();
-  if (nextExample === newSketch) host?.resetOutputs();
-  else host?.resetOutputInspection();
+  // A blank draft starts a new graph. Preset switches retain the existing
+  // lease rules for disjoint outputs that can finish before the new preset.
+  if (nextExample === newSketch) {
+    for (const lease of activeCues) lease.cancel();
+    activeCues.clear();
+    host?.resetOutputs();
+  } else {
+    for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
+    host?.resetOutputInspection();
+  }
   inspectedOutput = undefined;
   hasWorkingOutput = false;
   if (audioBands) {
@@ -864,7 +879,10 @@ function report(cause, range, source, { updateStatus = true } = {}) {
   const { name, line, column } = cueErrorLocation(cause, source, range);
   const details = [name, line && ("Line " + line + (column ? ", column " + column : ""))].filter(Boolean);
   showError([...details, error.message].join("\n"));
-  if (error.stage === "Deformation") updateParameterStatus();
+  if (error.stage === "Deformation") {
+    updateParameterStatus();
+    refreshInspection();
+  }
 }
 
 function currentParams() {

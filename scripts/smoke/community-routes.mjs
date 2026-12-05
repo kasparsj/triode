@@ -227,6 +227,29 @@ async function checkCompatibility(page, root) {
   assert.equal((await page.request.get(glsl.href)).status(), 200);
 }
 
+async function checkComponentShare(page, root) {
+  const url = new URL("playground/index.html", root);
+  const params = '{ "component:o0:terrain-surface:Ridge:relief" : 1.10 }';
+  url.search = new URLSearchParams({
+    example: "terrain-component-pilot-jsx",
+    params,
+    backend: "webgl2",
+  });
+  await page.goto(url.href);
+  await settled(page, "Scene committed (1)");
+  const relief = page.locator(
+    '[data-component="Ridge"] [data-control="relief"] input[type="number"]',
+  );
+  assert.equal(await relief.inputValue(), "1.1");
+  await page.locator("#copy-link-btn").click();
+  assert.equal(new URL(page.url()).searchParams.get("params"), params);
+  await relief.fill("1.2");
+  await page.locator("#copy-link-btn").click();
+  assert.deepEqual(JSON.parse(new URL(page.url()).searchParams.get("params")), {
+    "component:o0:terrain-surface:Ridge:relief": 1.2,
+  });
+}
+
 async function checkNeutralDraft(page, root, context) {
   await page.goto(root.href);
   await page.locator("[data-new-sketch]").first().click();
@@ -267,6 +290,36 @@ async function checkNeutralDraft(page, root, context) {
     /Could not save this draft/,
   );
   assert.equal(await editor.inputValue(), draft);
+  // With both writes unavailable, Back offers the native stay-on-page dialog.
+  await editor.click();
+  const originalUrl = page.url();
+  await Promise.all([
+    page.waitForEvent("dialog", { timeout: 10000 }).then(async (dialog) => {
+      assert.equal(dialog.type(), "beforeunload");
+      await dialog.dismiss();
+    }),
+    page.evaluate((code) => {
+      const field = document.querySelector("#code-editor");
+      const replace = window.history.replaceState;
+      const set = window.Storage.prototype.setItem;
+      window.restoreDraftPersistenceForTest = () => {
+        window.history.replaceState = replace;
+        window.Storage.prototype.setItem = set;
+      };
+      window.history.replaceState = () => {
+        throw new Error("History denied by test");
+      };
+      window.Storage.prototype.setItem = () => {
+        throw new Error("Storage denied by test");
+      };
+      field.value = code;
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+      window.history.back();
+    }, draft),
+  ]);
+  assert.equal(page.url(), originalUrl);
+  assert.equal(await editor.inputValue(), draft);
+  await page.evaluate(() => window.restoreDraftPersistenceForTest());
   // A same-tab Gallery click checkpoints input even before the debounce and with denied storage.
   await page.locator("#example-details").evaluate((link) => {
     const set = window.Storage.prototype.setItem;
@@ -352,6 +405,7 @@ export async function checkCommunityRoutes(
     await checkCatalog(page, root, hostedAssetUrl);
     await checkBrowseReturn(page, root);
     await checkNeutralDraft(page, root, context);
+    await checkComponentShare(page, root);
     const versions = await page.request.get(
       new URL("/docs/versions.json", baseUrl).href,
     );
