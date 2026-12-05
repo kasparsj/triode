@@ -75,10 +75,30 @@ dialog::backdrop {
 }
 
 .app-publication img {
+  flex: 0 0 auto;
   width: min(25vw, 8rem);
   height: auto;
   aspect-ratio: 16 / 9;
   object-fit: cover;
+}
+
+.app-publication-credits {
+  min-width: 0;
+}
+
+.app-source-history-list {
+  max-block-size: min(8rem, 15dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-block-start: 0.25rem;
+}
+
+@media (max-width: 720px) {
+  .app-toolbar:has(.app-publication) {
+    box-sizing: border-box;
+    max-block-size: 55dvh;
+    overflow-y: auto;
+  }
 }
 
 .app-unavailable {

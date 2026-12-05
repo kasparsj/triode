@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   acceptBridgeMessage,
+  createPreviewCapture,
   postBridgeMessage,
+  sameRevisionSnapshot,
   unpackDraftUrl,
   validDraft,
   validNavigation,
+  validPreviewImage,
   validRevisionSnapshot,
   writeDraft,
 } from "../../site/static/phase-two-bridge.js";
@@ -102,5 +105,37 @@ describe("private revision transport", () => {
     const circular = { ...revision.parameterDefaults[0], invalid: {} };
     circular.invalid = circular;
     expect(validRevisionSnapshot({ ...revision, parameterDefaults: [circular] })).toBe(false);
+  });
+
+  it("compares saved source, defaults, and values independent of key order", () => {
+    const { name, ...descriptor } = revision.parameterDefaults[0];
+    const reordered = {
+      ...revision,
+      parameterDefaults: [{ ...descriptor, name }],
+      parameterValues: { [component]: 1.1 },
+    };
+    expect(sameRevisionSnapshot(revision, reordered)).toBe(true);
+    expect(sameRevisionSnapshot(revision, { ...reordered, source: "Different source" })).toBe(false);
+    expect(sameRevisionSnapshot(revision, { ...reordered, parameterValues: { [component]: 1.2 } })).toBe(false);
+    reordered.parameterDefaults[0].value = 1.2;
+    expect(sameRevisionSnapshot(revision, reordered)).toBe(false);
+  });
+
+  it("rejects malformed or oversized JPEG frame messages", () => {
+    expect(validPreviewImage("data:image/jpeg;base64,/9j/2Q==")).toBe(true);
+    expect(validPreviewImage("data:image/png;base64,/9j/2Q==")).toBe(false);
+    expect(validPreviewImage("data:image/jpeg;base64,/9j/2")).toBe(false);
+    expect(validPreviewImage("data:image/jpeg;base64,AAAAAAA=")).toBe(false);
+    expect(validPreviewImage("data:image/jpeg;base64,/9j/" + "A".repeat(128 * 1024))).toBe(false);
+  });
+
+  it("drops a pending frame if the renderer changes before the drawing loop", async () => {
+    const capture = createPreviewCapture({ width: 20, height: 20 });
+    let matches = true;
+    const pending = capture.request(() => matches);
+    expect(await capture.request(() => true)).toBeNull();
+    matches = false;
+    capture.frame();
+    expect(await pending).toBeNull();
   });
 });

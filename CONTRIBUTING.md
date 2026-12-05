@@ -52,6 +52,9 @@ opens your saved drafts. **Save draft** updates the working copy. **Save checkpo
 records an independent snapshot, and **Checkpoints** lets you restore one as
 the working draft. Saved code waits for **Run** when you open or restore it.
 
+For publishing, reporting and moderation, see the
+[community publishing guide](docs/community-publishing.md).
+
 ```bash
 node scripts/smoke/phase-two-routing.mjs
 node scripts/smoke/phase-two-accounts.mjs

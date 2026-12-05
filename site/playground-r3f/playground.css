@@ -685,6 +685,15 @@
     display: none;
   }
 
+  .playground-page[data-panel="preview"]:not([data-presentation]) .playground-actions:has(#run-whole-sketch-btn:not([hidden])) {
+    display: flex;
+  }
+
+  .playground-page[data-panel="preview"]:not([data-presentation])
+    .playground-actions:has(#run-whole-sketch-btn:not([hidden])) > :not(#run-whole-sketch-btn) {
+    display: none;
+  }
+
   .playground-panels {
     display: flex;
     margin-bottom: 17px;

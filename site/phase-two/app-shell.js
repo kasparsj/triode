@@ -5,9 +5,11 @@ import {
   privateKey,
   postBridgeMessage,
   reviewKey,
+  sameRevisionSnapshot,
   unpackDraftUrl,
   validDraft,
   validNavigation,
+  validPreviewImage,
   validRevisionSnapshot,
   writeDraft,
 } from "/phase-two-bridge.js";
@@ -333,16 +335,21 @@ function showFrame(url, review, seed) {
   if (!route.rendererPath) return;
   generation = crypto.randomUUID();
   copy.hidden = Boolean(seed && !publication);
-  copy.disabled = routeIsEditor(route);
+  copy.disabled = !publication && routeIsEditor(route);
   share.hidden = true;
 
   const source = new URL(route.rendererPath, rendererOrigin);
-  source.search = canonical.search;
-  source.searchParams.delete("sketch");
+  if (publication) {
+    const backend = canonical.searchParams.get("backend");
+    if (backend) source.searchParams.set("backend", backend);
+  } else {
+    source.search = canonical.search;
+    source.searchParams.delete("sketch");
+    source.hash = canonical.hash;
+  }
   if (seed) source.searchParams.set(privateKey, "1");
   source.searchParams.set(frameKey, generation);
   if (review) source.searchParams.set(reviewKey, "1");
-  source.hash = canonical.hash;
   const next = document.createElement("iframe");
   next.title = main.getAttribute("aria-label");
   next.referrerPolicy = "no-referrer";
@@ -368,9 +375,8 @@ function receiveDraft(message) {
   sketchSnapshot = editableSnapshot(message.snapshot);
   entry.draftVersion = (entry.draftVersion ?? 0) + 1;
   revision = nextRevision;
-  const editable = publication && editableSnapshot(publication.snapshot);
   const edited = publication
-    ? JSON.stringify(sketchSnapshot) !== JSON.stringify(editable)
+    ? !sameRevisionSnapshot(sketchSnapshot, publishedSeed)
     : snapshot.code !== null || snapshot.params !== null || (!firstDraft && draft.mode !== snapshot.mode);
   draft = {
     ...snapshot,
@@ -387,7 +393,7 @@ function receiveDraft(message) {
     saveDraft();
     copy.disabled = false;
   }
-  if (!share.hidden) share.value = canonical.href;
+  if (!share.hidden) share.value = publication ? publishedLink : canonical.href;
   if (firstDraft) window.dispatchEvent(new Event("triode:app-draft"));
   return true;
 }
@@ -519,7 +525,7 @@ async function navigate(destination, rendererRequest) {
     if (originalFrame) originalFrame.inert = false;
     navigating = false;
     if (frame === originalFrame) {
-      copy.disabled = routeIsEditor(rendererEntry()) && (!draft || draftUnavailable);
+      copy.disabled = !publication && routeIsEditor(rendererEntry()) && (!draft || draftUnavailable);
       if (rendererRequest) stay(rendererRequest);
     }
   }
@@ -547,9 +553,7 @@ window.addEventListener("message", (event) => {
   const message = acceptBridgeMessage(event, frame?.contentWindow, rendererOrigin, generation);
   if (!message) return;
   if (message.type === "preview-captured" && pendingPreview?.token === message.request) {
-    const preview = message.preview;
-    finishPreview(typeof preview === "string" && preview.length <= 128 * 1024 &&
-      /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview) ? preview : null);
+    finishPreview(!privateDraftChanged() && validPreviewImage(message.preview) ? message.preview : null);
   } else if (message.type === "attribution") showAttribution(message.href);
   else if (message.type === "draft") receiveDraft(message);
   else if (message.type === "draft-unavailable" && routeIsEditor(rendererEntry()) &&
@@ -559,7 +563,7 @@ window.addEventListener("message", (event) => {
     durable = false;
     clearTimeout(saveTimer);
     invalidateFlush();
-    copy.disabled = true;
+    copy.disabled = !publication;
     share.hidden = true;
     say("This draft cannot fit in a share link. Shorten it before switching sketches.");
   } else if (message.type === "flushed" && pendingFlush && message.request === pendingFlush.token &&
@@ -616,7 +620,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 function clipboardFallback() {
-  share.value = publication ? new URL("/s/" + publication.id, location.origin).href : canonical.href;
+  share.value = publication ? publishedLink : canonical.href;
   share.hidden = false;
   share.select();
   share.focus();
@@ -626,9 +630,9 @@ function clipboardFallback() {
 copy.addEventListener("click", async (event) => {
   if (!event.isTrusted || navigating || privateId !== null) return;
   const currentFrame = frame;
-  const acknowledgedLink = flushDraft().then((acknowledged) => {
+  const acknowledgedLink = publication ? Promise.resolve(publishedLink) : flushDraft().then((acknowledged) => {
     if (!acknowledged || frame !== currentFrame) throw new Error("Editor did not confirm the link");
-    return publication ? new URL("/s/" + publication.id, location.origin).href : canonical.href;
+    return canonical.href;
   });
   try {
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
@@ -660,6 +664,8 @@ gallery.addEventListener("click", (event) => {
   void navigate({ kind: "link", path: url.pathname, search: url.search, hash: url.hash });
 });
 
+const publishedSeed = editableSnapshot(publication?.snapshot);
+const publishedLink = publication && new URL("/s/" + publication.id, location.origin).href;
 const url = selectInitialPreset(clearTransport(new URL(location.href)));
 entry = history.state?.[entryKey] ?? { ...freshEntry(), catalogId: catalogFor(url) };
 try {
@@ -670,5 +676,5 @@ try {
 const saved = readCheckpoint(entry, url);
 if (saved) entry.draftVersion = saved.draftVersion ?? entry.draftVersion;
 showFrame(saved ? new URL(saved.href) : url, Boolean(publication || saved?.review || entry.review),
-  publication && (editableSnapshot(saved?.snapshot) ?? editableSnapshot(publication.snapshot)));
+  publication && (editableSnapshot(saved?.snapshot) ?? publishedSeed));
 if (privateId !== null) writeHistory();

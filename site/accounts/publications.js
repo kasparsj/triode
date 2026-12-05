@@ -136,10 +136,13 @@ async function ownerPublication(request, { db, session, now, digest, json, deny,
   if (!existing) return deny(404);
   if (request.method === "GET" || request.method === "HEAD") return output(existing);
   if (request.method === "DELETE") {
-    await db.prepare(`UPDATE publications SET status = 'unpublished', preview = NULL
-      WHERE id = ? AND status = 'active' AND sketch_id IN (SELECT id FROM private_sketches WHERE account_id = ?)`)
-      .bind(existing.id, session.id).run();
-    return json({ publication: null, license: licenseFor(existing) });
+    const body = await jsonInput(request);
+    if (!validPublicationId(body?.publicationId)) return deny(400);
+    const result = await db.prepare(`UPDATE publications SET status = 'unpublished', preview = NULL
+      WHERE id = ? AND sketch_id = ? AND status = 'active'
+        AND EXISTS (SELECT 1 FROM private_sketches WHERE id = publications.sketch_id AND account_id = ?)`)
+      .bind(body.publicationId, sketchId, session.id).run();
+    return result.meta.changes ? json({ publication: null, license: licenseFor(existing) }) : deny(409);
   }
   if (request.method !== "POST") return deny(405);
   const body = await jsonInput(request, previewLimit + 4096);

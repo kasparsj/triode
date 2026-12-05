@@ -887,7 +887,7 @@ function updateSketchDetails(example) {
     if (href) link.href = href;
     else link.removeAttribute("href");
   };
-  const title = privateOnEntry ? "Private sketch" : example.label;
+  const title = privateOnEntry ? "Saved sketch" : example.label;
   document.title = title + " | Triode";
   document.getElementById("sketch-title").textContent = title;
   const description = document.getElementById("sketch-description");

@@ -8,6 +8,13 @@ const appShell = document.querySelector("#app-main") ? await import("/phase-two-
 const detailConfig = appShell ? JSON.parse(document.querySelector("#app-config").textContent) : null;
 const publication = detailConfig?.publication;
 const communityGallery = gallery && ["/", "/index.html"].includes(location.pathname);
+const publicationGrid = communityGallery ? gallery.querySelector(".examples-grid") : null;
+const publicationStatus = publicationGrid && document.createElement("p");
+if (publicationStatus) {
+  publicationStatus.setAttribute("role", "status");
+  publicationStatus.hidden = true;
+  publicationGrid.before(publicationStatus);
+}
 const publicationPath = "/api/publications";
 const isPublication = (id) => typeof id === "string" && /^p-[a-f0-9]{16}$/.test(id);
 let galleryLoad = 0;
@@ -85,8 +92,9 @@ function caption(action, options = {}) {
 
 function renderHeart(button, id) {
   const membership = hearts.get(id);
+  const count = membership?.count ?? (publication && publication.id === id ? publication.heart.count : undefined);
   const selected = membership?.selected === true;
-  button.textContent = (selected ? "♥" : "♡") + (membership ? " " + membership.count : "");
+  button.textContent = (selected ? "♥" : "♡") + (count === undefined ? "" : " " + count);
   button.setAttribute("aria-pressed", String(selected));
   button.disabled = signingOut || busy.has(id) || pendingHeart(id) || Boolean(account?.profile && !membership);
 }
@@ -189,23 +197,28 @@ function publicationCard(item) {
   return card;
 }
 
+function replacePublications(publications, failure = "") {
+  for (const card of publicationGrid.querySelectorAll("[data-publication]")) {
+    buttons.delete(card.dataset.sketch);
+    hearts.delete(card.dataset.sketch);
+    card.remove();
+  }
+  publicationGrid.prepend(...publications.map(publicationCard));
+  publicationStatus.textContent = failure;
+  publicationStatus.hidden = !failure;
+  gallery.dispatchEvent(new Event("triode:publications"));
+}
+
 async function loadPublicationGallery() {
-  if (!communityGallery) return;
+  if (!publicationGrid) return;
   const load = ++galleryLoad;
   const session = sessionRevision;
+  const current = () => load === galleryLoad && session === sessionRevision;
   try {
     const { publications } = await api(publicationPath);
-    if (load !== galleryLoad || session !== sessionRevision) return;
-    const grid = gallery.querySelector(".examples-grid");
-    for (const card of grid.querySelectorAll("[data-publication]")) {
-      buttons.delete(card.dataset.sketch);
-      hearts.delete(card.dataset.sketch);
-      card.remove();
-    }
-    grid.prepend(...publications.map(publicationCard));
-    gallery.dispatchEvent(new Event("triode:publications"));
+    if (current()) replacePublications(publications);
   } catch {
-    // Built-in sketches are still available if the community feed is offline.
+    if (current()) replacePublications([], "Published sketches are unavailable. Reload to try again.");
   }
 }
 
@@ -228,15 +241,12 @@ async function loadAccount() {
       session = sessionRevision;
     }
     account = current;
-    if (publication && !hearts.has(publication.id)) {
-      hearts.set(publication.id, { count: publication.heart.count, selected: false });
-    }
     syncAccount();
   } catch {
     return;
   }
   await loadPublicationGallery();
-  if (!account.enabled) return;
+  if (load !== accountLoad || session !== sessionRevision || !account?.enabled) return;
   const membershipRevision = heartRevision;
   try {
     const data = await api("/api/hearts");

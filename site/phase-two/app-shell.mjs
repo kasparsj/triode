@@ -16,25 +16,31 @@ function creditLink(text, href) {
 
 function renderPublication(publication) {
   const { title, author, previewUrl, license, attribution } = publication;
-  const credits = attribution ? [
-    creditLink(attribution.title, attribution.sourceUrl),
-    creditLink(attribution.license.name, attribution.license.url),
-    attribution.upstreamCredit && creditLink(attribution.upstreamCredit, attribution.upstreamUrl),
-    attribution.upstreamLicense && creditLink(attribution.upstreamLicense.name, attribution.upstreamLicense.url),
-    accreditationRevision(attribution.revisionId),
-  ].filter(Boolean) : [];
+  const credits = [];
+  for (let source = attribution; source; source = source.sourceAttribution) {
+    const revision = source.revisionId;
+    credits.push([
+      creditLink(source.title, source.sourceUrl) + (source.author ? " by " + escapeHtml(source.author) : ""),
+      creditLink(source.license.name, source.license.url),
+      source.upstreamCredit && creditLink(source.upstreamCredit, source.upstreamUrl),
+      source.upstreamLicense && creditLink(source.upstreamLicense.name, source.upstreamLicense.url),
+      revision && `<code title="${escapeHtml(revision)}">${escapeHtml(revision.slice(0, 12))}</code>`,
+    ].filter(Boolean).join(" · "));
+  }
   return `<section class="app-publication" aria-label="Published sketch">
     <img src="${escapeHtml(previewUrl)}" alt="Captured preview" width="160" height="90">
-    <div>
+    <div class="app-publication-credits">
       <h1>${escapeHtml(title)}</h1>
       <p>By ${escapeHtml(author)} · ${creditLink(license.name, license.url)}</p>
-      ${credits.length ? `<p>Source: ${credits.join(" · ")}</p>` : ""}
+      ${credits.length ? `<p>Source: ${credits[0]}</p>` : ""}
+      ${credits.length > 1 ? `<details class="app-source-history">
+        <summary>Earlier source credits and licenses</summary>
+        <div class="app-source-history-list" role="region" aria-label="Earlier source credits and licenses" tabindex="0">
+          ${credits.slice(1).map((credit) => `<p>Source: ${credit}</p>`).join("")}
+        </div>
+      </details>` : ""}
     </div>
   </section>`;
-}
-
-function accreditationRevision(id) {
-  return id ? `<code title="${escapeHtml(id)}">${escapeHtml(id.slice(0, 12))}</code>` : "";
 }
 
 export function renderUnavailableSketch() {
@@ -49,7 +55,8 @@ export function renderUnavailableSketch() {
 export function renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, revisionIds, attribution = [], publication }) {
   const title = publication?.title ?? catalog?.[route.catalogId]?.label ??
     ({ current: "Playground", original: "Original Playground", viewer: "Archived sketch", demo: "Original demo" })[route.kind];
-  const localRoutes = Object.fromEntries(Object.entries(routes).filter(([, entry]) => entry.mount === route.mount));
+  const localRoutes = Object.fromEntries(Object.entries(routes).filter(([path, entry]) =>
+    entry.mount === route.mount || (publication && path === "/index.html")));
   const config = JSON.stringify({ appOrigin, rendererOrigin, route, routes: localRoutes, catalog, revisionIds, attribution, publication })
     .replaceAll("<", "\\u003c");
   const gallery = publication ? "/index.html" : (route.mount || "") + "/index.html";

@@ -285,14 +285,17 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
       const withdraw = button("Unpublish", async () => {
         withdraw.disabled = true;
         try {
-          await api(path, { method: "DELETE", csrf: account.csrf });
+          await api(path, { method: "DELETE", csrf: account.csrf, data: { publicationId: publication.id } });
           if (!active()) return;
           closeDialog(dialog);
           say("Sketch unpublished. Your private draft and checkpoints are still available.");
         } catch (error) {
           if (!active()) return;
           if (error.status === 401) refreshSession();
-          else message.textContent = "Could not unpublish this sketch. Try again.";
+          else if (error.status === 409) {
+            message.textContent = "This release is no longer published. Close and reopen to see the current release.";
+            return;
+          } else message.textContent = "Could not unpublish this sketch. Try again.";
           withdraw.disabled = false;
         }
       });
