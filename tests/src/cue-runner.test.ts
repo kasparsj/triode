@@ -71,6 +71,15 @@ it('passes named preview scope arguments into the compiled async function', asyn
   })).resolves.toEqual(['o0', 23, 'undefined']);
 });
 
+it('allows a local declaration to shadow a named preview binding', async () => {
+  const createRef = () => ({ current: null });
+  const host = harness(() => ({ ref: createRef, React: { createRef } }));
+  await expect(runCue(host, {
+    ...buffer('// @cue writes=o0\nconst ref = React.createRef(); return ref.current;'),
+    evaluateCue: evaluateNamedCue,
+  })).resolves.toBeNull();
+});
+
 it('preserves original offsets and gesture diagnostics and cancels failed compilation', async () => {
   const host = harness();
   const source = '\n\n// @cue writes=o0\nconst broken = (';

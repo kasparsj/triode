@@ -52,17 +52,16 @@ H.render(H.o0);
 Replace the Textured Box cue with this version and run the full buffer. Frequency and both spin controls target the transparent scene in `o1`. The Hydra cue layers that scene over yellow noise in `o0`.
 
 ```jsx
-const box = React.createRef();
 const spinX = liveParam("spinX", o1);
 const spinY = liveParam("spinY", o1);
 renderScene(
   <>
-    <mesh ref={box}>
+    <mesh name="box">
       <boxGeometry />
       <TriodeMaterial signal={osc(liveParam("frequency", o1), params.sync, params.offset)
         .rotateDeg(noise(params.noiseScale).mult(45))} />
     </mesh>
-    <Spin target={box} x={() => spinX() * 60} y={() => spinY() * 60} />
+    <Spin target="box" x={() => spinX() * 60} y={() => spinY() * 60} />
   </>,
   o1,
   { cameraPosition: [2, 2, 3], clearAlpha: 0, controls: true },

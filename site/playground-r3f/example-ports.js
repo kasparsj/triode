@@ -77,17 +77,16 @@ await s0.initExtension("${textureLayoutSketchUrl}", () => ({
   seed: seed(), density: density(),
 }));
 
-const box = React.createRef();
 renderScene(
   <>
     <color attach="background" args={[0.65, 0.42, 0.1]} />
     <ambientLight intensity={0.65} />
     <directionalLight position={[2, 3, 4]} intensity={1.2} />
-    <mesh ref={box}>
+    <mesh name="box">
       <boxGeometry />
       <TriodeMaterial signal={src(s0)} lighting="phong" />
     </mesh>
-    <Spin target={box} x={0.45} y={0.65} />
+    <Spin target="box" x={0.45} y={0.65} />
   </>,
   o0,
   { cameraPosition: [2, 1.6, 2.6], controls: true },
@@ -195,18 +194,17 @@ render(o2);
     description: 'Wrap a Hydra signal around a spinning JSX mesh.',
     archive: 'box-tex.js',
   }, `
-const box = React.createRef();
 const spinX = liveParam("spinX", o0);
 const spinY = liveParam("spinY", o0);
 // Multiply the original slider units by 60 for radians per second.
 renderScene(
   <>
-    <mesh ref={box}>
+    <mesh name="box">
       <boxGeometry />
       <TriodeMaterial signal={osc(liveParam("frequency", o0), params.sync, params.offset)
         .rotateDeg(noise(params.noiseScale).mult(45))} />
     </mesh>
-    <Spin target={box} x={() => spinX() * 60} y={() => spinY() * 60} />
+    <Spin target="box" x={() => spinX() * 60} y={() => spinY() * 60} />
   </>,
   o0,
   { cameraPosition: [2, 2, 3], controls: true },
@@ -307,7 +305,7 @@ fbm(params.noiseScale, [0.5, -2, 0]).out(o2, { staticTexture: true });
 
 const wireframe = Boolean(params.wireframe);
 const segments = wireframe ? Math.ceil(params.detail / 3) : params.detail;
-const sun = React.createRef();
+const sun = ref();
 renderScene(
   <>
     <color attach="background" args={[0.4, 0.46, 0.73]} />
@@ -611,7 +609,6 @@ render(o0);
     order: 15, technique: 'Geometry',
     description: 'Use fog and lighting to give a rotating lattice depth.',
   }, `
-const group = React.createRef();
 const grid = Math.max(1, Math.floor(params.grid));
 const spin = liveParam("spin", o0);
 renderScene(
@@ -625,7 +622,7 @@ renderScene(
       <planeGeometry args={[20, 20]} />
       <meshLambertMaterial color={0xffffff} />
     </mesh>
-    <group ref={group} name="preset-motion">
+    <Motion name="preset-motion" spinY={() => spin() * 60}>
       {Array.from({ length: grid * grid }, (_, index) => {
         const i = index % grid;
         const j = Math.floor(index / grid);
@@ -634,8 +631,7 @@ renderScene(
           <meshPhongMaterial color={[i / grid, j / grid, 1 - i / grid]} />
         </mesh>;
       })}
-    </group>
-    <Spin target={group} y={() => spin() * 60} />
+    </Motion>
   </>,
   o0,
   { cameraPosition: [3, 3, 3], controls: true },

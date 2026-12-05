@@ -82,8 +82,11 @@ function compatibleMesh(tree, scene, Spin) {
   const geometry = React.Children.toArray(element.props.children)
     .find((child) => typeof child.type === 'string' && child.type.endsWith('Geometry'));
   const ref = element.props.ref;
-  if (!geometry || !ref || typeof ref !== 'object') return null;
-  if (roots.some(child => child?.type === Spin && child.props.target !== ref)) return null;
+  const spins = roots.filter(child => child?.type === Spin);
+  if (!geometry || (ref != null && typeof ref !== 'object') || (!ref && !spins.length)) return null;
+  if (spins.some(({ props: { target } }) => typeof target === 'string'
+    ? target !== source.name
+    : !ref || target !== ref)) return null;
   return {
     source,
     ref,
@@ -117,12 +120,12 @@ function prepareVisibleScene(candidate, previous, Spin) {
   candidate.scene.remove(mesh.source);
   candidate.scene.add(visible);
   candidate.mesh = { ...mesh, visible };
-  mesh.ref.current = visible;
+  if (mesh.ref) mesh.ref.current = visible;
   return () => {
     candidate.scene.remove(visible);
     candidate.scene.add(mesh.source);
     candidate.mesh = undefined;
-    mesh.ref.current = mesh.source;
+    if (mesh.ref) mesh.ref.current = mesh.source;
     if (saved) {
       copyMesh(visible, saved);
       previous.scene.add(visible);
@@ -476,8 +479,18 @@ export async function createSceneHost(runtime, onError) {
   }
 
   function Spin({ target, x = 0, y = 0, z = 0 }) {
+    const candidate = React.useContext(SceneCandidate);
     useCueFrame((_, dt) => {
-      const object = target.current;
+      let object;
+      if (typeof target === 'string') {
+        if (!target.trim()) throw new Error('Spin target name must be non-empty');
+        const matches = candidate.scene.getObjectsByProperty('name', target);
+        if (!matches.length) throw new Error('Spin target not found: ' + JSON.stringify(target));
+        if (matches.length > 1) throw new Error('Spin target name is ambiguous: ' + JSON.stringify(target));
+        [object] = matches;
+      } else {
+        object = target.current;
+      }
       if (!object) return;
       object.rotation.x += valueOf(x) * dt;
       object.rotation.y += valueOf(y) * dt;
@@ -798,7 +811,8 @@ export async function createSceneHost(runtime, onError) {
 
   function createCueScope(job, lease) {
     const scope = Object.assign(Object.create(null), {
-      React, THREE, TSL, useFrame: useCueFrame, TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
+      React, THREE, TSL, ref: React.createRef, useFrame: useCueFrame,
+      TriodeMaterial, PointField, Path, Segments, DisplacedMaterial,
       useOutputTexture, HeightShadows, TerrainSurface, ColumnField, Waves, bindNumericUniform,
       Spin, PointerFollow, Stack, Circle, Place, Instances, ParticleLinks, writeInstances, samples: createSamples,
     });
@@ -1505,7 +1519,7 @@ export async function createSceneHost(runtime, onError) {
       camera: camera?.uuid,
       pose: camera?.quaternion.toArray(),
       rotation: mesh?.rotation.y,
-      refBound: mesh != null && candidate.mesh.ref.current === mesh,
+      refBound: mesh != null && candidate.mesh.ref?.current === mesh,
       callbacks: candidate?.callbacks.size,
       waterElapsed: candidate?.heightSurface?.elapsed,
       liveParams: liveParameters.inspect(output),

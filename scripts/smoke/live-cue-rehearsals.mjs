@@ -237,11 +237,16 @@ function installRehearsalProbe() {
           ),
         trailClears,
       }),
-      box: () => ({
-        pass: id(o[0].passes[0]),
-        rotation: host.inspect(o[0]).rotation,
-        frequency: host.inspect(o[0]).liveParams.frequency,
-      }),
+      box: () => {
+        const [pass] = o[0].passes;
+        const box = pass.scene.getObjectByName("box");
+        return {
+          pass: id(pass),
+          mesh: box.uuid,
+          rotation: box.rotation.y,
+          frequency: host.inspect(o[0]).liveParams.frequency,
+        };
+      },
       async capture() {
         captured = await pixels(0);
       },
@@ -1040,7 +1045,7 @@ async function checkPointsWaves(context) {
   });
 }
 
-async function checkTexturedBox({ page, probe, tick, renderer, slider }) {
+async function checkTexturedBox({ page, probe, tick, renderer, slider, editor, playCue }) {
   const frequency = slider("Frequency");
   assert.equal(await frequency.inputValue(), "8");
   for (const [attribute, value] of Object.entries({
@@ -1091,6 +1096,48 @@ async function checkTexturedBox({ page, probe, tick, renderer, slider }) {
     pass: after.pass,
     changedPixels,
   });
+
+  const named = await editor.inputValue();
+  const byRef = 'const box = ref();\n' + named
+    .replace('name="box"', 'name="box" ref={box}')
+    .replace('target="box"', 'target={box}');
+  await playCue(byRef);
+  const ref = await probe("box");
+  assert.equal(ref.mesh, spun.mesh);
+  checkPhase(ref.rotation, spun.rotation, "A ref target keeps the accumulated phase");
+  await playCue(named);
+  const byName = await probe("box");
+  assert.equal(byName.mesh, ref.mesh);
+  checkPhase(byName.rotation, ref.rotation, "A named target keeps the accumulated phase");
+  for (const [invalid, error] of [
+    [
+      'renderScene(<mesh name="elsewhere" />, o3);\n' + named.replace('target="box"', 'target="elsewhere"'),
+      'Spin target not found: "elsewhere"',
+    ],
+    [named.replace("<boxGeometry />", '<boxGeometry /><mesh name="box" />'),
+      'Spin target name is ambiguous: "box"'],
+    [named.replace('target="box"', 'target=""'), "Spin target name must be non-empty"],
+  ]) {
+    const prior = await probe("box");
+    await playCue(invalid, undefined, { error });
+    await tick(1);
+    const retained = await probe("box");
+    assert.equal(retained.pass, byName.pass);
+    assert.ok(retained.rotation > prior.rotation, "A rejected edit keeps the old box spinning");
+  }
+
+  await playCue(`function ReplaceableBox() {
+  const [version, setVersion] = React.useState(0);
+  React.useLayoutEffect(() => { window.replaceSpinBox = () => setVersion(1); }, []);
+  return <mesh key={version} name="box"><boxGeometry /><meshBasicMaterial /></mesh>;
+}
+renderScene(<><ReplaceableBox /><Spin target="box" y={1} /></>);`);
+  await tick(1);
+  const original = await probe("box");
+  await page.evaluate(() => window.replaceSpinBox());
+  await page.waitForFunction(mesh => window.liveCueProbe.box().mesh !== mesh, original.mesh);
+  await tick(1);
+  checkPhase((await probe("box")).rotation, 1 / 60, "Spin follows a remounted named mesh");
 }
 
 async function checkLineLoopThread({ probe, tick, playCue, renderer, editor }) {

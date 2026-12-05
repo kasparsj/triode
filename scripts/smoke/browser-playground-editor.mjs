@@ -281,9 +281,9 @@ render(o0);`);
   assert.ok(aborted.rotation > prior.rotation);
   assert.deepEqual(aborted.scenePixel, prior.scenePixel);
 
-  const material = original.replace(starterMaterial,
+  const material = original.replace("React.createRef()", "ref()").replace(starterMaterial,
     "<TriodeMaterial signal={solid(0.9, 0.05, 0.02)} />");
-  const edited = await run("Material edit", material, "Scene committed", false);
+  const edited = await run("Material and ref shorthand edit", material, "Scene committed", false);
   assert.ok(edited.after.scenePixel[0] > edited.after.scenePixel[2], "edited material reaches the GPU");
 
   const rate = await run("Spin-rate edit", material.replace("y={0.8}", "y={1.6}"), "Scene committed", false);
@@ -296,6 +296,7 @@ render(o0);`);
   const elapsed = commits.at(-1).time - commits[0].time;
   assert.ok(elapsed > 0);
   assert.ok(Math.abs((commits.at(-1).rotation - commits[0].rotation) / elapsed - 1.6) < 1e-6);
+
   const ranges = [];
   async function rangeRun(label, source, from, to, action, expected, shouldCommit) {
     const before = await get();

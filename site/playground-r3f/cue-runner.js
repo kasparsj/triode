@@ -8,7 +8,8 @@ function evaluateScopedCue(scope, compiled) {
 }
 
 export function evaluateNamedCue(scope, compiled) {
-  return new AsyncFunction(...Object.keys(scope), compiled)(...Object.values(scope));
+  const body = 'return (async () => {\n' + compiled + '\n})()';
+  return new AsyncFunction(...Object.keys(scope), body)(...Object.values(scope));
 }
 
 export async function runCue(host, { source, range, gesture, prepare, evaluateCue = evaluateScopedCue }) {
