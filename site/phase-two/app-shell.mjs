@@ -2,13 +2,57 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => (
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
 
-export function renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, revisionIds, attribution = [] }) {
-  const title = catalog?.[route.catalogId]?.label ??
+function creditLink(text, href) {
+  try {
+    const url = new URL(href, "https://triode.live");
+    if (url.protocol === "https:" && (href.startsWith("https://") || /^\/(?!\/)/.test(href))) {
+      return `<a href="${escapeHtml(href)}">${escapeHtml(text)}</a>`;
+    }
+  } catch {
+    // Keep the credit visible even when there is no link.
+  }
+  return escapeHtml(text);
+}
+
+function renderPublication(publication) {
+  const { title, author, previewUrl, license, attribution } = publication;
+  const credits = attribution ? [
+    creditLink(attribution.title, attribution.sourceUrl),
+    creditLink(attribution.license.name, attribution.license.url),
+    attribution.upstreamCredit && creditLink(attribution.upstreamCredit, attribution.upstreamUrl),
+    attribution.upstreamLicense && creditLink(attribution.upstreamLicense.name, attribution.upstreamLicense.url),
+    accreditationRevision(attribution.revisionId),
+  ].filter(Boolean) : [];
+  return `<section class="app-publication" aria-label="Published sketch">
+    <img src="${escapeHtml(previewUrl)}" alt="Captured preview" width="160" height="90">
+    <div>
+      <h1>${escapeHtml(title)}</h1>
+      <p>By ${escapeHtml(author)} · ${creditLink(license.name, license.url)}</p>
+      ${credits.length ? `<p>Source: ${credits.join(" · ")}</p>` : ""}
+    </div>
+  </section>`;
+}
+
+function accreditationRevision(id) {
+  return id ? `<code title="${escapeHtml(id)}">${escapeHtml(id.slice(0, 12))}</code>` : "";
+}
+
+export function renderUnavailableSketch() {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketch unavailable | Triode</title><link rel="stylesheet" href="/phase-two-app-shell.css"></head>
+<body><header class="app-toolbar"><a href="/">← Gallery</a></header>
+<main class="app-unavailable"><h1>This sketch is unavailable</h1><p>It may have been unpublished or removed.</p></main>
+</body></html>`;
+}
+
+export function renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, revisionIds, attribution = [], publication }) {
+  const title = publication?.title ?? catalog?.[route.catalogId]?.label ??
     ({ current: "Playground", original: "Original Playground", viewer: "Archived sketch", demo: "Original demo" })[route.kind];
   const localRoutes = Object.fromEntries(Object.entries(routes).filter(([, entry]) => entry.mount === route.mount));
-  const config = JSON.stringify({ appOrigin, rendererOrigin, route, routes: localRoutes, catalog, revisionIds, attribution })
+  const config = JSON.stringify({ appOrigin, rendererOrigin, route, routes: localRoutes, catalog, revisionIds, attribution, publication })
     .replaceAll("<", "\\u003c");
-  const gallery = (route.mount || "") + "/index.html";
+  const gallery = publication ? "/index.html" : (route.mount || "") + "/index.html";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -23,6 +67,7 @@ export function renderAppShell({ appOrigin, rendererOrigin, route, routes, catal
     <a id="app-gallery" href="${escapeHtml(gallery)}">← Gallery</a>
     <button id="app-copy-link" type="button" disabled>Copy link</button>
     <span id="app-status" role="status"></span>
+    ${publication ? renderPublication(publication) : ""}
   </header>
   <main id="app-main" aria-label="${escapeHtml(title)}">
     <input id="app-share-link" aria-label="Sketch link" type="url" readonly hidden>

@@ -44,6 +44,63 @@ export function validRevisionSnapshot(value) {
   }
 }
 
+export function validPreviewImage(value) {
+  return typeof value === "string" && value.length <= 128 * 1024 &&
+    (value.length - "data:image/jpeg;base64,".length) % 4 === 0 &&
+    /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+
+export function sameRevisionSnapshot(left, right) {
+  if (!validRevisionSnapshot(left) || !validRevisionSnapshot(right)) return false;
+  const sorted = (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+    : value;
+  return JSON.stringify(left, sorted) === JSON.stringify(right, sorted);
+}
+
+// Read the canvas in the render loop, before the browser clears its drawing buffer.
+export function createPreviewCapture(canvas) {
+  let pending;
+  return {
+    request(matches) {
+      if (pending || !matches()) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          pending = undefined;
+          resolve(null);
+        }, 1200);
+        pending = { matches, resolve, timer };
+      });
+    },
+    frame() {
+      if (!pending) return;
+      const { matches, resolve, timer } = pending;
+      pending = undefined;
+      clearTimeout(timer);
+      let preview = null;
+      try {
+        if (matches() && canvas.width && canvas.height) {
+          const image = document.createElement("canvas");
+          const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
+          image.width = Math.max(1, Math.round(canvas.width * scale));
+          image.height = Math.max(1, Math.round(canvas.height * scale));
+          image.getContext("2d").drawImage(canvas, 0, 0, image.width, image.height);
+          for (const quality of [0.8, 0.6, 0.4]) {
+            const data = image.toDataURL("image/jpeg", quality);
+            if (validPreviewImage(data)) {
+              preview = data;
+              break;
+            }
+          }
+        }
+      } catch {
+        // A missing or unreadable frame must not be published.
+      }
+      resolve(preview);
+    },
+  };
+}
+
 export function validNavigation(value) {
   if (!value || typeof value !== "object") return false;
   const fields = Object.keys(value).length;
@@ -143,7 +200,7 @@ export const reviewOnEntry = typeof location !== "undefined" && new URLSearchPar
 export const privateOnEntry = typeof location !== "undefined" &&
   new URLSearchParams(location.search).get(privateKey) === "1";
 
-export function createRendererBridge({ snapshot: draftSnapshot, savedRevision, applySnapshot, restoreFocus }) {
+export function createRendererBridge({ snapshot: draftSnapshot, savedRevision, applySnapshot, capturePreview, restoreFocus }) {
   const origin = documentAppOrigin();
   const generation = new URLSearchParams(location.search).get(frameKey);
   if (!origin || window.parent === window || !generationPattern.test(generation ?? "")) return null;
@@ -194,6 +251,12 @@ export function createRendererBridge({ snapshot: draftSnapshot, savedRevision, a
       const current = publish();
       send({ type: "acknowledged", request: flush.request, revision: current.revision });
       flush = undefined;
+    } else if (message.type === "capture-preview" && ready && privateOnEntry && capturePreview &&
+      Number.isSafeInteger(message.request) && validRevisionSnapshot(message.snapshot)) {
+      const finish = (preview) => send({
+        type: "preview-captured", request: message.request, preview: validPreviewImage(preview) ? preview : null,
+      });
+      void Promise.resolve().then(() => capturePreview(message.snapshot)).then(finish, () => finish(null));
     } else if (message.type === "stay" && navigation === message.request) {
       navigation = undefined;
       restoreFocus?.();

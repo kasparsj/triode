@@ -31,7 +31,7 @@ function sqliteD1(database) {
 export async function openPhaseTwoDatabase(filename = ":memory:") {
   const database = new DatabaseSync(filename);
   try {
-    const migrations = await Promise.all(["0001_accounts.sql", "0002_private_sketches.sql"].map((name) =>
+    const migrations = await Promise.all(["0001_accounts.sql", "0002_private_sketches.sql", "0003_publications.sql"].map((name) =>
       readFile(new URL("../../site/accounts/migrations/" + name, import.meta.url), "utf8")
     ));
     database.exec("BEGIN IMMEDIATE");

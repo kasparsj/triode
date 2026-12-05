@@ -111,6 +111,13 @@ async function localAccounts(appPort) {
   } catch {
     throw new Error("TRIODE_PHASE_TWO_ACCOUNT_ALLOWLIST must be a JSON array of provider issuer and subject pairs");
   }
+  let maintainerIdentities;
+  try {
+    maintainerIdentities = JSON.parse(process.env.TRIODE_PHASE_FOUR_MAINTAINER_ALLOWLIST ?? "[]");
+    if (!Array.isArray(maintainerIdentities)) throw new Error();
+  } catch {
+    throw new Error("TRIODE_PHASE_FOUR_MAINTAINER_ALLOWLIST must be a JSON array of provider issuer and subject pairs");
+  }
   const providers = {};
   for (const provider of ["github", "google"]) {
     const prefix = "TRIODE_PHASE_TWO_" + provider.toUpperCase();
@@ -130,7 +137,7 @@ async function localAccounts(appPort) {
   const { openPhaseTwoDatabase } = await import("./local-phase-two-db.mjs");
   const { DB, close } = await openPhaseTwoDatabase(database);
   return {
-    appApi: createAccountsApi({ internalAccounts: true, providers, allowedIdentities }),
+    appApi: createAccountsApi({ internalAccounts: true, providers, allowedIdentities, maintainerIdentities }),
     appEnv: { DB },
     close,
   };

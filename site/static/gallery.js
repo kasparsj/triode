@@ -1,8 +1,14 @@
 import { galleryReference, galleryStateKey } from "./gallery-navigation.js";
 
 const library = document.querySelector("#sketch-library");
-const cards = [...library.querySelectorAll(".sketch-card")];
-const cardLinks = new Map(cards.map((card) => [card.firstElementChild, card.firstElementChild.getAttribute("href")]));
+const cards = () => [...library.querySelectorAll(".sketch-card")];
+const cardLinks = new WeakMap();
+function registerCards() {
+  for (const card of cards()) {
+    const link = card.firstElementChild;
+    if (!cardLinks.has(link)) cardLinks.set(link, link.getAttribute("href"));
+  }
+}
 const search = library.querySelector(".sketch-search");
 const input = search.elements.q;
 const count = library.querySelector(".sketch-count");
@@ -41,7 +47,7 @@ function filterCards() {
   const terms = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const reference = browseReference();
   let matches = 0;
-  for (const card of cards) {
+  for (const card of cards()) {
     const haystack = card.firstElementChild.textContent.toLowerCase();
     const matchesFilter = technique === "Archive"
       ? card.hasAttribute("data-archive-only")
@@ -85,7 +91,7 @@ function restoreSelection() {
     }
   }
   if (snapshot?.key !== key) return;
-  const card = cards.find((entry) => entry.dataset.sketch === snapshot.id && !entry.hidden);
+  const card = cards().find((entry) => entry.dataset.sketch === snapshot.id && !entry.hidden);
   const link = snapshot.id ? card?.firstElementChild : newSketch;
   link?.focus({ preventScroll: true });
   requestAnimationFrame(() => scrollTo(0, snapshot.scroll));
@@ -131,6 +137,12 @@ window.addEventListener("pageshow", () => {
   filterCards();
   restoreSelection();
 });
+library.addEventListener("triode:publications", () => {
+  registerCards();
+  filterCards();
+  restoreSelection();
+});
 library.querySelector(".sketch-filters").hidden = false;
+registerCards();
 readBrowseState();
 filterCards();

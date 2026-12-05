@@ -27,6 +27,7 @@ const staticScripts = new Set([
 ]);
 const pinnedSearchHash = "uhxx7UG3Uu0l9ryvNA/Ghx07IZO38XMtCwZofrsggzs=";
 const rootAssets = {
+  "/phase-four-moderation.js": { source: "site/phase-two/moderation.js", owners: ["app"] },
   "/phase-three-sketches.js": { source: "site/phase-two/sketches.js", owners: ["app"] },
   "/phase-two-app-shell.js": { source: "site/phase-two/app-shell.js", owners: ["app"] },
   "/phase-two-app-shell.css": { source: "site/phase-two/app-shell.css", owners: ["app"] },

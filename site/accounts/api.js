@@ -1,3 +1,6 @@
+import {
+  activePublication, handlePublication, matchPublication, publicationPathId, validPublicationId, writePublicationHeart,
+} from "./publications.js";
 import { handlePrivateSketch, matchPrivateSketch, prepareForkSource } from "./private-sketches.js";
 import { buildAuthorizationUrl, exchangeIdentity } from "./providers.js";
 
@@ -98,6 +101,7 @@ function allowedIdentity(allowed, { issuer, subject }) {
 }
 
 function approvedReturnPath(routes, requested) {
+  if (publicationPathId(requested)) return requested;
   if (typeof requested !== "string" || !Object.hasOwn(routes, requested)) return null;
   const { kind, path } = routes[requested];
   return publicRoutes.has(kind) ? path : null;
@@ -121,7 +125,8 @@ function readIntent(intent, catalog) {
     }
     return null;
   }
-  if (intent.kind === "heart" && typeof intent.id === "string" && Object.hasOwn(catalog, intent.id) &&
+  if (intent.kind === "heart" && typeof intent.id === "string" &&
+      (Object.hasOwn(catalog, intent.id) || validPublicationId(intent.id)) &&
       typeof intent.selected === "boolean") {
     return { kind: "heart", id: intent.id, desired: Number(intent.selected) };
   }
@@ -134,7 +139,14 @@ async function startSignIn(request, context) {
   const returnPath = approvedReturnPath(routes, body?.returnPath);
   const intent = readIntent(body?.intent, catalog);
   if (!returnPath || !intent) return deny(400);
-  const pin = intent.revisionId === undefined ? null : prepareForkSource(context, intent);
+  const detailPublicationId = publicationPathId(returnPath);
+  const actionPublicationId = validPublicationId(intent.id) ? intent.id : undefined;
+  const galleryHeart = !detailPublicationId && routes[body.returnPath]?.kind === "gallery" && intent.kind === "heart";
+  if ((detailPublicationId && intent.kind && actionPublicationId !== detailPublicationId) ||
+      (actionPublicationId && !detailPublicationId && !galleryHeart)) return deny(400);
+  const publicationId = detailPublicationId ?? actionPublicationId;
+  if (publicationId && !await activePublication(db, publicationId)) return deny(404);
+  const pin = intent.revisionId === undefined ? null : await prepareForkSource(context, intent);
   if (intent.revisionId !== undefined && !pin) return deny(400);
 
   const state = randomToken();
@@ -171,7 +183,8 @@ async function finishSignIn(request, context) {
     WHERE state = ? AND provider = ? AND browser_hash = ? RETURNING *`)
     .bind(state, provider, await digest(browserToken)).first();
   if (!flow) return returnRedirect(appOrigin, "/", "cancel");
-  const returnPath = approvedReturnPath(routes, flow.return_path) ?? "/";
+  const approvedPath = approvedReturnPath(routes, flow.return_path);
+  const returnPath = approvedPath ?? "/";
   const clearFlow = cookie(flowCookie(state), "", 0);
   const finish = (outcome) => returnRedirect(appOrigin, returnPath, outcome, state, [clearFlow]);
   const failed = (stage) => {
@@ -201,7 +214,7 @@ async function finishSignIn(request, context) {
         SELECT ?, id, ? FROM accounts WHERE issuer = ? AND subject = ?`)
         .bind(tokenHash, now + sessionTtl, identity.issuer, identity.subject),
     ];
-    if (flow.intent_kind && returnPath !== "/") {
+    if (flow.intent_kind && approvedPath) {
       statements.push(db.prepare(`INSERT INTO account_returns
         (state, session_hash, intent_kind, example_id, desired, expires_at, fork_revision_id)
         VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -232,6 +245,7 @@ function me(providers, session) {
   return json({
     enabled: providers.length > 0,
     profile: session ? { displayName: session.display_name } : null,
+    ...(session?.maintainer && { maintainer: true }),
     csrf: session?.csrf ?? null,
     providers,
   });
@@ -283,6 +297,7 @@ async function resume(request, { db, catalog, session, now }) {
     return json({ intent: result.meta.changes ? { kind: "fork" } : null });
   }
   const id = flow.example_id;
+  if (validPublicationId(id)) return writePublicationHeart({ db, session, now, json, deny }, id, flow.desired, args);
   if (!Object.hasOwn(catalog, id)) return json({ intent: null });
   const pending = `SELECT 1 FROM account_returns
     WHERE state = ? AND session_hash = ? AND expires_at > ? AND applied_at IS NULL`;
@@ -295,24 +310,28 @@ async function resume(request, { db, catalog, session, now }) {
 }
 
 export function createAccountsApi({
-  internalAccounts = false, providers = {}, allowedIdentities = [], deps = {},
+  internalAccounts = false, providers = {}, allowedIdentities = [], maintainerIdentities = [], deps = {},
 } = {}) {
   const identities = Array.isArray(allowedIdentities)
     ? allowedIdentities.filter((identity) => typeof identity?.issuer === "string" && typeof identity?.subject === "string")
     : [];
   const providerIds = internalAccounts === true ? configuredProviders(providers, identities) : [];
   const allowed = identities.filter(({ issuer }) => providerIds.some((provider) => issuer === issuers[provider]));
+  const maintainers = Array.isArray(maintainerIdentities)
+    ? maintainerIdentities.filter((identity) => typeof identity?.issuer === "string" && typeof identity?.subject === "string")
+    : [];
   return async (request, { catalog, routes, sourceRevisions, appOrigin }, env) => {
     const url = new URL(request.url);
     const path = url.pathname;
     if (url.origin !== appOrigin) return deny(404);
-    const db = providerIds.length && env?.DB?.prepare && env?.DB?.batch ? env.DB : null;
+    const db = env?.DB?.prepare && env?.DB?.batch ? env.DB : null;
     const available = db ? providerIds : [];
     const method = request.method;
     const callback = /^\/api\/auth\/callback\/(github|google)$/.exec(path);
     const start = /^\/api\/auth\/start\/(github|google)$/.exec(path);
     const heart = /^\/api\/hearts\/([a-z0-9-]+)$/.exec(path);
     const privateSketch = matchPrivateSketch(path);
+    const publication = matchPublication(path);
     const appWrite = () => request.headers.get("Origin") === appOrigin;
     const now = (deps.now ?? Date.now)();
 
@@ -329,22 +348,31 @@ export function createAccountsApi({
         const config = providerConfig(start[1], providers, appOrigin);
         return await startSignIn(request, { db, config, routes, catalog, sourceRevisions, now });
       }
-      if (!["/api/me", "/api/hearts", "/api/auth/resume", "/api/auth/sign-out"].includes(path) && !heart && !privateSketch) return null;
+      if (!["/api/me", "/api/hearts", "/api/auth/resume", "/api/auth/sign-out"].includes(path) && !heart && !privateSketch && !publication) return null;
       if (heart && !Object.hasOwn(catalog, heart[1])) return deny(404);
-      const session = db ? await activeSession(request, db, now, allowed) : null;
+      const session = available.length ? await activeSession(request, db, now, allowed) : null;
+      if (session) session.maintainer = allowedIdentity(maintainers, session);
       const sketchContext = { db, session, sourceRevisions, now, digest, deny, json, jsonInput };
+      if (publication && (method === "GET" || method === "HEAD")) {
+        return await handlePublication(request, sketchContext, publication);
+      }
       if (method === "GET") {
         if (privateSketch) return await handlePrivateSketch(request, sketchContext, privateSketch);
         if (path === "/api/me") return me(available, session);
-        if (path === "/api/hearts") return await readHearts(db, catalog, session);
+        if (path === "/api/hearts") return await readHearts(available.length ? db : null, catalog, session);
         if (heart) {
-          return json(db ? membership(await membershipQuery(db, heart[1], session?.id ?? null).first()) : blankHeart);
+          return json(available.length ? membership(await membershipQuery(db, heart[1], session?.id ?? null).first()) : blankHeart);
         }
         return deny(405);
       }
-      if (!db || !appWrite()) return deny(403);
+      if (publication?.action === "reports" && method === "POST") {
+        if (!db || !appWrite() || (session && !equalToken(session.csrf, request.headers.get("X-CSRF-Token")))) return deny(403);
+        return await handlePublication(request, sketchContext, publication);
+      }
+      if (!available.length || !appWrite()) return deny(403);
       if (!session) return deny(401);
       if (!equalToken(session.csrf, request.headers.get("X-CSRF-Token"))) return deny(403);
+      if (publication) return await handlePublication(request, sketchContext, publication);
       if (privateSketch) return await handlePrivateSketch(request, sketchContext, privateSketch);
       if (path === "/api/me" && method === "PATCH") {
         const body = await jsonInput(request);

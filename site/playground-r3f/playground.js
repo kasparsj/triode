@@ -11,8 +11,8 @@ import { readComponentOverrides } from "./cue-parameters.js";
 import { mountEditorPresentation } from "./editor-presentation.js";
 import { galleryReturn } from "../static/gallery-navigation.js";
 import {
-  canonicalAppUrl, createRendererBridge, draftKey, frameKey, packDraftUrl, privateOnEntry, reviewKey, reviewOnEntry,
-  unpackDraftUrl,
+  canonicalAppUrl, createPreviewCapture, createRendererBridge, draftKey, frameKey, packDraftUrl, privateOnEntry,
+  reviewKey, reviewOnEntry, sameRevisionSnapshot, unpackDraftUrl,
 } from "../static/phase-two-bridge.js";
 import {
   configureMandelbrotZoom, connectMandelbrotNavigation, createMandelbrotLandmarks,
@@ -73,6 +73,7 @@ const els = {
   exampleCredit: document.getElementById("example-credit"),
   exampleUpstream: document.getElementById("example-upstream"),
   runButton: document.getElementById("run-btn"),
+  runWholeSketch: document.getElementById("run-whole-sketch-btn"),
   resetButton: document.getElementById("reset-btn"),
   copyLinkButton: document.getElementById("copy-link-btn"),
   copySourceButton: document.getElementById("copy-source-btn"),
@@ -129,10 +130,15 @@ const directAppUrl = canonicalAppUrl();
 const phaseTwo = directAppUrl !== null;
 const phaseTwoEntry = phaseTwo ? unpackDraftUrl(location.href) : null;
 let privateSnapshot;
+let previewRun;
+const previewCapture = createPreviewCapture(els.canvas);
 const bridge = createRendererBridge({
   snapshot: rendererSnapshot,
   savedRevision: revisionSnapshot,
   applySnapshot: applyPrivateSnapshot,
+  capturePreview: (saved) => previewCapture.request(() => rendererReady && !state.runtime._lost &&
+    !inspectedOutput && activeCues.size === 0 && sameRevisionSnapshot(previewRun, saved) &&
+    sameRevisionSnapshot(revisionSnapshot(), saved)),
   restoreFocus: () => (frameNavigationFocus ?? els.exampleSelect).focus({ preventScroll: true }),
 });
 let frameNavigationFocus;
@@ -961,6 +967,7 @@ const loadExample = (exampleId, options = {}) => {
   }
   inspectedOutput = undefined;
   hasWorkingOutput = false;
+  previewRun = undefined;
   if (audioBands) {
     audioBands.dispose();
     host?.retirePreset(audioBandHistory, state.runtime.s[0], audioBands.canvas);
@@ -1059,6 +1066,7 @@ function showLoadedStatus(draft) {
 }
 
 function report(cause, range, source, { updateStatus = true } = {}) {
+  previewRun = undefined;
   audioErrorInvocation = invocation;
   audioBands?.setAvailable(false);
   const error = cueError(cause, "Evaluation");
@@ -1096,6 +1104,7 @@ async function runSketch(gesture, event) {
       !editorExamples.includes(state.selectedExample) || source !== state.selectedExample.code.trimStart())) return;
   const range = cueRange(source, els.code.selectionStart, els.code.selectionEnd, gesture);
   if (!range || !source.slice(...range).trim()) return;
+  previewRun = undefined;
   state.waitingForPlay = false;
   els.playPreview.hidden = true;
   const params = currentParams();
@@ -1179,6 +1188,10 @@ async function runSketch(gesture, event) {
     hasWorkingOutput = true;
     hideFallback();
     if (attempt !== invocation) return;
+    if (privateSnapshot && wholeSource && sourceRevision === revision) {
+      const displayed = state.runtime.isRenderingAll ? host.availableOutputs() : [state.runtime.output.label];
+      if (displayed.length && displayed.every((output) => outputs.includes(output))) previewRun = revisionSnapshot();
+    }
     setStatus("Scene committed (" + id + ")");
   } catch (error) {
     if (attempt === invocation) {
@@ -1200,6 +1213,7 @@ async function runSketch(gesture, event) {
 function tick(now) {
   state.runtime.tick(previousFrame === undefined ? 16 : now - previousFrame);
   previousFrame = now;
+  if (state.runtime.timeSinceLastUpdate === 0) previewCapture.frame();
 }
 
 async function shutdown() {
@@ -1335,6 +1349,8 @@ async function initialize() {
   if (!bridge) listen(window, "popstate", restoreHistoryEntry);
   listen(els.exampleSelect, "change", choosePreset);
   listen(els.runButton, "click", (event) => runSketch("block", event));
+  els.runWholeSketch.hidden = !privateOnEntry;
+  listen(els.runWholeSketch, "click", (event) => runSketch("buffer", event));
   listen(els.resetButton, "click", resetPreset);
   listen(els.copyLinkButton, "click", copyShareLink);
   listen(els.copySourceButton, "click", copySource);
@@ -1379,6 +1395,7 @@ async function initialize() {
   });
   listen(els.clearButton, "click", async () => {
     if (!rendererReady || state.runtime._lost) return;
+    previewRun = undefined;
     const output = document.querySelector("#scene-output").value;
     const entry = draftEntry;
     const attempt = ++invocation;
@@ -1428,6 +1445,7 @@ async function initialize() {
     void state.runtime?.renderer.setAnimationLoop(null);
     els.retryButton.hidden = false;
     els.runButton.disabled = true;
+    els.runWholeSketch.disabled = true;
     els.clearButton.disabled = true;
     els.playPreview.hidden = true;
     showFallback("Live preview unavailable.", true);
@@ -1468,6 +1486,7 @@ async function initialize() {
 
     rendererReady = true;
     els.runButton.disabled = false;
+    els.runWholeSketch.disabled = false;
     els.clearButton.disabled = false;
     els.playPreview.disabled = false;
     refreshInspection();

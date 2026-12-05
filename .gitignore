@@ -69,3 +69,8 @@ site-dist/
 
 # pnpm lock file
 pnpm-lock.yaml
+
+# Local OMX workflow state and evidence
+.omx/
+.omx-state-locks/
+.omx-state-locks.identity.json

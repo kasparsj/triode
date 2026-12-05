@@ -28,6 +28,27 @@ function trustedLink(label, href) {
   return link;
 }
 
+function appendSource(container, source) {
+  for (let item = source; item; item = item.sourceAttribution) {
+    const revision = document.createElement("code");
+    revision.textContent = item.revisionId.slice(0, 12);
+    revision.title = item.revisionId;
+    container.append(
+      document.createTextNode(" · Source "), trustedLink(item.title, item.sourceUrl),
+      ...(item.author ? [document.createTextNode(" by " + item.author)] : []),
+      document.createTextNode(" · "), trustedLink(item.license.name, item.license.url),
+      document.createTextNode(" · Source revision "), revision,
+    );
+    if (item.upstreamCredit) {
+      container.append(document.createTextNode(" · "), item.upstreamUrl
+        ? trustedLink(item.upstreamCredit, item.upstreamUrl) : item.upstreamCredit);
+    }
+    if (item.upstreamLicense) {
+      container.append(document.createTextNode(" · "), trustedLink(item.upstreamLicense.name, item.upstreamLicense.url));
+    }
+  }
+}
+
 function sketchUrl(sketch) {
   const url = new URL(sketch.rendererPath, location.origin);
   if (url.origin !== location.origin) throw new Error("Unexpected editor path");
@@ -86,7 +107,8 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
   const save = button("Save draft", saveDraft);
   const checkpoint = button("Save checkpoint", saveCheckpoint);
   const checkpoints = button("Checkpoints", showCheckpoints);
-  actions.append(drafts, fork, create, save, checkpoint, checkpoints);
+  const publish = button("Publish sketch", showPublish);
+  actions.append(drafts, fork, create, save, checkpoint, checkpoints, publish);
 
   function render() {
     const context = appShell?.sketchContext();
@@ -98,6 +120,7 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
     save.hidden = !canEdit;
     checkpoint.hidden = !canEdit;
     checkpoints.hidden = !canEdit;
+    publish.hidden = !canEdit;
     for (const element of actions.querySelectorAll("button")) element.disabled = working;
     fork.disabled ||= hasPendingFork();
   }
@@ -111,23 +134,7 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
       title.textContent = sketch.title;
       attribution.append(title, document.createTextNode(" · Private draft"));
     }
-    if (source) {
-      const revision = document.createElement("code");
-      revision.textContent = source.revisionId.slice(0, 12);
-      revision.title = source.revisionId;
-      attribution.append(
-        document.createTextNode(" · Source "), trustedLink(source.title, source.sourceUrl),
-        document.createTextNode(" · "), trustedLink(source.license.name, source.license.url),
-        document.createTextNode(" · Source revision "), revision,
-      );
-      if (source.upstreamCredit) {
-        attribution.append(document.createTextNode(" · "), source.upstreamUrl
-          ? trustedLink(source.upstreamCredit, source.upstreamUrl) : source.upstreamCredit);
-      }
-      if (source.upstreamLicense) {
-        attribution.append(document.createTextNode(" · "), trustedLink(source.upstreamLicense.name, source.upstreamLicense.url));
-      }
-    }
+    appendSource(attribution, source);
   }
 
   function reset() {
@@ -235,6 +242,131 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
     }
   }
 
+  async function showPublish() {
+    const saved = sketch;
+    if (!saved) return;
+    const request = generation;
+    const active = () => generation === request && dialog.open && body.isConnected;
+    const path = sketchApi + "/" + saved.id + "/publication";
+    const body = document.createElement("div");
+    const message = document.createElement("p");
+    message.setAttribute("role", "status");
+    message.textContent = "Loading publication…";
+    body.append(message);
+    showDialog("Publish sketch", body);
+
+    let previewUrl;
+    function releasePreview() {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = undefined;
+    }
+    dialog.addEventListener("close", releasePreview, { once: true });
+
+    function details(license, title, revisionId) {
+      const heading = document.createElement("p");
+      heading.textContent = title;
+      const credits = document.createElement("p");
+      const revision = document.createElement("code");
+      revision.textContent = revisionId;
+      credits.append("Saved revision ", revision, " · License ", trustedLink(license.name, license.url));
+      appendSource(credits, saved.attribution);
+      return [heading, credits];
+    }
+
+    function published(publication, license) {
+      showDialog("Published sketch", body);
+      releasePreview();
+      const image = document.createElement("img");
+      image.alt = "Published preview frame";
+      image.src = publication.previewUrl;
+      const link = trustedLink("Open published sketch", "/s/" + encodeURIComponent(publication.id));
+      const notice = document.createElement("p");
+      notice.textContent = "Unpublishing removes the public link and gallery card, not your draft.";
+      const withdraw = button("Unpublish", async () => {
+        withdraw.disabled = true;
+        try {
+          await api(path, { method: "DELETE", csrf: account.csrf });
+          if (!active()) return;
+          closeDialog(dialog);
+          say("Sketch unpublished. Your private draft and checkpoints are still available.");
+        } catch (error) {
+          if (!active()) return;
+          if (error.status === 401) refreshSession();
+          else message.textContent = "Could not unpublish this sketch. Try again.";
+          withdraw.disabled = false;
+        }
+      });
+      body.replaceChildren(...details(license, publication.title, publication.revisionId), image,
+        notice, link, document.createTextNode(" "), withdraw, message);
+    }
+
+    try {
+      const { publication, license } = await api(path);
+      if (!active()) return;
+      if (publication) {
+        message.textContent = "";
+        published(publication, license);
+        return;
+      }
+      const image = document.createElement("img");
+      image.alt = "Captured preview frame";
+      image.hidden = true;
+      let preview;
+      const capture = button("Capture preview", async () => {
+        capture.disabled = confirm.disabled = true;
+        message.textContent = "Capturing a preview frame…";
+        const data = await appShell.capturePrivatePreview(saved.snapshot).catch(() => null);
+        if (!active()) return;
+        releasePreview();
+        preview = null;
+        if (data) {
+          try {
+            const bytes = Uint8Array.from(atob(data.split(",")[1]), (value) => value.charCodeAt(0));
+            previewUrl = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+            image.src = previewUrl;
+            preview = data;
+          } catch {
+            // The frame could not be shown for confirmation.
+          }
+        }
+        if (!preview) image.removeAttribute("src");
+        image.hidden = !preview;
+        message.textContent = preview ? "Preview captured." :
+          "Could not capture the saved sketch. Save the draft, run the whole sketch, and return to the sketch output if inspecting.";
+        confirm.disabled = !preview;
+        capture.disabled = false;
+      });
+      const confirm = button("Publish", async () => {
+        if (!preview) return;
+        capture.disabled = confirm.disabled = true;
+        message.textContent = "Publishing sketch…";
+        try {
+          const result = await api(path, {
+            method: "POST", csrf: account.csrf, data: { revisionId: saved.revisionId, preview },
+          });
+          if (!active()) return;
+          message.textContent = "Sketch published.";
+          published(result.publication, result.license);
+        } catch (error) {
+          if (!active()) return;
+          if (error.status === 401) refreshSession();
+          else message.textContent = error.status === 409
+            ? "This sketch changed in another editor. Close and reopen the saved draft."
+            : "Could not publish this sketch. Try again.";
+          capture.disabled = confirm.disabled = false;
+        }
+      });
+      confirm.disabled = true;
+      message.textContent = "Capture a frame from the full saved sketch. Publishing does not include later edits.";
+      body.replaceChildren(...details(license, saved.title, saved.revisionId), message, image,
+        capture, document.createTextNode(" "), confirm);
+    } catch (error) {
+      if (!active()) return;
+      if (error.status === 401) refreshSession();
+      else message.textContent = "Could not load publication details. Close and try again.";
+    }
+  }
+
   function showCreate() {
     const form = document.createElement("form");
     const label = document.createElement("label");
@@ -313,6 +445,7 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
       title: title ?? ("Fork of " + (context.title ?? "Archived sketch")).slice(0, 100),
       ...(context.snapshot && { snapshot: context.snapshot }),
       ...(context.kind === "fork" && { fork: true }),
+      ...(context.publicationId && { publicationId: context.publicationId }),
       ...(flow && { flow }),
     }, requestId);
     return result?.sketch;

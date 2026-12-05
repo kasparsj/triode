@@ -1,10 +1,16 @@
 import { accountReturn, finishAccountReturn, saveAccountReturn } from "/phase-two-account-return.js";
 import { unpackDraftUrl } from "/phase-two-bridge.js";
 import { mountSketches } from "/phase-three-sketches.js";
+import { mountModeration } from "/phase-four-moderation.js";
 
 const gallery = document.querySelector("#sketch-library");
 const appShell = document.querySelector("#app-main") ? await import("/phase-two-app-shell.js") : null;
 const detailConfig = appShell ? JSON.parse(document.querySelector("#app-config").textContent) : null;
+const publication = detailConfig?.publication;
+const communityGallery = gallery && ["/", "/index.html"].includes(location.pathname);
+const publicationPath = "/api/publications";
+const isPublication = (id) => typeof id === "string" && /^p-[a-f0-9]{16}$/.test(id);
+let galleryLoad = 0;
 const providerNames = { github: "GitHub", google: "Google" };
 const hearts = new Map();
 const busy = new Set();
@@ -46,6 +52,7 @@ const sketches = mountSketches({
   toolbar, appShell, api, signIn: openAccount, say,
   hasPendingFork: () => authorizedReturn?.intent?.kind === "fork", refreshSession: reloadSession,
 });
+const syncModeration = mountModeration({ toolbar, publication, api });
 
 function say(text, allowRetry = false) {
   accountStatus.textContent = text;
@@ -124,14 +131,15 @@ function syncDetail() {
   detailHeart?.remove();
   detailHeart = undefined;
   const id = appShell.getAccountCatalogId();
-  if (account?.enabled && id && Object.hasOwn(detailConfig.catalog, id)) {
-    detailHeart = heartButton(id, detailConfig.catalog[id].label);
+  if (account?.enabled && id && (publication || Object.hasOwn(detailConfig.catalog, id))) {
+    detailHeart = heartButton(id, publication?.title ?? detailConfig.catalog[id].label);
     toolbar.prepend(detailHeart);
   }
 }
 
 function syncAccount() {
   sketches.sync(signingOut ? undefined : account);
+  syncModeration(signingOut ? undefined : account);
   toolbar.hidden = !account?.enabled;
   if (!account?.enabled) {
     for (const button of buttons.values()) button.remove();
@@ -141,7 +149,7 @@ function syncAccount() {
   }
   accountButton.textContent = account.profile ? "Profile" : "Sign in";
   if (gallery && !buttons.size) {
-    for (const card of gallery.querySelectorAll("article[data-sketch]")) {
+    for (const card of gallery.querySelectorAll("article[data-sketch]:not([data-publication])")) {
       const id = card.dataset.sketch;
       const button = heartButton(id, card.querySelector("h2").textContent);
       buttons.set(id, button);
@@ -150,6 +158,55 @@ function syncAccount() {
   }
   for (const id of buttons.keys()) updateHeart(id);
   syncDetail();
+}
+
+function publicationCard(item) {
+  const card = document.createElement("article");
+  card.className = "sketch-card";
+  card.dataset.sketch = item.id;
+  card.dataset.publication = "";
+  const link = document.createElement("a");
+  link.href = "/s/" + item.id;
+  link.setAttribute("aria-labelledby", "sketch-title-" + item.id);
+  const img = document.createElement("img");
+  img.src = item.previewUrl;
+  img.alt = "";
+  img.width = 480;
+  img.height = 270;
+  img.loading = "lazy";
+  const heading = document.createElement("h2");
+  heading.id = "sketch-title-" + item.id;
+  heading.textContent = item.title;
+  const author = document.createElement("p");
+  author.className = "sketch-tags";
+  author.textContent = "By " + item.author;
+  link.append(img, heading, author);
+  hearts.set(item.id, item.heart);
+  const button = heartButton(item.id, item.title);
+  button.disabled ||= !account?.enabled;
+  buttons.set(item.id, button);
+  card.append(link, button);
+  return card;
+}
+
+async function loadPublicationGallery() {
+  if (!communityGallery) return;
+  const load = ++galleryLoad;
+  const session = sessionRevision;
+  try {
+    const { publications } = await api(publicationPath);
+    if (load !== galleryLoad || session !== sessionRevision) return;
+    const grid = gallery.querySelector(".examples-grid");
+    for (const card of grid.querySelectorAll("[data-publication]")) {
+      buttons.delete(card.dataset.sketch);
+      hearts.delete(card.dataset.sketch);
+      card.remove();
+    }
+    grid.prepend(...publications.map(publicationCard));
+    gallery.dispatchEvent(new Event("triode:publications"));
+  } catch {
+    // Built-in sketches are still available if the community feed is offline.
+  }
 }
 
 function clearHeartState() {
@@ -171,10 +228,14 @@ async function loadAccount() {
       session = sessionRevision;
     }
     account = current;
+    if (publication && !hearts.has(publication.id)) {
+      hearts.set(publication.id, { count: publication.heart.count, selected: false });
+    }
     syncAccount();
   } catch {
     return;
   }
+  await loadPublicationGallery();
   if (!account.enabled) return;
   const membershipRevision = heartRevision;
   try {
@@ -183,6 +244,13 @@ async function loadAccount() {
     for (const [id, membership] of Object.entries(data.hearts)) {
       hearts.set(id, membership);
       updateHeart(id);
+    }
+    if (publication) {
+      const membership = await api(publicationPath + "/" + publication.id + "/heart");
+      if (load === accountLoad && session === sessionRevision && membershipRevision === heartRevision) {
+        hearts.set(publication.id, membership);
+        updateHeart(publication.id);
+      }
     }
   } catch {
     if (load === accountLoad && session === sessionRevision) say("Heart counts are unavailable.");
@@ -195,7 +263,7 @@ async function setHeart(id, selected) {
   heartRevision++;
   busy.add(id);
   updateHeart(id);
-  const route = "/api/hearts/" + encodeURIComponent(id);
+  const route = isPublication(id) ? publicationPath + "/" + id + "/heart" : "/api/hearts/" + encodeURIComponent(id);
   const options = { method: selected ? "PUT" : "DELETE", csrf: account.csrf };
   try {
     let membership;
@@ -259,7 +327,9 @@ async function start(provider, menu) {
     if (destination.origin !== expected[provider] && destination.origin !== location.origin) {
       throw new Error("Unexpected sign-in destination");
     }
-    if (!saveAccountReturn(result.state, { ...checkpoint, intent: selectedAction, fork })) {
+    const fingerprint = checkpoint.publicationId ? await draftFingerprint(checkpoint.snapshot) : undefined;
+    if (!dialog.open || attempt !== startAttempt) return;
+    if (!saveAccountReturn(result.state, { ...checkpoint, intent: selectedAction, fork, fingerprint })) {
       say("Sign-in needs storage to return to this page. Your draft is still here.");
       dialog.close();
       return;
@@ -273,6 +343,11 @@ async function start(provider, menu) {
   } finally {
     for (const button of menu.querySelectorAll("[data-provider]")) button.disabled = false;
   }
+}
+
+async function draftFingerprint(snapshot) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(snapshot)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function openAccount(intent = null) {
@@ -384,7 +459,8 @@ async function resume() {
       const expected = unpackDraftUrl(record.href);
       const actual = unpackDraftUrl(checkpoint.href);
       const unchanged = actual && expected && actual.hash === expected.hash &&
-        ["code", "params", "mode"].every((key) => actual.searchParams.get(key) === expected.searchParams.get(key));
+        ["code", "params", "mode"].every((key) => actual.searchParams.get(key) === expected.searchParams.get(key)) &&
+        (!checkpoint.publicationId || record.fingerprint === await draftFingerprint(checkpoint.snapshot));
       if (checkpoint.entry.id !== record.entry.id ||
         (record.intent.kind === "heart" && checkpoint.catalogId !== record.intent.id) || !unchanged) {
         clearAuthorizedReturn();
@@ -449,6 +525,7 @@ sessionUpdates?.addEventListener("message", (event) => {
 window.addEventListener("pageshow", ({ persisted }) => {
   if (persisted) reloadSession();
 });
+window.addEventListener("triode:publication-removed", () => void loadPublicationGallery());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && appShell?.getPrivateSketchId() && !signingOut) void loadAccount();
 });

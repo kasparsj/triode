@@ -1,4 +1,5 @@
-import { renderAppShell } from "./app-shell.mjs";
+import { publicationPathId } from "../accounts/publications.js";
+import { renderAppShell, renderUnavailableSketch } from "./app-shell.mjs";
 
 const mediaFeatures = ["camera", "microphone", "display-capture", "autoplay", "fullscreen"];
 const assetMethods = new Set(["GET", "HEAD"]);
@@ -39,7 +40,7 @@ function setPolicy(headers, owner, route, { appOrigin, rendererOrigin }) {
     headers.set("Content-Security-Policy", [
       "default-src 'self'", "frame-ancestors 'none'", `frame-src ${rendererOrigin}`,
       `script-src 'self'${route?.scriptHash ? ` '${route.scriptHash}'` : ""}`,
-      "style-src 'self' 'unsafe-inline'", "img-src 'self' https://kasparsj.github.io",
+      "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: https://kasparsj.github.io",
       "base-uri 'none'", "form-action 'self'", "object-src 'none'",
     ].join("; "));
   } else {
@@ -80,13 +81,30 @@ function createWorker(owner, { appOrigin, rendererOrigin, manifest, appApi }) {
         if (url.origin !== origin) return respond(404, "Not found");
         const match = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : null;
         route = app || match?.rendererPath || match?.renderer ? match : null;
+        const apiContext = { catalog, routes, appOrigin, sourceRevisions: manifest.sourceRevisions };
 
         if (app && appApi && url.pathname.startsWith("/api/")) {
           if (!apiMethods.has(request.method)) return respond(405, "Method not allowed");
-          const result = await appApi(request, { catalog, routes, appOrigin, sourceRevisions: manifest.sourceRevisions }, env);
+          const result = await appApi(request, apiContext, env);
           return result ? respond(result.status, result.body, result.headers) : respond(404, "Not found");
         }
         if (!assetMethods.has(request.method)) return respond(405, "Method not allowed");
+        const published = app && publicationPathId(url.pathname);
+        if (published) {
+          const result = await appApi?.(new Request(new URL("/api/publications/" + published, appOrigin), {
+            headers: request.headers,
+          }), apiContext, env);
+          const publication = result?.ok ? (await result.json()).publication : null;
+          const path = publication?.snapshot?.rendererPath;
+          route = Object.hasOwn(routes, path) ? routes[path] : null;
+          const headers = { "Content-Type": "text/html; charset=utf-8" };
+          if (!publication || !["current", "original"].includes(route?.kind)) {
+            return respond(result?.status === 503 ? 503 : 404, renderUnavailableSketch(), headers);
+          }
+          const revisionIds = manifest.revisionIdsByMount?.[route.mount];
+          const html = renderAppShell({ appOrigin, rendererOrigin, route, routes, catalog, revisionIds, publication });
+          return respond(200, html, headers);
+        }
         if (route?.kind === "redirect") {
           return respond(308, "Redirecting", { Location: route.path + url.search });
         }

@@ -1,3 +1,4 @@
+import { publicationForkBase, validPublicationId } from "./publications.js";
 import { sourceDependencies } from "../playground-r3f/source-dependencies.js";
 
 const idPattern = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
@@ -112,7 +113,11 @@ function insertBase(db, revisionId, base) {
   );
 }
 
-export function prepareForkSource(context, intent) {
+export async function prepareForkSource(context, intent) {
+  if (validPublicationId(intent.id)) {
+    const base = await publicationForkBase(context, intent.id, intent.revisionId);
+    return base ? insertBase(context.db, intent.revisionId, base) : null;
+  }
   const base = lookupBase(context, intent.revisionId);
   if (!base?.attribution || base.attribution.exampleId !== intent.id) return null;
   return insertBase(context.db, intent.revisionId, base);
@@ -176,39 +181,52 @@ function creationReceipt({ db, session }, requestId, flow) {
 
 async function createSketch(context, body) {
   const { db, session, now, digest, json, deny } = context;
-  const { baseRevisionId, fork, requestId } = body;
+  const { baseRevisionId, fork, requestId, publicationId } = body;
   const state = body.flow ?? null;
   const title = titleInput(body.title);
   if (!title || !(fork === undefined || fork === true) ||
     typeof baseRevisionId !== "string" || !revisionPattern.test(baseRevisionId) ||
-    (state !== null && (!fork || typeof state !== "string" || !flowPattern.test(state)))) return deny(400);
+    (state !== null && (!fork || typeof state !== "string" || !flowPattern.test(state))) ||
+    (publicationId !== undefined && (!fork || !validPublicationId(publicationId)))) return deny(400);
   const requested = body.snapshot === undefined && fork ? null : editableSnapshot(body.snapshot);
   if (!requested && (!fork || body.snapshot !== undefined)) return deny(400);
-  const requestHash = await digest(JSON.stringify({ baseRevisionId, fork: Boolean(fork), state, title, requested }));
+  const requestHash = await digest(JSON.stringify({ baseRevisionId, fork: Boolean(fork), state, title, requested, publicationId }));
   const finish = (row) => row?.request_hash === requestHash ? json({ sketch: outputSketch(row) }) : deny(409);
 
   const prior = await creationReceipt(context, requestId, state);
   if (prior) return finish(prior);
-  const base = await savedBase(context, baseRevisionId);
-  if (!base) return deny(404);
+  const base = publicationId === undefined
+    ? await savedBase(context, baseRevisionId)
+    : await publicationForkBase(context, publicationId, baseRevisionId);
+  if (!base || base.attribution?.publicationId !== publicationId) return deny(404);
   if (Boolean(fork) !== Boolean(base.attribution)) return deny(400);
   // Archive-only demos have source but no editable preset to flush.
-  if (requested ? !matchesEditor(requested, base.snapshot) : Boolean(base.snapshot.preset)) return deny(400);
+  if (requested ? !matchesEditor(requested, base.snapshot) : Boolean(base.snapshot.preset) && publicationId === undefined) {
+    return deny(400);
+  }
 
   const saved = revisionSnapshot(base.snapshot, requested);
   const sketchId = crypto.randomUUID();
   const revisionId = crypto.randomUUID();
-  const flowCondition = state === null ? "" : ` WHERE EXISTS (SELECT 1 FROM account_returns
-    WHERE state = ? AND session_hash = ? AND expires_at > ? AND intent_kind = 'fork' AND fork_revision_id = ?)`;
-  const flowArgs = state === null ? [] : [state, session.tokenHash, now, baseRevisionId];
+  const conditions = ["1"];
+  const args = [];
+  if (state !== null) {
+    conditions.push(`EXISTS (SELECT 1 FROM account_returns
+      WHERE state = ? AND session_hash = ? AND expires_at > ? AND intent_kind = 'fork' AND fork_revision_id = ?)`);
+    args.push(state, session.tokenHash, now, baseRevisionId);
+  }
+  if (publicationId !== undefined) {
+    conditions.push("EXISTS (SELECT 1 FROM publications WHERE id = ? AND base_revision_id = ? AND status = 'active')");
+    args.push(publicationId, baseRevisionId);
+  }
 
   await db.batch([
     insertBase(db, baseRevisionId, base),
     db.prepare(`INSERT INTO private_sketches
       (id, account_id, base_revision_id, starting_revision_id, draft_revision_id, create_request_id,
         return_state, created_at, updated_at)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?${flowCondition} ON CONFLICT DO NOTHING`)
-      .bind(sketchId, session.id, baseRevisionId, revisionId, revisionId, requestId, state, now, now, ...flowArgs),
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${conditions.join(" AND ")} ON CONFLICT DO NOTHING`)
+      .bind(sketchId, session.id, baseRevisionId, revisionId, revisionId, requestId, state, now, now, ...args),
     db.prepare(`INSERT INTO private_sketch_revisions
       (id, sketch_id, request_id, request_hash, title, snapshot, created_at, kind)
       SELECT ?, id, ?, ?, ?, ?, ?, 'draft' FROM private_sketches WHERE id = ? AND account_id = ?`)

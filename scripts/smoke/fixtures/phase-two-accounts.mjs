@@ -1,14 +1,16 @@
 import { openPhaseTwoDatabase } from "../../site/local-phase-two-db.mjs";
 import { createAccountsApi } from "../../../site/accounts/api.js";
 
-export async function makeAccountsFixture() {
+export async function makeAccountsFixture({ withMaintainer = false } = {}) {
   const { DB, close } = await openPhaseTwoDatabase();
   let now = Date.now();
   let providerCalls = 0;
   const appApi = createAccountsApi({
     internalAccounts: true,
     providers: { github: { clientId: "fixture_id", clientSecret: "fixture_secret" } },
-    allowedIdentities: ["101", "202"].map((subject) => ({ issuer: "https://github.com", subject })),
+    allowedIdentities: (withMaintainer ? ["101", "202", "303"] : ["101", "202"])
+      .map((subject) => ({ issuer: "https://github.com", subject })),
+    ...(withMaintainer && { maintainerIdentities: [{ issuer: "https://github.com", subject: "303" }] }),
     deps: {
       now: () => now,
       fetch: async (target, options) => {

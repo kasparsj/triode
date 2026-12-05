@@ -90,7 +90,32 @@
   margin-bottom: 0.65rem;
 }
 
+#sketch-dialog img:not([hidden]) {
+  display: block;
+  max-width: 100%;
+  max-height: 36vh;
+  margin-bottom: 0.65rem;
+}
+
 #sketch-dialog input,
 #sketch-dialog li button {
   margin-inline-start: 0.5rem;
+}
+
+#moderation-dialog {
+  max-width: min(28rem, calc(100vw - 3rem));
+  max-height: 80dvh;
+  padding: 1rem;
+}
+
+#moderation-dialog form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+#moderation-dialog textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
 }

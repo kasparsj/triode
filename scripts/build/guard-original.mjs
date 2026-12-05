@@ -64,7 +64,7 @@ function deriveEditor(source) {
     source,
     'import { playgroundExamples } from "./examples.js";',
     `import { playgroundExamples } from "./examples.js";
-import { canonicalAppUrl, createRendererBridge, draftKey, packDraftUrl, privateOnEntry, reviewOnEntry, unpackDraftUrl } from "/phase-two-bridge.js";
+import { canonicalAppUrl, createPreviewCapture, createRendererBridge, draftKey, packDraftUrl, privateOnEntry, reviewOnEntry, sameRevisionSnapshot, unpackDraftUrl } from "/phase-two-bridge.js";
 const seededUrl = unpackDraftUrl(window.location.href);`,
   );
   editor = replaceExact(editor, "const FLOAT_EPSILON = 1e-9;\n", "");
@@ -169,10 +169,7 @@ const queueResizeRefresh = () => {
   dirty: state.dirty,
 });
 
-let navigationControl;
-const bridge = createRendererBridge({
-  snapshot,
-  savedRevision: () => ({
+const savedRevision = () => ({
     source: state.rawCode ?? els.code.value,
     parameterDefaults: state.selectedExample.params,
     parameterValues: Object.fromEntries([
@@ -181,7 +178,30 @@ const bridge = createRendererBridge({
     ]),
     preset: state.selectedExample.id,
     mode: state.runtimeMode,
-  }),
+});
+let previewRun;
+let previewFailed = false;
+const previewCapture = createPreviewCapture(els.canvas);
+const previewLoop = (tick) => {
+  let frameId;
+  let previous;
+  const frame = (now) => {
+    frameId = window.requestAnimationFrame(frame);
+    tick(previous === undefined ? 16 : now - previous);
+    previous = now;
+    if (state.runtime?.timeSinceLastUpdate === 0) previewCapture.frame();
+  };
+  return {
+    start: () => { frameId = window.requestAnimationFrame(frame); },
+    stop: () => window.cancelAnimationFrame(frameId),
+  };
+};
+let navigationControl;
+const bridge = createRendererBridge({
+  snapshot,
+  savedRevision,
+  capturePreview: (saved) => previewCapture.request(() => state.runtime && state.debounceId === null &&
+    sameRevisionSnapshot(previewRun, saved) && sameRevisionSnapshot(savedRevision(), saved)),
   applySnapshot(saved) {
     state.privateLoaded = true;
     state.runtimeMode = saved.mode === "restart" ? "restart" : "continuous";
@@ -224,6 +244,7 @@ const requestPreset = (preset, control) => {
 
 const loadSourceRevision = () => {
   cancelQueuedWork();
+  previewRun = undefined;
   state.sourceRevision++;
   state.grantedRevision = null;
   state.source = els.code.value;
@@ -311,8 +332,29 @@ const queueRun = () => {
 const runSketch = (revision = state.sourceRevision) => {
   if (revision !== state.sourceRevision || revision !== state.grantedRevision ||
       els.code.value !== state.source) return;
+  previewRun = undefined;
+  previewFailed = false;
   state.runViewport = viewportSize();
 `,
+  );
+  editor = replaceExact(
+    editor,
+    "        autoLoop: true,\n        liveMode: state.runtimeMode,",
+    `        autoLoop: true,
+        liveMode: state.runtimeMode,
+        ...(privateOnEntry && {
+          adapters: { createLoop: previewLoop },
+          onError: () => {
+            previewFailed = true;
+            previewRun = undefined;
+          },
+        }),`,
+  );
+  editor = replaceExact(
+    editor,
+    "    triode.eval(script);",
+    `    triode.eval(script);
+    if (privateOnEntry && !previewFailed) previewRun = savedRevision();`,
   );
   editor = replaceExact(
     editor,
