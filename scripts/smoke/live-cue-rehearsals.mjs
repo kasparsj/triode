@@ -561,8 +561,18 @@ async function checkFirstSharedWaveSwitch(context, source) {
   assert.deepEqual(
     published,
     [
-      { preset: pointsWavesId, commit: 1, display: "o0", wavePasses: 1 },
-      { preset: bridge, commit: 2, display: "o2", wavePasses: 0 },
+      {
+        preset: pointsWavesId,
+        commit: { id: 1, outputs: ["o0"] },
+        display: "o0",
+        wavePasses: 1,
+      },
+      {
+        preset: bridge,
+        commit: { id: 2, outputs: ["o1", "o2", "o0"] },
+        display: "o2",
+        wavePasses: 0,
+      },
     ],
     "The disjoint preset must retire the first published shared wave",
   );

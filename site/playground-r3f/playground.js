@@ -840,7 +840,9 @@ function syncComponentControls(outputs, { wholeSource = false, pinDefaults = fal
   const stillPending = wholeSource ? [] : pending.filter((param) => !replaced.has(param.output));
   parameterScope.pendingComponentDefaults = stillPending;
   const names = new Set(next.map((param) => param.name));
-  for (const param of [...previous, ...pending]) {
+  // Pending defaults may describe component values carried by a legacy draft.
+  // Only discard overrides for controls that were previously bound.
+  for (const param of previous) {
     if ((wholeSource || replaced.has(param.output)) && !names.has(param.name)) {
       parameterScope.componentOverrides.delete(param.name);
     }
