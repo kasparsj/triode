@@ -315,6 +315,7 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
       image.alt = "Captured preview frame";
       image.hidden = true;
       let preview;
+      let requestId;
       const capture = button("Capture preview", async () => {
         capture.disabled = confirm.disabled = true;
         message.textContent = "Capturing a preview frame…";
@@ -328,6 +329,7 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
             previewUrl = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
             image.src = previewUrl;
             preview = data;
+            requestId = crypto.randomUUID();
           } catch {
             // The frame could not be shown for confirmation.
           }
@@ -345,7 +347,7 @@ export function mountSketches({ toolbar, appShell, api, signIn, say, hasPendingF
         message.textContent = "Publishing sketch…";
         try {
           const result = await api(path, {
-            method: "POST", csrf: account.csrf, data: { revisionId: saved.revisionId, preview },
+            method: "POST", csrf: account.csrf, data: { requestId, revisionId: saved.revisionId, preview },
           });
           if (!active()) return;
           message.textContent = "Sketch published.";

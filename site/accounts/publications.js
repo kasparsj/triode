@@ -4,7 +4,7 @@ const publicationRoute = new RegExp("^/api/publications(?:/(" + idPattern + ")(?
 const ownerRoute = new RegExp("^/api/sketches/(" + sketchIdPattern + ")/publication$");
 const removalRoute = new RegExp("^/api/moderation/publications/(" + idPattern + ")$");
 const publicPath = new RegExp("^/s/(" + idPattern + ")$");
-const revisionPattern = new RegExp("^" + sketchIdPattern + "$");
+const uuidPattern = new RegExp("^" + sketchIdPattern + "$");
 const previewLimit = 350 * 1024;
 const defaultLicense = {
   name: "AGPL-3.0-only", url: "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -120,7 +120,7 @@ async function readPreview({ db, deny }, id) {
 async function ownerPublication(request, { db, session, now, digest, json, deny, jsonInput }, sketchId) {
   if (!session) return deny(401);
   const read = () => db.prepare(`SELECT s.id AS sketch_id, s.draft_revision_id, r.title, c.attribution,
-    p.id, p.revision_id, p.author, p.license, p.preview,
+    p.id, p.revision_id, p.request_id, p.author, p.license, p.preview,
     (SELECT title FROM private_sketch_revisions WHERE id = p.revision_id) AS published_title,
     ${heartColumns}
     FROM private_sketches s
@@ -146,24 +146,28 @@ async function ownerPublication(request, { db, session, now, digest, json, deny,
   }
   if (request.method !== "POST") return deny(405);
   const body = await jsonInput(request, previewLimit + 4096);
+  const { requestId, revisionId } = body ?? {};
   const preview = typeof body?.preview === "string" && body.preview.startsWith("data:image/jpeg;base64,")
     ? body.preview.slice("data:image/jpeg;base64,".length) : null;
-  if (typeof body?.revisionId !== "string" || !revisionPattern.test(body.revisionId) || !previewBytes(preview)) return deny(400);
-  if (existing.id && existing.revision_id === body.revisionId && existing.preview === preview) return output(existing);
-  if (existing.id || existing.draft_revision_id !== body.revisionId) return deny(409);
+  if (typeof requestId !== "string" || !uuidPattern.test(requestId) ||
+      typeof revisionId !== "string" || !uuidPattern.test(revisionId) || !previewBytes(preview)) return deny(400);
+  const matchesPublishRequest = (row) => row?.request_id === requestId &&
+    row.revision_id === revisionId && row.preview === preview;
+  if (matchesPublishRequest(existing)) return output(existing);
+  if (existing.id || existing.draft_revision_id !== revisionId) return deny(409);
 
   const id = "p-" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
   const baseId = await digest("triode:publication:" + id);
   const result = await db.prepare(`INSERT INTO publications
-    (id, sketch_id, revision_id, base_revision_id, author, license, preview, status, created_at)
-    SELECT ?, id, draft_revision_id, ?, ?, ?, ?, 'active', ? FROM private_sketches s
+    (id, sketch_id, revision_id, request_id, base_revision_id, author, license, preview, status, created_at)
+    SELECT ?, id, draft_revision_id, ?, ?, ?, ?, ?, 'active', ? FROM private_sketches s
     WHERE s.account_id = ? AND s.id = ? AND s.draft_revision_id = ?
       AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.sketch_id = s.id AND p.status = 'removed')
     ON CONFLICT DO NOTHING`)
-    .bind(id, baseId, session.display_name, JSON.stringify(licenseFor(existing)), preview, now,
-      session.id, sketchId, body.revisionId).run();
+    .bind(id, requestId, baseId, session.display_name, JSON.stringify(licenseFor(existing)), preview, now,
+      session.id, sketchId, revisionId).run();
   const current = await read();
-  return current?.id && current.revision_id === body.revisionId && current.preview === preview
+  return matchesPublishRequest(current)
     ? output(current, result.meta.changes ? 201 : 200) : deny(409);
 }
 

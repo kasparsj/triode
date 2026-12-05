@@ -164,11 +164,11 @@ try {
   await moderator.expect(404, privatePath);
   assert.deepEqual(await owner.expect(200, ownerPublication), { publication: null, license });
   await owner.write(403, ownerPublication, { revisionId: sketch.revisionId, preview }, "POST", { useCsrf: false });
-  await owner.write(400, ownerPublication, { revisionId: sketch.revisionId, preview: "data:image/svg+xml,test" });
-  await owner.write(400, ownerPublication, { revisionId: sketch.revisionId, preview: "data:image/jpeg;base64,YQ==" });
-  await owner.write(409, ownerPublication, { revisionId: checkpoint.id, preview });
-
-  const publishInput = { revisionId: sketch.revisionId, preview };
+  await owner.write(400, ownerPublication, { revisionId: sketch.revisionId, preview });
+  const publishInput = withRequestId({ revisionId: sketch.revisionId, preview });
+  await owner.write(400, ownerPublication, { ...publishInput, preview: "data:image/svg+xml,test" });
+  await owner.write(400, ownerPublication, { ...publishInput, preview: "data:image/jpeg;base64,YQ==" });
+  await owner.write(409, ownerPublication, { ...publishInput, revisionId: checkpoint.id });
   const { publication: published } = await owner.write(201, ownerPublication, publishInput);
   assert.deepEqual((await owner.write(200, ownerPublication, publishInput)).publication, published);
   assert.equal(published.revisionId, sketch.revisionId);
@@ -199,7 +199,7 @@ try {
   assert.notEqual(updated.revisionId, pinned.revisionId);
   assert.deepEqual((await guest.expect(200, detailPath)).publication, pinned);
   await previewFile();
-  await owner.write(409, ownerPublication, { revisionId: updated.revisionId, preview });
+  await owner.write(409, ownerPublication, withRequestId({ revisionId: updated.revisionId, preview }));
   assert.equal((await owner.expect(200, ownerPublication)).publication.title, pinned.title);
 
   const heartPath = detailPath + "/heart";
@@ -280,7 +280,7 @@ try {
   assert.deepEqual((await visitor.expect(200, sketches + "/" + forked.id)).sketch, forked);
   assert.equal((await moderator.expect(200, reportQueue)).reports[0].status, "unpublished");
 
-  const { publication: next } = await owner.write(201, ownerPublication, { revisionId: updated.revisionId, preview });
+  const { publication: next } = await owner.write(201, ownerPublication, withRequestId({ revisionId: updated.revisionId, preview }));
   assert.notEqual(next.id, pinned.id);
   await owner.write(409, ownerPublication, withdrawInput, "DELETE");
   await withdrawn(pinned);
@@ -293,15 +293,35 @@ try {
   assert.deepEqual(await moderator.write(200, moderatorPublication(next.id), undefined, "DELETE"), { removed: true });
   await withdrawn(next);
   assert.equal((await moderator.expect(200, reportQueue)).reports.find((row) => row.publicationId === next.id).status, "removed");
-  await owner.write(409, ownerPublication, { revisionId: updated.revisionId, preview });
+  await owner.write(409, ownerPublication, withRequestId({ revisionId: updated.revisionId, preview }));
   assert.deepEqual((await fixture.appEnv.DB.prepare("SELECT status, preview FROM publications ORDER BY status").all()).results, [
     Object.assign(Object.create(null), { status: "removed", preview: null }),
     Object.assign(Object.create(null), { status: "unpublished", preview: null }),
   ]);
 
+  const forkPublication = sketches + "/" + forked.id + "/publication";
+  const firstPublish = withRequestId({ revisionId: forked.revisionId, preview });
+  const replies = await Promise.all([visitor, visitor].map((client) =>
+    client.send(forkPublication, { method: "POST", data: firstPublish })));
+  assert.deepEqual(replies.map((reply) => reply.status).sort(), [200, 201]);
+  const [firstResult, secondResult] = await Promise.all(replies.map((reply) => reply.json()));
+  assert.deepEqual(firstResult, secondResult);
+  const firstId = firstResult.publication.id;
+  await visitor.write(200, forkPublication, { publicationId: firstId }, "DELETE");
+  await visitor.write(409, forkPublication, firstPublish);
+  assert.deepEqual(await guest.expect(200, publications), { publications: [] });
+
+  const republish = withRequestId(firstPublish);
+  const { publication: replacement } = await visitor.write(201, forkPublication, republish);
+  assert.notEqual(replacement.id, firstId);
+  await visitor.write(409, forkPublication, firstPublish);
+  assert.deepEqual(await visitor.write(200, forkPublication, republish), await visitor.expect(200, forkPublication));
+  assert.equal((await guest.expect(200, publications)).publications[0].id, replacement.id);
+
   console.log("Verified additive migration, owner-only pinned publication and JPEG delivery, guest heart sign-in and replay,");
   console.log("private fork and attribution, visitor report, maintainer review/removal, and both withdrawals retaining private data.");
   console.log("Verified stale owner withdrawal leaves the replacement detail, gallery card and preview available.");
+  console.log("Verified concurrent publish retries share one release and a withdrawn request cannot republish the same saved revision.");
 } finally {
   fixture.close();
 }

@@ -156,6 +156,7 @@ async function checkCreditChain(owner, phone, publication, bytes) {
       {
         headers,
         data: {
+          requestId: globalThis.crypto.randomUUID(),
           revisionId: sketch.revisionId,
           preview: "data:image/jpeg;base64," + bytes.toString("base64"),
         },

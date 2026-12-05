@@ -58,6 +58,27 @@ try {
   await button(author, "Publish sketch").click();
   await button(publish, "Capture preview").click();
   await expect(button(publish, "Publish")).toBeEnabled();
+  const publishPath = new URL(author.url());
+  const publishEndpoint =
+    site.appOrigin +
+    "/api/sketches/" +
+    publishPath.searchParams.get("sketch") +
+    "/publication";
+  let firstRequestId;
+  await author.route(publishEndpoint, async (route) => {
+    const requestId = route.request().postDataJSON().requestId;
+    if (firstRequestId) {
+      assert.equal(requestId, firstRequestId);
+      await route.continue();
+      return;
+    }
+    firstRequestId = requestId;
+    const response = await route.fetch();
+    assert.equal(response.status(), 201);
+    await route.fulfill({ status: 503 });
+  });
+  await button(publish, "Publish").click();
+  await expect(publish.getByRole("status")).toContainText("Could not publish");
   await button(publish, "Publish").click();
   const published = dialog(author, "Published sketch");
   const href = new URL(
@@ -97,7 +118,7 @@ try {
   await button(renderer(visitor), "Run").click();
   await expect.poll(() => ran(visitor)).toBe(true);
   console.log(
-    "Original: no capture before Run, captured nonblank authored color, and a signed-out mobile viewport ran the pinned source only on request.",
+    "Original: no capture before Run, publish recovered after a lost response, captured nonblank authored color, and a signed-out mobile viewport ran the pinned source only on request.",
   );
 } finally {
   await browser.close();
