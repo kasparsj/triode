@@ -378,6 +378,59 @@ async function checkNeutralDraft(page, root, context) {
   assert.equal(await editor.inputValue(), draft);
 }
 
+async function checkSameDocumentRecovery(page, root) {
+  const url = new URL("playground/index.html?new=1&backend=webgl2", root);
+  await page.goto(url.href);
+  await settled(page, "New sketch ready");
+  await page.locator("#example-select").selectOption(box);
+  await settled(page, "Scene committed (1)");
+  const studio = page.url();
+  const draft =
+    "// Unsaved across same-document Back\nwindow.communityEvaluated = 1;\nsolid(1).out(o0);";
+  await page.evaluate((code) => {
+    const field = document.querySelector("#code-editor");
+    const replace = window.history.replaceState;
+    const set = window.Storage.prototype.setItem;
+    window.restoreSameDocumentPersistenceForTest = () => {
+      window.history.replaceState = replace;
+      window.Storage.prototype.setItem = set;
+    };
+    window.history.replaceState = () => {
+      throw new Error("History denied by test");
+    };
+    window.Storage.prototype.setItem = () => {
+      throw new Error("Storage denied by test");
+    };
+    window.originalStageForTest = document.querySelector("#playground-canvas");
+    field.value = code;
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    window.history.back();
+  }, draft);
+  await page
+    .locator("#share-status")
+    .filter({ hasText: "Could not save this draft" })
+    .waitFor();
+  await page.waitForURL(studio);
+  assert.equal(await page.locator("#code-editor").inputValue(), draft);
+  assert.equal(await page.locator("#example-select").inputValue(), box);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.originalStageForTest ===
+        document.querySelector("#playground-canvas"),
+    ),
+    true,
+  );
+  await page.evaluate(() => window.restoreSameDocumentPersistenceForTest());
+  await page.locator("#copy-link-btn").click();
+  await page.goBack();
+  await settled(page, "New sketch ready");
+  await page.goForward();
+  await settled(page, "Shared sketch loaded");
+  assert.equal(await page.locator("#code-editor").inputValue(), draft);
+  assert.equal(await page.evaluate(() => window.communityEvaluated), undefined);
+}
+
 export async function checkCommunityRoutes(
   browser,
   baseUrl,
@@ -405,6 +458,7 @@ export async function checkCommunityRoutes(
     await checkCatalog(page, root, hostedAssetUrl);
     await checkBrowseReturn(page, root);
     await checkNeutralDraft(page, root, context);
+    await checkSameDocumentRecovery(page, root);
     await checkComponentShare(page, root);
     const versions = await page.request.get(
       new URL("/docs/versions.json", baseUrl).href,

@@ -50,10 +50,12 @@ const URL_KEYS = Object.freeze({
 });
 const FLOAT_EPSILON = 1e-9;
 const DRAFT_ENTRY = "triodeDraftEntry";
+const DRAFT_POSITION = "triodeDraftPosition";
 const DRAFT_REVIEW = "triodeDraftReview";
 const DRAFT_STORAGE_PREFIX = "triode:playground-draft:";
 const draftBackups = new Map();
 let draftEntry;
+let draftPosition;
 let shareDebounceId;
 const compactView = window.matchMedia("(max-width: 720px)");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -310,10 +312,11 @@ function newDraftEntry() {
 }
 
 function selectDraftEntry() {
-  draftEntry = history.state?.[DRAFT_ENTRY];
-  if (!draftEntry) {
-    draftEntry = newDraftEntry();
-    history.replaceState({ ...history.state, [DRAFT_ENTRY]: draftEntry }, "");
+  const entry = history.state;
+  draftEntry = entry?.[DRAFT_ENTRY] ?? newDraftEntry();
+  draftPosition = entry?.[DRAFT_POSITION] ?? 0;
+  if (entry?.[DRAFT_ENTRY] !== draftEntry || entry?.[DRAFT_POSITION] !== draftPosition) {
+    history.replaceState({ ...entry, [DRAFT_ENTRY]: draftEntry, [DRAFT_POSITION]: draftPosition }, "");
   }
 }
 
@@ -329,6 +332,7 @@ function rememberDraft(url, review = state.locallyEdited || state.reviewBeforeRu
   if (review) listen(window, "beforeunload", guardDraftExit);
   try {
     sessionStorage.setItem(DRAFT_STORAGE_PREFIX + draftEntry, JSON.stringify(backup));
+    backup.persisted = true;
   } catch {
     // When storage is blocked, same-document history can still restore the in-memory backup.
   }
@@ -406,6 +410,21 @@ function restoreDraft() {
   });
 }
 
+function restoreHistoryEntry() {
+  const entry = history.state;
+  if (entry?.[DRAFT_ENTRY] === draftEntry) return;
+  const backup = draftBackups.get(draftEntry);
+  const position = entry?.[DRAFT_POSITION];
+  if (backup?.review && !backup.persisted && Number.isInteger(position) && position !== draftPosition) {
+    // popstate fires after moving to the other entry. Return to the draft
+    // without replacing its editor or discarding the in-memory backup.
+    history.go(draftPosition - position);
+    setShareStatus("Could not save this draft in history. Try again.", true);
+    return;
+  }
+  restoreDraft();
+}
+
 function hasDraftChanges() {
   return state.locallyEdited || state.reviewBeforeRun || state.explicitCode || state.rawParams !== null
     || els.code.value !== state.selectedExample.code.trimStart()
@@ -432,14 +451,16 @@ function openPreset(id, preserveDraft) {
   url.searchParams.delete(neutral ? URL_KEYS.example : URL_KEYS.newSketch);
   url.searchParams.set(neutral ? URL_KEYS.newSketch : URL_KEYS.example, neutral ? "1" : id);
   const nextEntry = newDraftEntry();
+  const nextPosition = draftPosition + 1;
   try {
-    history.pushState({ [DRAFT_ENTRY]: nextEntry }, "", url);
+    history.pushState({ [DRAFT_ENTRY]: nextEntry, [DRAFT_POSITION]: nextPosition }, "", url);
     if (history.state?.[DRAFT_ENTRY] !== nextEntry) throw new Error("History entry unavailable");
   } catch {
     setShareStatus("Could not open a new history entry. Your draft is still here.", true);
     return false;
   }
   draftEntry = nextEntry;
+  draftPosition = nextPosition;
   setShareStatus("");
   loadExample(id, { neutral, syncShare: false });
   return true;
@@ -979,10 +1000,11 @@ async function runSketch(gesture) {
         };
       },
     });
-    if (entry !== draftEntry || parameterScope !== paramOwner || rendererUnavailable) return;
+    if (rendererUnavailable) return;
+    refreshInspection();
+    if (entry !== draftEntry || parameterScope !== paramOwner) return;
     syncComponentControls();
     updateParameterStatus();
-    refreshInspection();
     if (activeAudio && activeAudio === audioBands) {
       // Disjoint cues can commit after a newer cue updates the editor status.
       if (state.runtime.s[0].src !== activeAudio.canvas) activeAudio.setAvailable(false);
@@ -1115,9 +1137,7 @@ async function initialize() {
       flushPendingDraft();
     }
   }, { capture: true, signal: listeners.signal });
-  listen(window, "popstate", () => {
-    if (history.state?.[DRAFT_ENTRY] !== draftEntry) restoreDraft();
-  });
+  listen(window, "popstate", restoreHistoryEntry);
   listen(els.exampleSelect, "change", choosePreset);
   listen(els.runButton, "click", () => runSketch("block"));
   listen(els.resetButton, "click", resetPreset);
