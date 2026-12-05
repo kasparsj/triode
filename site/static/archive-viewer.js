@@ -59,9 +59,10 @@ function play() {
       const doc = current.contentDocument;
       const banner = doc?.getElementById("error-banner");
       const canvas = doc?.querySelector("canvas#hydra-canvas");
-      if (banner && banner.getClientRects().length && view.getComputedStyle(banner).visibility !== "hidden") {
-        const problem = banner.textContent.trim().split("\n")[0];
-        failed(problem ? "The archived preview reported an error. " + problem : "The archived preview reported an error.");
+      // The pinned document's empty banner can be visible until its CSS loads.
+      const problem = banner?.textContent.trim().split("\n")[0];
+      if (problem && banner.getClientRects().length && view.getComputedStyle(banner).visibility !== "hidden") {
+        failed("The archived preview reported an error. " + problem);
         return;
       }
       if (loaded && (view.location.href !== current.src || !canvas)) {

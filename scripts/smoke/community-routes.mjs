@@ -556,6 +556,18 @@ export async function checkArchiveViewer(browser, baseUrl) {
     const page = await context.newPage();
     const root = new URL("/triode/", baseUrl);
     for (const [id, original] of archived) {
+      let delayedStyles = false;
+      if (original === "linestrip/thread") {
+        await page.route(
+          "**/legacy-playground/assets/site.css",
+          async (route) => {
+            delayedStyles = true;
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            await route.continue();
+          },
+          { times: 1 },
+        );
+      }
       await page.goto(root.href);
       await page.locator(`[data-sketch="${id}"] > a`).click();
       const entry = new URL(`archive/${id}/index.html`, root);
@@ -583,6 +595,8 @@ export async function checkArchiveViewer(browser, baseUrl) {
       await stage
         .and(page.locator('[data-preview-state="playing"]'))
         .waitFor({ timeout: 45000 });
+
+      if (original === "linestrip/thread") assert.equal(delayedStyles, true);
 
       const liveFrame = page
         .frames()
