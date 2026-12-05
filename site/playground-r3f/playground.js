@@ -1052,7 +1052,7 @@ function showInitialPreview(runnable, draft) {
   if (rendererUnavailable) showFallback("Live preview unavailable.", runnable && !draft);
   else if (state.waitingForPlay) showFallback("Select Play preview to start.", true);
   else if (state.selectedExample === newSketch && !els.code.value) showFallback("Write a cue in Code, then Run.");
-  else if (draft) showFallback("Run to preview this draft.", true);
+  else if (draft) showFallback("Run to preview this sketch.", true);
   else if (!runnable) showFallback("Open the legacy Playground to run the original sketch.");
   else showFallback("Starting live preview.", true);
 }

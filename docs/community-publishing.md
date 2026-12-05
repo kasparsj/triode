@@ -61,6 +61,9 @@ on the existing internal account allowlist. It is empty by default.
 
 ## Before a hosted release
 
+- The current handlers accept only the two loopback origins. Prepare separate
+  app and renderer Worker entry points with explicit HTTPS origins and bindings
+  before attempting the hosted checks below.
 - With a staging environment available, back up staging D1 and apply
   `site/accounts/migrations/0003_publications.sql` after the account and
   private-sketch migrations. Check that existing account, heart and sketch
