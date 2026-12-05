@@ -693,8 +693,10 @@ function syncComponentControls() {
   const overrideCount = parameterScope.componentOverrides.size;
   const consumedOverrides = overrideCount !== parameterScope.componentOverrideCount;
   if (consumedOverrides) parameterScope.componentOverrideCount = overrideCount;
-  // Opening a shared URL can apply or consume a component override without editing it.
-  if (state.locallyEdited && (consumedOverrides || defaultsChanged)) state.rawParams = null;
+  // Preserve the supplied JSON through registration. Existing legacy aliases
+  // become component keys once those overrides are used by a published cue.
+  const migrated = consumedOverrides && parameterScope.componentAliasesMigrated;
+  if (migrated || (state.locallyEdited && (consumedOverrides || defaultsChanged))) state.rawParams = null;
   state.componentControls = next;
   state.legacyControls = legacy;
   if (changed) {
@@ -809,9 +811,11 @@ const loadExample = (exampleId, options = {}) => {
   const overrides = nextExample.normalizeSavedControls?.(paramOverrides, state.legacyDraft) ?? paramOverrides;
   applyParamOverrides(overrides);
   const componentOverrides = readComponentOverrides(overrides);
+  const componentAliasesMigrated = [...componentOverrides.keys()].some(key =>
+    !Object.hasOwn(paramOverrides, key));
   const retainedCues = retainedCueExamples.has(nextExample.id) ? new Set() : undefined;
   parameterScope = { values: state.values, initial: currentParams(), retainedCues,
-    componentOverrides, componentOverrideCount: componentOverrides.size };
+    componentOverrides, componentAliasesMigrated, componentOverrideCount: componentOverrides.size };
   els.code.value = hasCodeOverride
     ? codeOverride
     : nextExample.code.trimStart();
