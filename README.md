@@ -1,5 +1,7 @@
 ## triode
 
+**This is work in progress!**
+
 triode is a Three.js-powered runtime for Hydra-style live coding. The Playground adds JSX scenes that can exchange textures with Hydra chains.
 
 ### Project status
