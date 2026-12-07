@@ -13,7 +13,7 @@ import { createDataTexture } from '../../src/three/tx.js';
 import { validateDraw } from '../../src/tsl/renderer.js';
 import { createDisplacedMaterial, createHydraMaterial, createMaterialTexture, createSignalDrawing } from '../../src/tsl/scene-material.js';
 import { observeSignalNodes } from '../../src/tsl/signal-node.js';
-import { cueError, hookNames, liveReads } from './cue-bindings.js';
+import { callbackHookNames, cueError, hookNames, liveReads, numericHookNames } from './cue-bindings.js';
 import { applyMedia, disposeMedia, sourceScope } from './cue-media.js';
 import { bindDrawing, bindTrail } from './cue-drawing.js';
 import { createCueAdmission } from './cue-admission.js';
@@ -940,7 +940,7 @@ export async function createSceneHost(runtime, onError) {
         get: () => job.hooks.has(name) ? job.hooks.get(name) : runtime.synth[name],
         ...(hookNames.includes(name) ? { set: (value) => {
           claim(name);
-          if (['speed', 'bpm', 'fps'].includes(name)) {
+          if (numericHookNames.includes(name)) {
             if (value != null && !Number.isFinite(value)) throw new TypeError(name + ' must be a number');
           } else if (typeof value !== 'function') {
             throw new TypeError(name + ' must be a function');
@@ -1567,6 +1567,8 @@ export async function createSceneHost(runtime, onError) {
     feedbackSources.clear();
     historyEntries.clear();
     runtime.resetRuntime({ outputs: !runtime._lost });
+    // Reset clears callback bindings and leaves numeric settings and functions intact.
+    replaceTextureOwners(callbackHookNames);
     publication++;
     historyVersion++;
     mount();
