@@ -394,8 +394,9 @@ async function rendererRecovery(browser, backend = "webgl2") {
     else if (window.GPUDevice) {
       // Three ignores deliberate destruction. Deliver the native loss on the
       // unexpected-loss path while using a real device and renderer.
-      const { get: lost } = Object.getOwnPropertyDescriptor(GPUDevice.prototype, "lost");
-      Object.defineProperty(GPUDevice.prototype, "lost", {
+      const { prototype } = window.GPUDevice;
+      const { get: lost } = Object.getOwnPropertyDescriptor(prototype, "lost");
+      Object.defineProperty(prototype, "lost", {
         configurable: true,
         get() {
           return lost.call(this).then(info => info.reason === "destroyed"
