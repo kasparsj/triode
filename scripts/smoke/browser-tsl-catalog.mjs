@@ -11,7 +11,12 @@ try {
   const page = await browser.newPage();
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
-  await page.goto(root.href);
+  const harness = new URL('engine-catalog.html', root).href;
+  await page.route(harness, route => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><title>Triode engine catalog</title>',
+  }));
+  await page.goto(harness);
   await page.addScriptTag({ url: new URL('dist/triode.js', root).href });
   const result = await page.evaluate(async ({ definitions, mode }) => {
     const canvas = document.createElement('canvas');
