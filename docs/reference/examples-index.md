@@ -4,7 +4,7 @@ Use this page to discover runnable examples and recipe-oriented entry points.
 
 ## Main gallery
 
-- Local build output path: `site-dist/index.html` (after `npm run site:build`)
+- Local engine examples and serving instructions: [Engine examples](../../examples/README.md)
 - Published examples gallery: <https://triode.live/>
 
 ## Reproduce a Playground example
@@ -17,6 +17,10 @@ Open a maintained sketch from the homepage to run its preset in the Playground. 
 - Example scripts root: [`examples/`](../../examples)
 
 ## Suggested starting examples
+
+- Current engine: [Quickstart](../../examples/quickstart.html) and [Output feedback](../../examples/output-feedback.html)
+
+For the archived engine:
 
 - Fast baseline: `examples/box.js`
 - Texture mapping: `examples/box-tex.js`

@@ -1,5 +1,7 @@
 # AGPL compliance audit
 
+This record describes the historical engine and site layout before the repository split. Its local commands apply to [the pre-split checkout](https://github.com/kasparsj/triode/tree/f02f1db1cc5a7485f3870605541396fb1cbf1497).
+
 Date: 2026-02-23
 Audited repo: `/Users/kasparsj/Work2/hydra/triode`
 Upstream reference scanned: `/Users/kasparsj/Work2/hydra/hydra-synth`

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Triode output feedback</title>
+    <style>
+      body { margin: 0; background: #17191c; color: white; font: 1rem system-ui; }
+      main { max-width: 46rem; margin: auto; padding: 1rem; }
+      canvas { display: block; width: 100%; height: auto; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Output feedback</h1>
+      <p>Each frame inverts the previous frame of o0. Then o1 samples the new o0 and displays it.</p>
+      <canvas width="640" height="360" aria-label="Feedback output"></canvas>
+      <button disabled>Advance frame</button>
+    </main>
+    <script src="../dist/triode.js"></script>
+    <script type="module">
+      const canvas = document.querySelector("canvas");
+      const button = document.querySelector("button");
+      const engine = await Triode.create({
+        canvas, width: canvas.width, height: canvas.height,
+        detectAudio: false, makeGlobal: false, autoLoop: false,
+      });
+      const { solid, src, render } = engine.synth;
+      const [o0, o1] = engine.o;
+
+      solid(0, 1, 0).out(o0);
+      src(o0).out(o1);
+      render(o1);
+      engine.tick(16);
+
+      src(o0).invert().out(o0);
+      button.addEventListener("click", () => engine.tick(16));
+      button.disabled = false;
+    </script>
+  </body>
+</html>

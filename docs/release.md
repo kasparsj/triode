@@ -19,7 +19,6 @@ npm run typecheck
 npm run ci:check
 npx playwright install chromium firefox
 npm run test:smoke:browser
-npm run site:build
 ```
 
 Ensure:
@@ -52,14 +51,11 @@ Primary distribution paths:
 
 - GitHub tag + release artifacts
 - jsDelivr pinned to this repository's release tag
-- GitHub Pages site for docs and runnable examples
+- Local engine examples and published documentation
 
 ### Site deployment
 
-- The site is generated with `npm run site:build`.
-- Versioned docs payload for deployment is generated with `npm run site:build:versioned`.
-- Output directory is `site-dist/`.
-- `.github/workflows/pages.yml` deploys the generated site on pushes to `main`.
+The site builds the gallery, versioned docs and renderer packages from its reviewed pins. Verify those packages and existing public routes before retiring the legacy GitHub Pages workflow. The hosted cutover requires separate authorization.
 
 ### Post-release
 

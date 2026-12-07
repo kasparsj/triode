@@ -36,7 +36,7 @@ Use this checklist before deploying triode in a production creative-coding envir
   - `npm run docs:check-snippets`
   - `npm run docs:check-links`
 - Run `npm run lint` and `npm run typecheck` in CI.
-- Run `npm run site:build` in CI to ensure docs/examples site generation stays healthy.
+- Run the site CI against the proposed engine pin to verify hosted docs and example routes.
 - Run `npm run test:smoke:browser` in CI (with Playwright Chromium and Firefox installed).
 - Run browser smoke on both Chromium and Firefox in CI.
 - Run non-global 3D smoke in CI to catch implicit-global regressions.

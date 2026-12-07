@@ -29,7 +29,7 @@ renderScene(
 render(o0);
 ```
 
-[Textured Box](https://triode.live/playground/index.html?example=textured-box-jsx) adds a rotating mesh and live material inputs. [Scene Texture Bridge](https://triode.live/playground/index.html?example=scene-texture-bridge-jsx) samples an output with `mipmappedSource`. The [material factory](../../src/tsl/scene-material.js) compiles the signal, and the [scene host](../../site/playground-r3f/scene-host.jsx) binds it to the cue.
+[Textured Box](https://triode.live/playground/index.html?example=textured-box-jsx) adds a rotating mesh and live material inputs. [Scene Texture Bridge](https://triode.live/playground/index.html?example=scene-texture-bridge-jsx) samples an output with `mipmappedSource`. The [material factory](../../src/tsl/scene-material.js) compiles the signal, and the [scene host](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/scene-host.jsx) binds it to the cue.
 
 ## DisplacedMaterial
 

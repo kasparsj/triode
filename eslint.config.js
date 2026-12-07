@@ -1,6 +1,6 @@
 export default [
   {
-    ignores: ['node_modules/**', 'dist/**', 'site-dist/**', 'site/**']
+    ignores: ['node_modules/**', 'dist/**']
   },
   {
     files: ['src/**/*.js', 'scripts/**/*.mjs'],

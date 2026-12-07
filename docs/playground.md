@@ -2,7 +2,7 @@
 
 See the [Playground Component Reference](reference/playground-components.md) for JSX components, props, and runnable presets.
 
-The generated site serves the JSX Playground at `playground/index.html`. It uses WebGPU when available and falls back to WebGL 2. If initialization or the device fails, the draft and Copy Link stay available. Device loss ends active camera and screen capture and cancels pending capture requests. Use Reload renderer to retry with the current draft. Run and Alt+Enter apply the selection or current block. Ctrl+Enter applies the selection or physical line, and Ctrl+Shift+Enter applies the entire buffer. A blank line separates top-level blocks. Use `// @cue` to mark a boundary near incomplete JSX and `// @cue writes=o2,display` to declare destinations that the editor cannot infer.
+The [site hosts the JSX Playground](https://triode.live/playground/index.html). It uses WebGPU when available and falls back to WebGL 2. If initialization or the device fails, the draft and Copy Link stay available. Device loss ends active camera and screen capture and cancels pending capture requests. Use Reload renderer to retry with the current draft. Run and Alt+Enter apply the selection or current block. Ctrl+Enter applies the selection or physical line, and Ctrl+Shift+Enter applies the entire buffer. A blank line separates top-level blocks. Use `// @cue` to mark a boundary near incomplete JSX and `// @cue writes=o2,display` to declare destinations that the editor cannot infer.
 
 Typing and changing parameters update the draft and share link. Code and setup values such as `params.grid` take effect when the cue that reads them runs. The parameter status names values that are waiting for Run. To read a live value, declare `const spin = liveParam("spin", o2)` in the cue for `o2`. Call `spin()` from a frame callback or pass `spin` as a dynamic signal input. The reader follows its published cue. Changing the slider updates its live readers immediately. If another output uses the same value during setup, run that output’s cue to apply the change there. A link with inline code opens an unevaluated draft. Select a shipped example to run its complete cue. When switching away from an edited sketch, confirm the switch or keep editing. Use Back to return to the previous draft. On the homepage, open a maintained sketch directly in the Playground or choose New sketch to start with an empty buffer. Use the browser’s open-in-new-tab action to keep another sketch open. The Gallery link keeps your draft in history.
 
@@ -18,7 +18,7 @@ Use `<Instances count={count} capacity={capacity} pose={pose}>` around one geome
 
 Clear Scene clears the selected output. Reset Sketch immediately restores the selected example's source and parameters. Use Back to recover a draft from before the reset. Shutdown ends the rendering session, and reloading starts another. A failed cue preserves the last working managed graph. Fix the draft and run the affected cue again. Arbitrary JavaScript effects outside the managed bindings run when evaluated.
 
-Run `npm run build` and `npm run site:build` to build the site locally. With the local archive configured, Open GLSL archive transfers the current source and parameters to the final GLSL JSX Playground. For sketches using the current Playground's animation helpers, use the corresponding archive preset or adapt the animation with `React.createRef()` and `useFrame`. The Original sketches links open the earlier imperative archive.
+Follow the [Triode Playground README](https://github.com/kasparsj/triode-playground) to build and serve the editor locally. With the local archive configured, Open GLSL archive transfers the current source and parameters to the final GLSL JSX Playground. For sketches using the current Playground's animation helpers, use the corresponding archive preset or adapt the animation with `React.createRef()` and `useFrame`. The Original sketches links open the earlier imperative archive.
 
 Use `screencap()` to download a PNG. Run `vidRecorder.start()` and `vidRecorder.stop()` in separate cues to download a WebM recording. `s0.initScreen()` requests a display source through the browser picker.
 
@@ -36,13 +36,13 @@ The Waveform Scope example uses a blend of two sine waves as a texture in a feed
 
 The five bands cover 40–160, 160–500, 500–1500, 1500–4000, and 4000–8000 Hz. Each band includes its lower bound and excludes its upper bound. The analyser reads the playback signal every 40 ms. Each trace holds up to 160 samples, or about 6.4 seconds, with new samples on the right. To change the feedback effect in the Playground, edit and run the second cue block. It uses the history canvas through `src(s0)`. The example was inspired by [kasparsj/hy's FFT example](https://github.com/kasparsj/hy/blob/a9f40c7af4563f07f337dada044c599a543d7c89/examples/fft/fft-wav-scope-live.js).
 
-After building the site, run `npm run test:smoke:browser:examples:chromium -- --audio-band-history-thumbnail` to regenerate the gallery WebP from the history canvas at fixed sample times using a 48 kHz offline render of the loop.
+In the built site checkout, run `node scripts/smoke/browser-examples-smoke.mjs --audio-band-history-thumbnail` to regenerate the gallery WebP from the history canvas at fixed sample times using a 48 kHz offline render of the loop.
 
 The Fluid Blue example displays an animated dye simulation from Triode Extensions. The preset sends elapsed time in 1/30-second increments so the sketch keeps moving with steady controls. Speed scales how fast the simulation runs. Viscosity smooths the flow as it evolves. Change Reset (toggle) in either direction to restart from the same pattern with your current settings. Set Speed to 0 to hold the pattern. Run `s0.clear()` to close the hosted sketch if you no longer need its source. [Standalone Fluid Blue viewer](https://kasparsj.github.io/triode-extensions/fluid-blue/) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
 All original 3D preset IDs and gallery URLs resolve to source and runnable demos from d8a4d2c. The JSX ports of those presets use the original ID with a `-jsx` suffix. Feedback Kaleid keeps its original ID.
 
-The build verifies `site/archives/legacy-d8a4d2c-site.tar.gz` against SHA-256 `01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164` and extracts it under `legacy-playground/`. To rehearse a rollback locally, extract the same archive into a fresh document root and serve its `playground/` route.
+The site build verifies `site/archives/legacy-d8a4d2c-site.tar.gz` against SHA-256 `01be8d0bf3b2caa09a9e7f0a4db8588f646a7dead4427cee60537d020f59d164` and extracts it under `legacy-playground/`. To rehearse a rollback locally, extract the same archive into a fresh document root and serve its `playground/` route.
 
 ## Drawing
 
@@ -107,7 +107,7 @@ Open **Terrain Component Pilot** in Examples or the Playground. Two `<TerrainSur
 />
 ```
 
-The instance name keys its controls within the draft and scene output. A geometry factory changes the mesh shape while keeping those controls and inputs. Use declarative Three.js geometry with positions, normals, and normalized local UVs. The component displaces along local normals with the height texture's red channel and uses paint RGB for its opaque material. It flips V for managed render targets through the existing sampler. The scene owns the geometry and material. The input textures remain owned by their outputs in the same Playground session. [Terrain surface source](../site/playground-r3f/components/terrain-surface.jsx)
+The instance name keys its controls within the draft and scene output. A geometry factory changes the mesh shape while keeping those controls and inputs. Use declarative Three.js geometry with positions, normals, and normalized local UVs. The component displaces along local normals with the height texture's red channel and uses paint RGB for its opaque material. It flips V for managed render targets through the existing sampler. The scene owns the geometry and material. The input textures remain owned by their outputs in the same Playground session. [Terrain surface source](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/components/terrain-surface.jsx)
 
 ## Instanced Columns
 
@@ -115,7 +115,7 @@ Open [Instanced Columns](https://triode.live/playground/index.html?example=insta
 
 `<ColumnField>` builds on `<Instances>` and keys its controls by the field name and the scene output. The default `centered` layout centers rows and spaces each axis by its box size. `fractional` uses `sqrt(count)` as the index width, with 0.02-unit cubes and steps. City uses this layout with its fixed height rule. `spaced` steps by 1.4 times the larger box dimension and offsets both axes by half the index width. If camera framing depends on the field size, pass the same field configuration to `columnFieldLayout(field, o0)` and to the JSX element in that cue.
 
-The `sample(x, z, { heightMin, heightMax, noiseScale })` callback returns a height multiplier or `{ height, color }`. A material goes inside the element, and `geometry={layout => ...}` can supply geometry using the layout's `box` dimensions. [ColumnField source](../site/playground-r3f/components/column-field.jsx)
+The `sample(x, z, { heightMin, heightMax, noiseScale })` callback returns a height multiplier or `{ height, color }`. A material goes inside the element, and `geometry={layout => ...}` can supply geometry using the layout's `box` dimensions. [ColumnField source](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/components/column-field.jsx)
 
 In the [Column Field Rehearsal](https://triode.live/playground/index.html?example=column-field-rehearsal-jsx), two fields each have their own scene and controls. The Compose cue layers both outputs through Hydra.
 
@@ -131,7 +131,7 @@ In Examples, look for the **Three.js adaptation** label on a sketch card. Its vi
 
 Live controls take effect while the preset runs. Run the containing cue for path, geometry or other pending setup changes. In Dynamic Water Geometry, click the preview, move with WASD or the arrow keys, and drag to turn. In Spline Extrusion, choose the closed Granny Knot or the open Pipe, set the tube segments and sides, and use Ride camera to follow the path. Run the tube cue to publish these selections. The ride loops on the knot and stops at the end of the pipe.
 
-In BufferGeometry Draw Range, change Link distance and the connection limit while the scene runs. `ParticleLinks` reuses fixed-size vertex buffers and calls `geometry.setDrawRange(0, used / 3)` each frame to draw the vertices written for the current links. [ParticleLinks source](../site/playground-r3f/components/particle-links.jsx)
+In BufferGeometry Draw Range, change Link distance and the connection limit while the scene runs. `ParticleLinks` reuses fixed-size vertex buffers and calls `geometry.setDrawRange(0, used / 3)` each frame to draw the vertices written for the current links. [ParticleLinks source](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/components/particle-links.jsx)
 
 Dynamic Instancing and Dynamic Water Geometry load their geometry and texture from the pinned upstream revision. An internet connection is required to load those two examples. The adapted example code retains the Three.js r157 MIT notice.
 
@@ -142,6 +142,7 @@ The GLSL archive uses revision `9c9603c79159d315a487dbcfda5f6b5a09d194e4` and th
 ```bash
 git worktree add --detach ../triode-glsl 9c9603c79159d315a487dbcfda5f6b5a09d194e4
 (cd ../triode-glsl && npm ci && npm run build && npm run site:build)
+# From the triode-site checkout, after initializing submodules:
 TRIODE_GLSL_ARCHIVE_DIR="$(cd ../triode-glsl/site-dist && pwd)" npm run site:build
 ```
 

@@ -152,6 +152,49 @@ const waitForGlobalFunction = async (name) => {
   }
 };
 
+async function sampleCanvas(widthFractions) {
+  const png = await page.locator("canvas").screenshot();
+  return page.evaluate(async ({ base64, widthFractions }) => {
+    const image = new window.Image();
+    image.src = "data:image/png;base64," + base64;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return widthFractions.map((x) => Array.from(
+      context.getImageData(Math.floor(x * image.width), Math.floor(image.height / 2), 1, 1).data.slice(0, 3),
+    ));
+  }, { base64: png.toString("base64"), widthFractions });
+}
+
+async function expectFeedbackColor(matches, label) {
+  const deadline = Date.now() + 5000;
+  let pixel;
+  do {
+    [pixel] = await sampleCanvas([0.5]);
+    if (matches(pixel)) return pixel;
+  } while (Date.now() < deadline);
+  assert.fail(`${label}: unexpected pixel ${pixel}`);
+}
+
+async function checkExamplePixels() {
+  const stripes = await sampleCanvas([0.1, 0.2, 0.4, 0.65, 0.85]);
+  assert.ok(new Set(stripes.map(String)).size > 1, "Quickstart should draw varied stripes");
+
+  await page.goto(new URL("output-feedback.html", url).href);
+  const advance = page.getByRole("button", { name: "Advance frame" });
+  const green = ([r, g, b]) => r < 20 && g > 230 && b < 20;
+  const magenta = ([r, g, b]) => r > 230 && g < 20 && b > 230;
+  const initial = await expectFeedbackColor(green, "Seeded o0 displayed via o1");
+  await advance.click();
+  const first = await expectFeedbackColor(magenta, "First feedback frame");
+  await advance.click();
+  const second = await expectFeedbackColor(green, "Second feedback frame");
+  console.log(`${browserName} example pixels: stripes ${JSON.stringify(stripes)}, feedback ${JSON.stringify([initial, first, second])}`);
+}
+
 try {
   await page.goto(url, { waitUntil: "load", timeout: PAGE_LOAD_TIMEOUT_MS });
   await waitForGlobalFunction("Triode");
@@ -193,6 +236,7 @@ try {
       canvas.height > 0,
       `Expected canvas height > 0, got ${canvas.height}`,
     );
+    await checkExamplePixels();
     assert.deepEqual(
       errors,
       [],

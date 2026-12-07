@@ -1,5 +1,7 @@
 # Drawing primitive verification
 
+This record describes the historical engine and site layout before the repository split. Its local commands apply to [the pre-split checkout](https://github.com/kasparsj/triode/tree/f02f1db1cc5a7485f3870605541396fb1cbf1497).
+
 The three reference cues produced identical RGBA pixels before and after the drawing primitive redesign on each tested backend. The baseline was captured from the current JSX Playground built at [`73359a8`](https://github.com/kasparsj/triode/commit/73359a886556a759ef3039bfe0f121804f314f1f) before renderer changes. The redesign was captured from the implementation worktree.
 
 ![Points Trail, Line Loop Thread, and Noise Lines before and after the redesign on WebGPU and WebGL 2](drawing-reference-comparison.png)
