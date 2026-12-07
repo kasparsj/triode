@@ -10,6 +10,19 @@ npm run examples:serve
 
 Open [Quickstart](quickstart.html) at `http://127.0.0.1:8000/examples/quickstart.html` for animated oscillator stripes. Open [Output feedback](output-feedback.html) at `http://127.0.0.1:8000/examples/output-feedback.html` and advance frames to see the effect of reading a previous frame and chaining two outputs.
 
+To check rendered transform outputs against the built engine, leave the server
+running and execute:
+
+```sh
+node scripts/smoke/browser-tsl-catalog.mjs
+TRIODE_CATALOG_MODE=forced node scripts/smoke/browser-tsl-catalog.mjs
+```
+
+The first command requires Chrome with native WebGPU. The second forces
+WebGL 2. Run `npx playwright install firefox` and set
+`TRIODE_CATALOG_MODE=unavailable` to test Firefox with WebGPU disabled. Set
+`TRIODE_ENGINE_URL` to your engine server origin if you use another port.
+
 ## Original imperative sketches
 
 The site runs these historical examples through the pinned d8a4d2c archive. For maintained JSX scene presets, open the [Playground](https://triode.live/playground/index.html).
