@@ -28,6 +28,8 @@ const listeners = new AbortController();
 const listen = (target, type, handler) =>
   target.addEventListener(type, handler, { signal: listeners.signal });
 let host, previousFrame, resizeObserver;
+let creatingHost = false;
+let rendererCleanup;
 let stopping = false;
 let rendererReady = false;
 let rendererUnavailable = false;
@@ -1036,6 +1038,20 @@ function tick(now) {
   previousFrame = now;
 }
 
+function teardownRenderer() {
+  if (rendererCleanup || !state.runtime || creatingHost) return rendererCleanup;
+  resizeObserver?.disconnect();
+  const runtime = state.runtime;
+  const currentHost = host;
+  host = undefined;
+  const animationStopped = runtime.renderer.setAnimationLoop(null);
+  rendererCleanup = Promise.all([
+    animationStopped,
+    currentHost ? currentHost.shutdown() : runtime.dispose(),
+  ]);
+  return rendererCleanup;
+}
+
 async function shutdown() {
   if (stopping) return;
   stopping = true;
@@ -1046,13 +1062,11 @@ async function shutdown() {
   audioBands?.dispose();
   audioBands = undefined;
   disconnectMandelbrot?.();
-  resizeObserver?.disconnect();
   clearTimeout(state.shareStatusTimeoutId);
   for (const control of els.main.querySelectorAll("button:not([data-playground-panel]), select, textarea, input")) {
     control.disabled = true;
   }
-  await state.runtime?.renderer.setAnimationLoop(null);
-  await host?.shutdown();
+  await teardownRenderer();
   clearError();
   setStatus("Shut down");
 }
@@ -1220,12 +1234,11 @@ async function initialize() {
 
   restoreDraft();
   const recover = (error) => {
-    if (stopping) return;
+    if (stopping || rendererUnavailable) return;
     invocation++;
     rendererReady = false;
     rendererUnavailable = true;
     updateParameterStatus();
-    void state.runtime?.renderer.setAnimationLoop(null);
     els.retryButton.hidden = false;
     els.runButton.disabled = true;
     els.clearButton.disabled = true;
@@ -1233,6 +1246,7 @@ async function initialize() {
     showFallback("Live preview unavailable.", true);
     refreshInspection();
     report(error);
+    void teardownRenderer()?.catch(console.error);
   };
 
   try {
@@ -1243,25 +1257,27 @@ async function initialize() {
       canvas: els.canvas, width, height, detectAudio: false, makeGlobal: false, autoLoop: false, forceWebGL,
       onError: (error) => error.stage === "Device" ? recover(error) : report(error),
     });
-    if (stopping) {
-      runtime.dispose();
-      return;
-    }
     state.runtime = runtime;
-    if (rendererUnavailable) {
-      runtime.dispose();
+    if (stopping || rendererUnavailable) {
+      await teardownRenderer();
       return;
     }
 
-    const sceneHost = await createSceneHost(runtime, report);
+    // Let configuration finish before disposing the host or its renderer.
+    creatingHost = true;
+    try {
+      host = await createSceneHost(runtime, report);
+    } finally {
+      creatingHost = false;
+    }
     if (stopping || rendererUnavailable) {
-      await sceneHost.shutdown();
+      await teardownRenderer();
       return;
     }
-    host = sceneHost;
-    resizeObserver = new ResizeObserver(() => host.resize(...canvasSize()));
+    const resize = () => host?.resize(...canvasSize());
+    resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(document.querySelector("#stage-frame"));
-    listen(window, "resize", () => host.resize(...canvasSize()));
+    listen(window, "resize", resize);
     window.observeTriodePlayground?.(runtime, host, () => runtime.renderer.getAnimationLoop(), { DataUtils, Mesh });
     await runtime.renderer.setAnimationLoop(tick);
     if (stopping || rendererUnavailable) return;
@@ -1280,9 +1296,7 @@ async function initialize() {
     }
   } catch (error) {
     recover(cueError(error, "Startup"));
-    resizeObserver?.disconnect();
-    if (host) await host.shutdown();
-    else state.runtime?.dispose();
+    await teardownRenderer();
   }
 }
 
