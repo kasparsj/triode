@@ -78,13 +78,13 @@ Each drawing takes a Hydra `position` signal and an optional `color` signal or T
 
 ### writeInstances
 
-`writeInstances(mesh, count, pose)` updates the visible count, transforms, and bounds of an existing Three.js instanced mesh. Its `pose(instance, index)` receives a reset object for each copy. Call it from a scene component after the mesh ref is available. Use `Instances` to let the Playground manage setup and optional animation. [Dynamic Instancing](https://triode.live/playground/index.html?example=dynamic-instancing-jsx) uses `Instances`, which calls the [same writer](../../site/playground-r3f/cue-layout.js) to apply its pose callback.
+`writeInstances(mesh, count, pose)` updates the visible count, transforms, and bounds of an existing Three.js instanced mesh. Its `pose(instance, index)` receives a reset object for each copy. Call it from a scene component after the mesh ref is available. Use `Instances` to let the Playground manage setup and optional animation. [Dynamic Instancing](https://triode.live/playground/index.html?example=dynamic-instancing-jsx) uses `Instances`, which calls the [same writer](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/cue-layout.js) to apply its pose callback.
 
 ### ColumnField
 
 `<ColumnField name="Ridge" sample={sample} />` builds an instanced field with named controls. Supply a stable `name` and a `sample(x, z, { heightMin, heightMax, noiseScale })` callback that returns a finite height multiplier or `{ height, color }`. Set `layout` to `"centered"` (default), `"fractional"`, or `"spaced"`. Optional `position` places the field. `geometry(layout)` defaults to a box using `layout.box`. Supply a material as a child or use the default Lambert material.
 
-The component controls default to `count: 50000`, `width: 0.02`, `depth: 0.02`, `heightMin: -2`, `heightMax: 5`, and `noiseScale: 1`. Use `defaults` to override them for one field. Controls are scoped to the field name and scene output. Run that field's cue to apply a change. See the [Column Field Rehearsal](https://triode.live/playground/index.html?example=column-field-rehearsal-jsx) and [implementation](../../site/playground-r3f/components/column-field.jsx).
+The component controls default to `count: 50000`, `width: 0.02`, `depth: 0.02`, `heightMin: -2`, `heightMax: 5`, and `noiseScale: 1`. Use `defaults` to override them for one field. Controls are scoped to the field name and scene output. Run that field's cue to apply a change. See the [Column Field Rehearsal](https://triode.live/playground/index.html?example=column-field-rehearsal-jsx) and [implementation](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/components/column-field.jsx).
 
 ### columnFieldLayout
 
@@ -114,7 +114,7 @@ The component controls default to `count: 50000`, `width: 0.02`, `depth: 0.02`, 
 
 `<TerrainSurface name="Ridge" height={o2} paint={o1} />` requires both a height output and a paint output owned by the same Playground session. Each input must be separate from the terrain scene output. `name` identifies the component's controls and optional `position` places it. `geometry(subdivisions)` defaults to a two-by-two plane and must supply position, normal, and UV attributes.
 
-Relief defaults to `0.6` world units and updates live. Subdivisions default to `64` and take effect when the scene cue runs. In [Terrain Component Pilot](https://triode.live/playground/index.html?example=terrain-component-pilot-jsx), change one surface's relief and then rerun the shared height cue to affect both surfaces. See the [implementation](../../site/playground-r3f/components/terrain-surface.jsx).
+Relief defaults to `0.6` world units and updates live. Subdivisions default to `64` and take effect when the scene cue runs. In [Terrain Component Pilot](https://triode.live/playground/index.html?example=terrain-component-pilot-jsx), change one surface's relief and then rerun the shared height cue to affect both surfaces. See the [implementation](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/components/terrain-surface.jsx).
 
 ### useHeightSurface and deformHeight
 
@@ -124,4 +124,4 @@ Call `useHeightSurface(ref, speed = 1)` inside a component with a ref to a mesh 
 
 `<ParticleLinks>` animates particles and draws links between nearby pairs. Supply an integer `count` from `0` to `1000`. Run the scene cue to change the count.
 
-Pass getters for `linkDistance` (maximum link distance), `limitLinks` (whether to cap each particle's connections), `neighborLimit` (the cap), `showDots`, and `showLines`. For fixed props, use functions such as `() => true`. For sliders, use `liveParam`. The component advances on the cue clock, reuses vertex buffers, and updates the draw range each frame. In [BufferGeometry Draw Range](https://triode.live/playground/index.html?example=draw-range-jsx), set Link distance to zero and restore it while the particles move. See the [implementation and upstream credit](../../site/playground-r3f/components/particle-links.jsx).
+Pass getters for `linkDistance` (maximum link distance), `limitLinks` (whether to cap each particle's connections), `neighborLimit` (the cap), `showDots`, and `showLines`. For fixed props, use functions such as `() => true`. For sliders, use `liveParam`. The component advances on the cue clock, reuses vertex buffers, and updates the draw range each frame. In [BufferGeometry Draw Range](https://triode.live/playground/index.html?example=draw-range-jsx), set Link distance to zero and restore it while the particles move. See the [implementation and upstream credit](https://github.com/kasparsj/triode-playground/blob/3aba1d19df4eddb89778e070de13ecf6eca99f67/site/playground-r3f/components/particle-links.jsx).

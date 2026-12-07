@@ -34,6 +34,7 @@
   "scripts": {
     "dev-ssl": "vite --https --open /dev/index.html --port 8000",
     "dev": "vite --open /dev/index.html --port 8000",
+    "examples:serve": "vite --host 127.0.0.1 --port 8000 --strictPort --open /examples/quickstart.html",
     "build": "node ./scripts/build/prepare-dist.mjs && vite build",
     "build:debug": "node ./scripts/build/prepare-dist.mjs && BUILD_SOURCEMAP=true vite build",
     "docs:generate": "node ./scripts/docs/generate-api-docs.mjs",
@@ -42,8 +43,6 @@
     "docs:check-snippets": "node ./scripts/docs/check-snippets.mjs",
     "docs:check-links": "node ./scripts/docs/check-links.mjs",
     "migrate:report-live-keys": "node ./scripts/migrate/find-unkeyed-live-calls.mjs",
-    "migrate:check-live-keys:playground": "node ./scripts/migrate/find-unkeyed-live-calls.mjs --strict site/playground/examples.js",
-    "ci:check:live-keys": "npm run migrate:check-live-keys:playground",
     "lint": "eslint --max-warnings=0 \"src/**/*.js\" \"scripts/**/*.mjs\"",
     "format:check": "prettier --check \"scripts/**/*.mjs\" \"docs/**/*.md\" \"README.md\" \"CONTRIBUTING.md\" \"SECURITY.md\"",
     "typecheck": "tsc --noEmit -p ./tsconfig.typecheck.json",
@@ -63,16 +62,12 @@
     "test:smoke:browser:multi-instance:chromium": "node ./scripts/smoke/browser-multi-instance-smoke.mjs --browser=chromium",
     "test:smoke:browser:multi-instance:firefox": "node ./scripts/smoke/browser-multi-instance-smoke.mjs --browser=firefox",
     "test:smoke:browser:multi-instance": "npm run test:smoke:browser:multi-instance:chromium && npm run test:smoke:browser:multi-instance:firefox",
-    "test:smoke:browser:examples:chromium": "node ./scripts/smoke/browser-examples-smoke.mjs",
-    "test:smoke:browser:examples": "npm run test:smoke:browser:examples:chromium",
-    "test:smoke:browser": "npm run test:smoke:browser:chromium && npm run test:smoke:browser:firefox && npm run test:smoke:browser:non-global && npm run test:smoke:browser:multi-instance && npm run test:smoke:browser:examples",
+    "test:smoke:browser": "npm run test:smoke:browser:chromium && npm run test:smoke:browser:firefox && npm run test:smoke:browser:non-global && npm run test:smoke:browser:multi-instance",
     "test:smoke": "npm run test:smoke:canvas && npm run test:smoke:module && npm run test:smoke:regression && npm run test:smoke:examples",
     "release:verify-meta": "node ./scripts/release/verify-release-meta.mjs",
     "release:checksums": "node ./scripts/release/generate-checksums.mjs",
-    "site:build": "node ./scripts/site/build-site.mjs",
-    "site:build:versioned": "node ./scripts/site/build-versioned-site.mjs",
     "pack:check": "npm pack --dry-run",
-    "ci:check": "npm run release:verify-meta && npm run docs:verify-sync && npm run docs:verify-coverage && npm run docs:check-snippets && npm run docs:check-links && npm run lint && npm run typecheck && npm run build && npm run site:build && npm run test:smoke && npm run pack:check"
+    "ci:check": "npm run release:verify-meta && npm run docs:verify-sync && npm run docs:verify-coverage && npm run docs:check-snippets && npm run docs:check-links && npm run lint && npm run typecheck && npm run build && npm run test:smoke && npm run pack:check"
   },
   "repository": {
     "type": "git",
@@ -97,15 +92,12 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@react-three/fiber": "9.8.2",
     "@types/node": "^25.3.0",
     "@vitest/coverage-v8": "^4.0.18",
     "eslint": "^10.0.1",
     "jsdom": "^28.1.0",
     "playwright": "1.65.1",
     "prettier": "^3.5.3",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
     "typescript": "^5.7.3",
     "vite": "^6.4.1",
     "vitest": "^4.0.18"

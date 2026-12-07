@@ -25,19 +25,11 @@ triode is a Three.js-powered runtime for Hydra-style live coding. The Playground
   - hydra-synth: <https://github.com/hydra-synth/hydra-synth>
 - Repository-level provenance details are tracked in [`NOTICE`](./NOTICE).
 
-## Project Site
+## Playground and documentation
 
-- [Project site](https://triode.live/)
-- [Interactive playground](https://triode.live/playground/index.html)
-- [Latest documentation](https://triode.live/docs/latest/). Versioned docs are published under `/docs/vX.Y.Z/`.
-- Local site build output: `site-dist/`
-- Local builds use the bundled d8a4d2c archive for original sketches and rollback. Its path and SHA-256 are in the [Playground guide](./docs/playground.md).
-
-```bash
-npm run build
-npm run site:build
-npm run site:build:versioned
-```
+- [Triode Playground](https://github.com/kasparsj/triode-playground) contains the JSX editor and its local setup.
+- [Project site](https://triode.live/) hosts the [Playground](https://triode.live/playground/index.html), gallery, versioned docs, and archived sketches.
+- [Engine examples](./examples/README.md) run locally against this repository's engine build.
 
 ## Quickstart
 
@@ -107,7 +99,6 @@ npm run lint
 npm run typecheck
 npx playwright install chromium firefox
 npm run test:smoke:browser
-npm run site:build
 ```
 
 ## Tests

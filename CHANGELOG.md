@@ -1,6 +1,11 @@
 # Changelog
 
 ## [Unreleased]
+
+### Repository split
+- The JSX editor now lives in [Triode Playground](https://github.com/kasparsj/triode-playground). The site owns the gallery, versioned docs build, and historical archives.
+- The engine checkout serves Quickstart and Output feedback through `npm run examples:serve`.
+
 ### Added
 - Playground cues can create object refs with `ref()` and target a named scene object with `<Spin target="name" />`.
 - An Audio Band History example that turns five frequency bands from an original audio loop into an editable feedback texture.

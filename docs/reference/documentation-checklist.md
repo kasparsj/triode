@@ -20,7 +20,7 @@ Use this checklist before merging documentation updates.
 - Run `npm run docs:verify-sync`.
 - Run `npm run docs:verify-coverage`.
 - Run `npm run docs:check-links`.
-- Run `npm run site:build`.
+- Run the docs checks in `npm run ci:check`. The site validates rendering and versioned routes against its engine pin.
 
 ## Snippets
 

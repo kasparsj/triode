@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-const DEFAULT_TARGETS = ["examples", "site/playground"];
+const DEFAULT_TARGETS = ["examples"];
 const JS_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
 const IGNORE_DIRS = new Set([
   ".git",

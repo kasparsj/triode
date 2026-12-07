@@ -1,6 +1,18 @@
-## Examples
+# Engine examples
 
-These original imperative sketches run through the pinned d8a4d2c archive in the generated site. The JSX Playground contains the maintained scene presets.
+Install and serve these pages on loopback from the engine checkout.
+
+```sh
+npm ci
+npm run build
+npm run examples:serve
+```
+
+Open [Quickstart](quickstart.html) at `http://127.0.0.1:8000/examples/quickstart.html` for animated oscillator stripes. Open [Output feedback](output-feedback.html) at `http://127.0.0.1:8000/examples/output-feedback.html` and advance frames to see the effect of reading a previous frame and chaining two outputs.
+
+## Original imperative sketches
+
+The site runs these historical examples through the pinned d8a4d2c archive. For maintained JSX scene presets, open the [Playground](https://triode.live/playground/index.html).
 
 ### General
 - `box.js` - [Run](https://triode.live/examples/box.html)
@@ -28,14 +40,3 @@ These original imperative sketches run through the pinned d8a4d2c archive in the
 - `points/noise.js` - [Run](https://triode.live/examples/points/noise.html)
 - `points/noise-flow.js` - [Run](https://triode.live/examples/points/noise-flow.html)
 - `points/squares.js` - [Run](https://triode.live/examples/points/squares.html)
-
-## Running examples locally
-
-```bash
-npm ci
-npm run build
-npm run site:build
-python3 -m http.server 8000 --bind 127.0.0.1 --directory site-dist
-```
-
-Open `http://127.0.0.1:8000/` to browse maintained presets and archive-only sketches. The original sketches listed above also run locally from the pinned archive under `/legacy-playground/examples/`.

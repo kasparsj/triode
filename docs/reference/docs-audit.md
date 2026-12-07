@@ -1,5 +1,7 @@
 # Documentation Audit
 
+This record describes the historical engine and site layout before the repository split. Its local commands apply to [the pre-split checkout](https://github.com/kasparsj/triode/tree/f02f1db1cc5a7485f3870605541396fb1cbf1497).
+
 Audit date: 2026-02-23
 
 ## Toolchain and entry points
