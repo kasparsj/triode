@@ -808,12 +808,12 @@ const loadExample = (exampleId, options = {}) => {
     for (const lease of activeCues) lease.cancel();
     activeCues.clear();
     host?.resetOutputs();
+    hasWorkingOutput = false;
   } else {
     for (const lease of parameterScope?.retainedCues ?? []) lease.cancel();
     host?.resetOutputInspection();
   }
   inspectedOutput = undefined;
-  hasWorkingOutput = false;
   if (audioBands) {
     audioBands.dispose();
     host?.retirePreset(audioBandHistory, state.runtime.s[0], audioBands.canvas);
@@ -869,8 +869,11 @@ const loadExample = (exampleId, options = {}) => {
   const draft = hasCodeOverride || (reviewBeforeRun && runnable);
   state.waitingForPlay = runnable && !draft && reducedMotion.matches;
   els.playPreview.hidden = !state.waitingForPlay;
-  showInitialPreview(runnable, draft);
   const autoRun = runnable && !draft && !state.waitingForPlay;
+  // Keep the previous presentation eligible for recovery during an automatic
+  // switch. Draft and paused previews keep their own fallback until Run succeeds.
+  if (!autoRun || !rendererReady) hasWorkingOutput = false;
+  showInitialPreview(runnable, draft);
   if (rendererReady) {
     if (autoRun) runSketch("buffer");
     else showLoadedStatus(draft);
@@ -1018,8 +1021,15 @@ async function runSketch(gesture) {
     setStatus("Scene committed (" + id + ")");
   } catch (error) {
     if (attempt === invocation) {
+      if (hasWorkingOutput && !els.fallback.hidden) {
+        // A preset switch can retire its old output before evaluating the new cue.
+        const outputs = host.availableOutputs();
+        const { output, isRenderingAll } = state.runtime;
+        hasWorkingOutput = isRenderingAll ? outputs.length > 0 : outputs.includes(output?.label);
+      }
       report(error, range, source);
-      if (!hasWorkingOutput) showFallback("Live preview unavailable.", true);
+      if (hasWorkingOutput) hideFallback();
+      else showFallback("Live preview unavailable.", true);
     }
     else if (activeAudio && activeAudio === audioBands) {
       const cancellation = lease?.signal.reason;
