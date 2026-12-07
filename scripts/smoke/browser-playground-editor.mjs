@@ -173,7 +173,66 @@ await page.addInitScript(observePlayground);
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 
-try {
+async function checkHookTargetReset() {
+  const start = new URL(url);
+  start.searchParams.set("example", "textured-box-jsx");
+  assert.equal((await page.goto(start.href)).status(), 200);
+  const status = page.locator("#status");
+  const waitForStatus = (prefix) => status.filter({ hasText: new RegExp("^" + prefix) }).waitFor();
+  await waitForStatus("Scene committed");
+  const { backend, gpu: adapter } = await page.evaluate(() => window.inspectTriodePreview());
+  console.log(JSON.stringify({ probe: "hook-target-reset", browser: browser.version(), backend, adapter }));
+  if (start.searchParams.get("backend") === "webgl2") assert.equal(backend, "webgl2");
+  if (process.argv.includes("--require-webgpu")) {
+    assert.equal(backend, "webgpu");
+    assert.equal(adapter.isFallbackAdapter, false);
+  }
+  const editor = page.getByLabel("Scene cue");
+  const picker = page.locator("#example-select");
+  const run = async (cue) => {
+    await editor.fill(cue);
+    await editor.press("Control+Shift+Enter");
+    await waitForStatus("Scene committed");
+  };
+  await run(`const baked = solid(0, 1, 0).tex(o3, { width: 11, height: 13 });
+window.hookReset = { hookDisposals: 0, sharedDisposals: 0, updateTicks: 0, afterUpdateTicks: 0 };
+baked.renderTarget.addEventListener('dispose', () => window.hookReset.hookDisposals++);
+onFrame(() => { if (baked.isTexture) window.hookReset.updateTicks++; });`);
+  const draft = `const shared = solid(1, 0, 0).tex(o3, { width: 11, height: 13 });
+shared.renderTarget.addEventListener('dispose', () => window.hookReset.sharedDisposals++);
+afterUpdate = () => { if (shared.isTexture) window.hookReset.afterUpdateTicks++; };
+setFunction({ name: 'resetProbePaint', type: 'src', inputs: [], node: uv => TSL.texture(shared, uv) });`;
+  await run(draft);
+  await page.waitForFunction(() => window.hookReset.updateTicks > 0 && window.hookReset.afterUpdateTicks > 0);
+  const readProbe = () => page.evaluate(() => window.hookReset);
+  const { hookDisposals, sharedDisposals } = await readProbe();
+  assert.deepEqual([hookDisposals, sharedDisposals], [0, 0]);
+
+  await Promise.all([
+    page.waitForEvent("dialog").then(dialog => dialog.accept()),
+    picker.selectOption({ label: "New sketch" }),
+  ]);
+  await waitForStatus("New sketch ready");
+  assert.equal(await editor.inputValue(), "");
+  const afterReset = await readProbe();
+  const frame = await page.evaluate(() => window.inspectTriodePreview().frame);
+  await page.waitForFunction(previous => window.inspectTriodePreview().frame >= previous + 2, frame);
+  assert.deepEqual(await readProbe(), afterReset, "New sketch clears both frame callbacks");
+  assert.equal(afterReset.hookDisposals, 1, "New sketch disposes the hook-only render target exactly once");
+  assert.equal(afterReset.sharedDisposals, 0, "A registered function keeps its shared target alive");
+
+  await page.goBack();
+  await waitForStatus("Shared sketch loaded");
+  assert.equal(await editor.inputValue(), draft);
+  await page.goForward();
+  await waitForStatus("New sketch ready");
+  assert.equal(await editor.inputValue(), "");
+  assert.deepEqual(await readProbe(), afterReset, "Back and Forward restore drafts unevaluated");
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ probe: "hook-target-reset", afterReset, draftHistory: "passed" }));
+}
+
+async function checkEditor() {
   const response = await page.goto(url);
   assert.equal(response.status(), 200);
   const editor = page.getByLabel("Scene cue");
@@ -1215,6 +1274,11 @@ cueBlue().out(o1);`, "Scene committed");
   console.log(JSON.stringify({
     browser: browserName, version: browser.version(), build, sha256, editorIntegration, links, viewport: page.viewportSize(), baseline, changes, ranges, transactions, resets, pulse, stopped, startupShutdown, reportedErrors: errors,
   }, null, 2));
+}
+
+try {
+  await checkHookTargetReset();
+  if (!process.argv.includes("--hook-target-reset-only")) await checkEditor();
 } finally {
   await browser.close();
 }

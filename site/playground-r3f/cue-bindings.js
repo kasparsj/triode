@@ -1,9 +1,11 @@
 import * as threeGlobals from '../../src/three/globals.js';
 
-export const hookNames = [
-  'speed', 'bpm', 'fps', 'update', 'afterUpdate',
+export const numericHookNames = ['speed', 'bpm', 'fps'];
+export const callbackHookNames = [
+  'update', 'afterUpdate',
   'click', 'mousedown', 'mouseup', 'mousemove', 'keydown', 'keyup',
 ];
+export const hookNames = [...numericHookNames, ...callbackHookNames];
 
 export const liveReads = ['time', 'width', 'height', 'mouse', 'stats', 'math', 'noiseUtil', 'random', 'arr', ...Object.keys(threeGlobals)];
 

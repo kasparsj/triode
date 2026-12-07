@@ -67,6 +67,7 @@
 - Fixed `VideoRecorder` source buffer reference to avoid runtime `ReferenceError`.
 - Fixed `arr.image()` loading path to return resolved image data asynchronously instead of a permanently empty typed array.
 - Fixed undefined width/height usage in `cmp.lookAtBox()` orthographic path.
+- New sketch releases Playground render targets held only by callbacks that the reset clears.
 
 ## [1.0.0] - 2026-02-21
 ### Added
