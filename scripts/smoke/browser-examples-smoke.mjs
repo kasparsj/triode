@@ -917,6 +917,7 @@ const checkTrailSwitch = async (browser, baseUrl) => {
   const picker = page.locator("#example-select");
   const editor = page.getByLabel("Scene cue");
   const terrain = "terrain-displacement-jsx";
+  const rejectedPreset = editorExamples.find(({ id }) => id === "line-loop-thread-jsx");
   const waitForStatus = (prefix, previous = "") => page.waitForFunction(({ prefix, previous }) => {
     const current = document.getElementById("status").textContent;
     return current !== previous && current.startsWith(prefix);
@@ -946,6 +947,7 @@ const checkTrailSwitch = async (browser, baseUrl) => {
     await page.goto(url.href, { timeout: PAGE_TIMEOUT_MS });
     await waitForStatus("Scene committed");
     const rendering = await page.evaluate(() => window.triodeRendering);
+    console.log(JSON.stringify({ probe: "trail-switch", browser: browser.version(), rendering }));
     checkRenderer(rendering);
     const { corner: terrainCorner } = await sampleFrame();
     assert.ok(terrainCorner.some(channel => channel > 32), "Terrain must render a colored corner");
@@ -957,10 +959,21 @@ const checkTrailSwitch = async (browser, baseUrl) => {
     assert.deepEqual((await sampleFrame()).corner, seededCorner, "The active cue reads the seeded history");
 
     await page.evaluate(() => window.rejectNextTrailDraw());
-    await selectPreset("line-loop-thread-jsx", "Draw:");
+    await selectPreset(rejectedPreset.id, "Draw:");
     assert.match(await page.locator("#error").textContent(), /Injected trail draw failure/);
+    assert.equal(await picker.inputValue(), rejectedPreset.id);
+    assert.equal(await editor.inputValue(), rejectedPreset.code.trimStart());
     const rejected = await sampleFrame();
-    assert.deepEqual(rejected.corner, seededCorner, "Rejected trail cue leaves the prior o2 history on screen");
+    assert.deepEqual(rejected.corner, seededCorner, "Rejected trail cue preserves the prior o2 pixels");
+    assert.equal(await page.locator("#stage-fallback").isHidden(), true,
+      "The retained frame must not be covered by the fallback");
+    const canvas = page.locator("#playground-canvas");
+    assert.equal(await canvas.getAttribute("aria-hidden"), null);
+    await canvas.scrollIntoViewIfNeeded();
+    assert.equal(await canvas.evaluate(element => {
+      const { left, top } = element.getBoundingClientRect();
+      return document.elementFromPoint(left + 2, top + 2) === element;
+    }), true, "The canvas paints the retained colored corner without an overlay");
 
     await selectPreset("points-trail-jsx", "Scene committed");
     const points = await sampleFrame();
@@ -2474,6 +2487,10 @@ const main = async () => {
     }
     if (process.argv.includes("--terrain-pilot-only")) {
       await checkTerrainPilot();
+      return;
+    }
+    if (process.argv.includes("--trail-switch-only")) {
+      await checkTrailSwitch(browser, baseUrl);
       return;
     }
     if (process.argv.includes("--particle-links-only")) {

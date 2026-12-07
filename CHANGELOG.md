@@ -55,6 +55,7 @@
 - Textured Box updates its oscillator as you drag Frequency while the scene keeps playing.
 - Dynamic Instancing now holds the current Suzanne lattice pose at zero rotation speed and resumes from that pose when the speed increases.
 - Restore the Playground trails in Line Loop Thread and Dots Storm, and restore the standalone gallery compositions for Terrain Displacement and Instanced Columns.
+- The Playground shows the last working preview when a preset switch fails and leaves the failed preset in the editor.
 - Restored the sketch color, vector, matrix and coordinate helpers.
 - Fixed custom combine callback arguments, portable graph output references and TypeScript support for built-in graph chains.
 - Removed implicit `hydraSynth` global runtime coupling from 3D internals by introducing explicit runtime context wiring.
