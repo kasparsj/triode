@@ -104,8 +104,14 @@ function drawPasses(renderer, passes, history, frame, view, targetFor = target =
   if (active.some(pass => !pass.renderTarget)) swapHistory(history);
 }
 
-function disposePasses(passes) {
+export function disposePasses(passes) {
   for (const pass of new Set(passes)) pass.dispose?.();
+}
+
+export function exchangeOutputGraph(output, graph) {
+  const previous = output.passes;
+  output.passes = graph.takePasses();
+  return previous;
 }
 
 export function prepareOutputGraph(passes) {
@@ -321,9 +327,7 @@ export default class Output {
   }
 
   installGraph(graph) {
-    const previous = this.passes;
-    this.passes = graph.takePasses();
-    disposePasses(previous);
+    disposePasses(exchangeOutputGraph(this, graph));
   }
 
   stop() {

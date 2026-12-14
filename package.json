@@ -15,6 +15,10 @@
       "types": "./src/graph/index.d.ts",
       "import": "./src/graph/index.js"
     },
+    "./scene": {
+      "types": "./src/scene/index.d.ts",
+      "import": "./src/scene/index.js"
+    },
     "./tsl": {
       "types": "./src/tsl/export-signal.d.ts",
       "import": "./src/tsl/export-signal.js"
